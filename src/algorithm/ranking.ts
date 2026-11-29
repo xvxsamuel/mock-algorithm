@@ -217,11 +217,11 @@ function leastShownTopic(
   const timesShown = (topic: Category) =>
     recent.filter((video) => video.category === topic).length;
 
-  // Topics the user clearly rejected are not worth exploring.
-  const allowed = CATEGORIES.filter(
-    (topic) => (profile.topics.get(topic) ?? 0) > -1,
-  );
-  const options = allowed.length > 0 ? allowed : [...CATEGORIES];
+  // Topics the user clearly rejected are not worth exploring. The news is
+  // never explored: only the storyboard puts it in the feed.
+  const open = CATEGORIES.filter((topic) => topic !== "news");
+  const allowed = open.filter((topic) => (profile.topics.get(topic) ?? 0) > -1);
+  const options = allowed.length > 0 ? allowed : open;
   const fewest = Math.min(...options.map(timesShown));
   const tied = options.filter((topic) => timesShown(topic) === fewest);
   return tied[Math.floor(random() * tied.length)];

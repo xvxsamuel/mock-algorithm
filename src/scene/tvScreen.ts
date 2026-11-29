@@ -1,3 +1,4 @@
+import type { CaseFile } from "../data/politics";
 import type { NewsGraphic, NewsReport } from "../data/news";
 import {
   clamp,
@@ -32,6 +33,10 @@ export type TvFrameInput = {
   glitch: number;
   /** 0 to 1: overall room decay, adding subtle background snow late at night. */
   decay: number;
+  /** A CASE FILES card shown instead of the anchor, or null. */
+  caseFile?: CaseFile | null;
+  /** Its place in the segment: "2/6". */
+  casePip?: readonly [number, number];
 };
 
 export type TvScreen = {
@@ -175,9 +180,23 @@ export function createTvScreen(): TvScreen {
   canvas.height = TV_HEIGHT;
   const ctx = canvas.getContext("2d");
 
-  const render = ({ report, time, glitch, decay }: TvFrameInput): void => {
+  const render = ({
+    report,
+    time,
+    glitch,
+    decay,
+    caseFile,
+    casePip,
+  }: TvFrameInput): void => {
     if (ctx === null) return;
     ctx.imageSmoothingEnabled = true;
+
+    if (caseFile) {
+      drawCaseFile(ctx, caseFile, casePip ?? [1, 1], time);
+      const noise = clamp(glitch + decay * 0.05, 0, 1);
+      if (noise > 0.05) drawStatic(ctx, noise, time);
+      return;
+    }
 
     const theme = themeFor(report);
 
@@ -1311,4 +1330,116 @@ function drawStatic(
 
 function fract(x: number): number {
   return x - Math.floor(x);
+}
+
+const NAVY = "#13285A";
+const NEWS_WHITE = "#F3F3F6";
+const NEWS_RED = "#FE2C55";
+
+/**
+ * A CASE FILES card: the same CH 4 graphics as the news, for a real case
+ * where a feed or a fake moved an election. Labels name the tactic, never a
+ * side.
+ */
+function drawCaseFile(
+  ctx: CanvasRenderingContext2D,
+  card: CaseFile,
+  pip: readonly [number, number],
+  time: number,
+): void {
+  const W = TV_WIDTH;
+  const H = TV_HEIGHT;
+  ctx.fillStyle = NAVY;
+  ctx.fillRect(0, 0, W, H);
+  // Channel bug and segment name.
+  ctx.fillStyle = NEWS_RED;
+  ctx.fillRect(24, 22, 70, 34);
+  ctx.fillStyle = "#fff";
+  ctx.font = `bold 24px ${FONT_DISPLAY}`;
+  ctx.textBaseline = "middle";
+  ctx.fillText("CH 4", 32, 40);
+  ctx.font = `bold 26px ${FONT_DISPLAY}`;
+  ctx.fillText("CASE FILES", 108, 40);
+  // Pips.
+  for (let i = 0; i < pip[1]; i++) {
+    ctx.beginPath();
+    ctx.arc(W - 40 - (pip[1] - 1 - i) * 22, 40, 7, 0, Math.PI * 2);
+    ctx.fillStyle = i < pip[0] ? NEWS_WHITE : "rgba(243,243,246,0.25)";
+    ctx.fill();
+  }
+  ctx.fillStyle = NEWS_WHITE;
+  ctx.font = `bold 30px ${FONT_NEWS}`;
+  ctx.fillText(card.header, 24, 92);
+
+  // Big number in a white box, with its label under it.
+  ctx.fillStyle = NEWS_WHITE;
+  ctx.fillRect(24, 118, 300, 140);
+  ctx.fillStyle = NAVY;
+  ctx.textAlign = "center";
+  ctx.font = `bold 86px ${FONT_DISPLAY}`;
+  ctx.fillText(card.big, 174, 190);
+  ctx.textAlign = "left";
+  ctx.fillStyle = NEWS_RED;
+  ctx.fillRect(24, 258, 300, 34);
+  ctx.fillStyle = "#fff";
+  ctx.font = `bold 22px ${FONT_NEWS}`;
+  ctx.fillText(card.label, 34, 276);
+
+  // Two bars in a white panel on the right.
+  ctx.fillStyle = NEWS_WHITE;
+  ctx.fillRect(344, 118, 272, 174);
+  const grow = Math.min(1, (time % 6) / 0.8);
+  card.bars.forEach(([label, value], i) => {
+    const x = 380 + i * 120;
+    const h = 120 * value * grow;
+    ctx.fillStyle = i === 1 ? NEWS_RED : NAVY;
+    ctx.fillRect(x, 268 - h, 72, h);
+    ctx.fillStyle = NAVY;
+    ctx.font = `bold 16px ${FONT_NEWS}`;
+    ctx.fillText(label, x, 282);
+  });
+
+  // Tactic chips.
+  let chipX = 24;
+  ctx.font = `bold 18px ${FONT_NEWS}`;
+  for (const chip of card.chips) {
+    const w = ctx.measureText(chip).width + 24;
+    ctx.strokeStyle = NEWS_RED;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(chipX, 310, w, 34);
+    ctx.fillStyle = NEWS_RED;
+    ctx.fillText(chip, chipX + 12, 328);
+    chipX += w + 12;
+  }
+
+  // Ticker and source.
+  ctx.fillStyle = NEWS_WHITE;
+  ctx.fillRect(0, 368, W, 44);
+  ctx.fillStyle = NAVY;
+  ctx.font = `bold 20px ${FONT_NEWS}`;
+  const tickerWidth = ctx.measureText(card.ticker).width;
+  const run = tickerWidth + 120;
+  const offset = tickerWidth > W - 40 ? (time * 90) % run : 0;
+  ctx.fillText(card.ticker, 20 - offset, 391);
+  if (offset > 0) ctx.fillText(card.ticker, 20 - offset + run, 391);
+  ctx.fillStyle = "rgba(243,243,246,0.7)";
+  ctx.font = `16px ${FONT_NEWS}`;
+  ctx.fillText(`SRC · ${card.source}`, 24, 440);
+
+  // Optional stamp.
+  if (card.stamp !== null) {
+    ctx.save();
+    ctx.translate(470, 210);
+    ctx.rotate(-0.16);
+    ctx.font = `bold 30px ${FONT_DISPLAY}`;
+    const w = ctx.measureText(card.stamp).width + 30;
+    ctx.strokeStyle = NEWS_RED;
+    ctx.lineWidth = 5;
+    ctx.strokeRect(-w / 2, -26, w, 52);
+    ctx.fillStyle = NEWS_RED;
+    ctx.textAlign = "center";
+    ctx.fillText(card.stamp, 0, 1);
+    ctx.restore();
+    ctx.textAlign = "left";
+  }
 }

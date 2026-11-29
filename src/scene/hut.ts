@@ -150,37 +150,18 @@ const NAIL: Vec3 = [-W, 710, 240];
 /** The door's hinges on the right wall. */
 const HINGE: Vec3 = [W - 2, 0, DOOR.z1];
 
-/** The front-wall shelf above your phone, holding your books, dossier files,
-    and the coin jar so every in-world record stays readable from the couch. */
+/** The front-wall shelf above your phone. */
 const SHELF_X0 = -210;
 const SHELF_X1 = 150;
 const SHELF = 534;
 const SHELF_DEPTH = 94;
-/** The books you brought, from the left end of the shelf. */
-const BOOKS = 5;
-/** Where the row of files starts, right beside your books. */
-const FILES_FROM = -64;
-/** A file stands on the shelf once it is this sure of the guess in it. */
-const SURE = 0.5;
-/** The strip on each file's back: one colour for each guess. */
-const FILE_LABELS: readonly Vec3[] = [
-  [0.9, 0.3, 0.22],
-  [0.95, 0.76, 0.26],
-  [0.36, 0.72, 0.68],
-  [0.9, 0.88, 0.8],
-];
-/** The jar at the right end of the shelf: the middle of its foot. */
-const JAR: Vec3 = [104, SHELF, -D + 46];
-/** How thick a coin is, and how many fit in the jar. */
-const COIN = 3.5;
-const JAR_HOLDS = 16;
-/** The coins that do not fit go in stacks beside it. */
-const STACKS: readonly (readonly [number, number])[] = [
-  [72, -D + 60],
-  [132, -D + 58],
-];
-const STACK_HOLDS = 10;
-const COINS_MOST = JAR_HOLDS + STACKS.length * STACK_HOLDS;
+/** The candle that is lit on the shelf late in the run. */
+const CANDLE: Vec3 = [-150, SHELF, -D + 50];
+/** The brass scale on the side table right of the TV: its foot. */
+const SCALE_AT: Vec3 = [815, 188, -765];
+/** The side test's colours: flyers someone paid for, and propaganda. */
+const AD_PAPER: Vec3 = [0.93, 0.88, 0.74];
+const RED_PAPER: Vec3 = [0.86, 0.12, 0.16];
 
 /** Organic landing spots for flyers pushed in under the right-hand door
     (z = -470..-120): [x, z, yawDeg]. The earliest flyers skid slightly
@@ -2476,7 +2457,7 @@ export function buildHut(mesh: Mesh): void {
   });
 
   // Front-wall floating oak shelf above your phone, on forged dark-iron
-  // brackets, holding your books, dossier files, and the glass coin jar.
+  // brackets. It stays bare: the candle goes there late in the run.
   addBox(
     mesh,
     [SHELF_X0, SHELF - 16, -D],
@@ -2505,64 +2486,6 @@ export function buildHut(mesh: Mesh): void {
       () => addBox(mesh, [-4, 0, -4], [4, 72, 4], DARK_IRON),
     );
   }
-  const covers: readonly Vec3[] = [
-    [0.72, 0.2, 0.16],
-    [0.2, 0.36, 0.5],
-    [0.88, 0.68, 0.22],
-    [0.26, 0.46, 0.3],
-    [0.9, 0.84, 0.7],
-    [0.56, 0.26, 0.4],
-  ];
-  let spine = SHELF_X0 + 12;
-  for (let i = 0; i < BOOKS; i++) {
-    const thick = 17 + random(i + 20) * 14;
-    const tall = 78 + random(i + 30) * 44;
-    const deep = 56 + random(i + 40) * 20;
-    const bookPaint = linen(covers[i % covers.length]);
-    const band = mark([0.92, 0.84, 0.58]);
-    if (i === BOOKS - 1) {
-      withTransform(
-        mesh,
-        multiply(
-          translation([spine + 10, SHELF, -D + 4]),
-          rotationZ(radians(10)),
-        ),
-        () => {
-          addBox(mesh, [0, 0, 0], [thick, tall, deep], bookPaint);
-          addQuad(
-            mesh,
-            [2, tall * 0.68, deep + 0.6],
-            [thick - 2, tall * 0.68, deep + 0.6],
-            [thick - 2, tall * 0.76, deep + 0.6],
-            [2, tall * 0.76, deep + 0.6],
-            band,
-          );
-        },
-      );
-    } else {
-      addBox(
-        mesh,
-        [spine, SHELF, -D + 4],
-        [spine + thick, SHELF + tall, -D + 4 + deep],
-        bookPaint,
-      );
-      addQuad(
-        mesh,
-        [spine + 2, SHELF + tall * 0.68, -D + 4.6 + deep],
-        [spine + thick - 2, SHELF + tall * 0.68, -D + 4.6 + deep],
-        [spine + thick - 2, SHELF + tall * 0.76, -D + 4.6 + deep],
-        [spine + 2, SHELF + tall * 0.76, -D + 4.6 + deep],
-        band,
-      );
-    }
-    spine += thick + 1.5;
-  }
-  // Glass coin jar at the right end of the shelf.
-  addDrum(mesh, JAR, 62, 19, 19, {
-    color: [0.8, 0.9, 0.86],
-    material: MATERIAL.jar,
-  });
-
   // Woven Nordic/kilim medallion rug laid slightly off-axis where the sun
   // falls between the couch, hearth, and TV.
   withTransform(
@@ -2732,17 +2655,28 @@ export type PropsState = {
   decay: number;
   /** The hour on the hut's clock: 14.5 is half past two. */
   hour: number;
-  /** Videos you have swiped past: one mark on the wall each. */
-  videos: number;
-  /** How sure it is of each thing it has guessed about you, 0 to 1. Each
-      guess it is sure enough of is a file on the shelf. */
-  files: readonly number[];
-  /** Coins in the jar on the shelf: what your views were sold for. */
-  coins: number;
-  /** A leaflet inside the door for each video that was pushed at you, in
-      the colour of the topic it was dressed up as. */
+  /** One mark on the wall per video seen: true is scratched in red. */
+  tally: readonly boolean[];
+  /** A flyer inside the door for each ad or piece of propaganda. */
   leaflets: readonly Vec3[];
+  /** How far the door has crept open, 0 to 4 steps. */
+  doorStep: number;
+  /** The scale on the window desk: -1 left pan down, 1 right, null none. */
+  scale: number | null;
+  /** Two pale eyes in the window. */
+  eyes: boolean;
+  /** Dark figures gathered outside the window. */
+  figures: number;
+  /** Padlocks hung on the window frame. */
+  locks: number;
+  /** The candle on the shelf is lit. */
+  candle: boolean;
 };
+
+/** The colour of a flyer: cream for an ad, red for propaganda. */
+export function leafletColor(kind: "ad" | "red"): Vec3 {
+  return kind === "ad" ? AD_PAPER : RED_PAPER;
+}
 
 /** Where a leaflet is on its way from under the door to where it lands
     (`at`, turned by `turn`), `flight` of the way there. It slips out flat
@@ -2791,10 +2725,13 @@ export function buildProps(
   state: PropsState,
   flights: readonly number[] = [],
 ): void {
-  const { decay, hour, videos, files, coins, leaflets } = state;
+  const { decay, hour, tally, leaflets } = state;
 
-  // The tally scratched in the front plaster wall: four strokes and one across.
+  // The tally scratched in the front plaster wall: four strokes and one
+  // across. Late in the run the ones that were all one topic go red.
   const scratch = mark([0.2, 0.16, 0.13]);
+  const blood = mark([0.62, 0.04, 0.05]);
+  const videos = tally.length;
   const marks = Math.min(videos, TALLY.perRow * TALLY.rows);
   for (let i = 0; i < marks; i++) {
     const group = Math.floor(i / 5);
@@ -2814,7 +2751,7 @@ export function buildProps(
         [3.5, -half, 0],
         [3.5, half, 0],
         [-3.5, half, 0],
-        scratch,
+        tally[i] ? blood : scratch,
       ),
     );
   }
@@ -2940,54 +2877,6 @@ export function buildProps(
     },
   );
 
-  // Dossier files kept on you, standing in a row on the front wall shelf.
-  const covers = [plain([0.2, 0.22, 0.28]), plain([0.16, 0.17, 0.22])];
-  const frontZ = -D + 68;
-  let spine = FILES_FROM;
-  files.forEach((sure, i) => {
-    if (sure < SURE) return;
-    const thick = lerp(10, 20, (sure - SURE) / (1 - SURE));
-    if (spine + thick > JAR[0] - 46) return;
-    addBox(
-      mesh,
-      [spine, SHELF, -D + 4],
-      [spine + thick, SHELF + 114, frontZ],
-      covers[i % 2],
-    );
-    addQuad(
-      mesh,
-      [spine + 2, SHELF + 62, frontZ + 0.8],
-      [spine + thick - 2, SHELF + 62, frontZ + 0.8],
-      [spine + thick - 2, SHELF + 102, frontZ + 0.8],
-      [spine + 2, SHELF + 102, frontZ + 0.8],
-      mark(FILE_LABELS[i % FILE_LABELS.length]),
-    );
-    spine += thick + 1.5;
-  });
-
-  // Gold coins in the glass jar and stacked beside it on the front shelf.
-  const gold = [plain([1.3, 1, 0.25]), plain([1.05, 0.75, 0.15])];
-  const shown = Math.min(coins, COINS_MOST);
-  for (let i = 0; i < shown; i++) {
-    const beside = i - JAR_HOLDS;
-    const [x, z] =
-      beside < 0 ? [JAR[0], JAR[2]] : STACKS[Math.floor(beside / STACK_HOLDS)];
-    const level = beside < 0 ? i : beside % STACK_HOLDS;
-    addDrum(
-      mesh,
-      [
-        x + (random(i + 60) - 0.5) * 3,
-        SHELF + 0.5 + level * COIN,
-        z + (random(i + 70) - 0.5) * 3,
-      ],
-      COIN,
-      14,
-      14,
-      gold[i % 2],
-      gold[0],
-    );
-  }
-
   // Flyers pushed in under the right-hand door, skidding across the floor.
   const paper = mark([0.9, 0.87, 0.78]);
   const print = mark([0.3, 0.28, 0.26]);
@@ -3029,9 +2918,31 @@ export function buildProps(
     });
   });
 
-  // The panelled timber front door slowly creeps open on its own.
+  // The panelled timber front door creeps open one step for every guess
+  // about you it is sure of. Warm light from outside spills in over the
+  // floor, further with each step.
   const doorWidth = DOOR.z1 - DOOR.z0;
-  const ajar = radians(26) * smoothstep(0.55, 1, decay);
+  const ajar = radians(9) * state.doorStep;
+  if (state.doorStep > 0) {
+    const reach = 260 + state.doorStep * 150;
+    const glow: Paint = {
+      color: [
+        0.62 * (1 - decay * 0.45),
+        0.48 * (1 - decay * 0.45),
+        0.28 * (1 - decay * 0.45),
+      ],
+      material: MATERIAL.led,
+      extra: [0.6, 0],
+    };
+    addQuad(
+      mesh,
+      [W - 4 - reach * 0.8, 0.6, DOOR.z1 + 10],
+      [W - 4, 0.6, DOOR.z1 - 30],
+      [W - 4, 0.6, DOOR.z1 - 30 - state.doorStep * 70],
+      [W - 4 - reach, 0.6, DOOR.z1 - 60 - state.doorStep * 95],
+      glow,
+    );
+  }
   withTransform(mesh, multiply(translation(HINGE), rotationY(ajar)), () => {
     const panel = wood([0.36, 0.24, 0.15]);
     addBox(mesh, [-14, 0, -doorWidth], [0, DOOR.height, 0], WALNUT);
@@ -3094,5 +3005,99 @@ export function buildProps(
         });
       },
     );
+  }
+
+  buildStoryProps(mesh, state);
+}
+
+/** What the storyboard adds to the room as the push goes on. */
+function buildStoryProps(mesh: Mesh, state: PropsState): void {
+  // A brass balance scale on the side table: the side you held longer
+  // sinks.
+  if (state.scale !== null) {
+    const metal = AGED_BRASS;
+    const [sx, sy, sz] = SCALE_AT;
+    addBox(mesh, [sx - 22, sy, sz - 16], [sx + 22, sy + 6, sz + 16], WALNUT);
+    addBox(mesh, [sx - 4, sy + 6, sz - 4], [sx + 4, sy + 130, sz + 4], metal);
+    const tilt = radians(9) * state.scale;
+    withTransform(
+      mesh,
+      multiply(translation([sx, sy + 130, sz]), rotationZ(-tilt)),
+      () => {
+        addBox(mesh, [-82, -3, -3], [82, 3, 3], metal);
+        for (const end of [-78, 78]) {
+          // The pans hang straight down whatever the beam does.
+          withTransform(
+            mesh,
+            multiply(translation([end, 0, 0]), rotationZ(tilt)),
+            () => {
+              addBox(mesh, [-1.5, -60, -1.5], [1.5, 0, 1.5], metal);
+              addDrum(mesh, [0, -66, 0], 6, 30, 24, metal);
+            },
+          );
+        }
+      },
+    );
+  }
+
+  // Two pale eyes outside the window, that open and stay.
+  if (state.eyes) {
+    const { x0, x1, y0, y1 } = WINDOW;
+    const cx = (x0 + x1) / 2;
+    const cy = y0 + (y1 - y0) * 0.62;
+    const z = -D - 60;
+    const white: Paint = {
+      color: [1.6, 1.55, 1.3],
+      material: MATERIAL.led,
+      extra: [1, 0],
+    };
+    const pupil = plain([0, 0, 0]);
+    for (const dx of [-34, 34]) {
+      addEllipsoid(mesh, [cx + dx, cy, z], [17, 7, 3], white);
+      addBox(
+        mesh,
+        [cx + dx - 4, cy - 4, z + 3],
+        [cx + dx + 4, cy + 4, z + 4],
+        pupil,
+      );
+    }
+  }
+
+  // Figures gather outside the window: the bots.
+  if (state.figures > 0) {
+    const shade = plain([0.01, 0.012, 0.02]);
+    for (let i = 0; i < state.figures; i++) {
+      const x = WINDOW.x0 - 40 + i * 62 + (random(i + 300) - 0.5) * 24;
+      const z = -D - 180 - random(i + 301) * 140;
+      const tall = 300 + random(i + 302) * 70;
+      addBox(mesh, [x - 22, 120, z - 12], [x + 22, 120 + tall, z + 12], shade);
+      addEllipsoid(mesh, [x, 120 + tall + 22, z], [18, 22, 16], shade);
+    }
+  }
+
+  // Padlocks hung down the left side of the window frame: in fast, out slow.
+  if (state.locks > 0) {
+    const body = brass([0.7, 0.54, 0.22]);
+    const shackle = iron([0.5, 0.5, 0.52]);
+    for (let i = 0; i < state.locks; i++) {
+      const x = WINDOW.x0 + 26;
+      const y = WINDOW.y1 - 30 - i * 40;
+      const z = -D + 24;
+      addBox(mesh, [x - 11, y - 22, z - 4], [x + 11, y, z + 4], body);
+      addBox(mesh, [x - 9, y, z - 1.5], [x - 6, y + 14, z + 1.5], shackle);
+      addBox(mesh, [x + 6, y, z - 1.5], [x + 9, y + 14, z + 1.5], shackle);
+      addBox(mesh, [x - 9, y + 12, z - 1.5], [x + 9, y + 16, z + 1.5], shackle);
+    }
+  }
+
+  // A candle on the shelf, guttering.
+  if (state.candle) {
+    const [cx, cy, cz] = CANDLE;
+    addDrum(mesh, [cx, cy, cz], 46, 9, 9, plain([0.9, 0.84, 0.68]));
+    addEllipsoid(mesh, [cx, cy + 56, cz], [4.5, 10, 4.5], {
+      color: [2.2, 1.4, 0.45],
+      material: MATERIAL.led,
+      extra: [1, 0],
+    });
   }
 }

@@ -1,0 +1,98 @@
+.evidence {
+  position: absolute;
+  left: calc(50% + 200px);
+  top: 42%;
+  width: 260px;
+  padding: 14px;
+  background: #efe2c6;
+  border: 1px solid #4f2d1c;
+  box-shadow: 6px 6px 0 rgb(0 0 0 / 0.55);
+  color: #2a1c12;
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  rotate: 3deg;
+  transform-origin: 20px 18px;
+  z-index: 24;
+  animation: evidence-swing 900ms steps(9) both;
+}
+
+@keyframes evidence-swing {
+  from {
+    transform: translateY(-120px) rotate(-14deg);
+    opacity: 0;
+  }
+  40% {
+    transform: rotate(8deg);
+    opacity: 1;
+  }
+  70% {
+    transform: rotate(-4deg);
+  }
+}
+
+.evidence-hole {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #19100f;
+}
+
+.evidence header {
+  padding-left: 22px;
+  color: #b8372a;
+}
+
+.evidence img {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  border: 1px solid #4f2d1c;
+}
+
+.evidence dl {
+  margin: 10px 0 0;
+  display: grid;
+  gap: 6px;
+}
+
+.evidence dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed #b49a74;
+}
+
+.evidence dt {
+  color: #7a6450;
+}
+
+.evidence dd {
+  margin: 0;
+  text-align: right;
+}
+
+.evidence-you {
+  margin: 10px 0 0;
+  padding: 6px 8px;
+  background: #19100f;
+  color: #25f4ee;
+  white-space: pre;
+}
+
+.evidence a {
+  display: block;
+  margin-top: 8px;
+  color: #833421;
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .evidence {
+    animation: none;
+  }
+}

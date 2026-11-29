@@ -1,0 +1,52 @@
+/* Laid out in hut units (1px = 1 unit); the hut scales each one. */
+.wall-plaques {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  filter: brightness(max(var(--room-light, 1), 0.7));
+}
+
+.plaque {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 250px;
+  height: 36px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  background: #6b3f26;
+  border: 2px solid #2b170d;
+  box-shadow: 4px 4px 0 rgb(0 0 0 / 0.5);
+  color: #f4c992;
+  font-family: var(--font-pixel);
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  animation: plaque-nail 300ms steps(3) both;
+}
+
+.plaque i {
+  width: 4px;
+  height: 4px;
+  background: #c9a46a;
+}
+
+.plaque.is-start {
+  color: #d7e6c8;
+}
+
+.plaque.is-now {
+  color: #ffd0b8;
+}
+
+@keyframes plaque-nail {
+  from {
+    opacity: 0;
+  }
+}

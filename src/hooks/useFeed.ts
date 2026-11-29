@@ -42,6 +42,7 @@ import {
 } from "../algorithm/retention";
 import { readSignals } from "../algorithm/signals";
 import { summarizeSession } from "../algorithm/session";
+import { rescueSlot, scriptedAt, sideOf, type Run } from "../algorithm/story";
 import { paidPostOf } from "../data/ads";
 import { campaignVideo } from "../data/campaign";
 import { CATEGORIES } from "../data/categories";
@@ -100,6 +101,8 @@ export type ReactionKind =
   | "notInterested";
 
 type State = {
+  /** The storyboard this feed follows, or null for the free-running feed. */
+  run: Run | null;
   /** The feed is running. It is from the moment the page opens: nothing
       asks you first. */
   started: boolean;
@@ -259,7 +262,12 @@ function feedReducer(state: State, action: Action): State {
         ...new Set([...state.leans, ...momentsOf(liveLeans(next))]),
       ];
       // Nobody released the bots? Halfway in, someone does (on reel pull).
-      if (next.network === null && history.length >= RELEASES_AFTER) {
+      // The storyboard does its own pushing.
+      if (
+        next.run === null &&
+        next.network === null &&
+        history.length >= RELEASES_AFTER
+      ) {
         next.network = networkOf(next, false);
       }
       return queueNextVideo(next, seed);
@@ -382,18 +390,30 @@ function queueNextVideo(state: State, seed: number): State {
   const impressions = [...state.history, liveImpression(state, state.now)];
   const session = summarizeSession(impressions, clockOf(state), state.now);
   const risk = riskOf(state);
-  const rescue = rescueDue(state, risk.value);
+  const index = seen.length;
+  const run = state.run;
+  const rescue =
+    run !== null && rescueSlot(run, index)
+      ? true
+      : rescueDue(state, risk.value);
+  // The storyboard puts some videos in on purpose: the side test, the
+  // push ladder, the real fakes.
+  const scripted =
+    run === null || !state.started
+      ? null
+      : scriptedAt(run, index, sideOf(watchOf(state)));
   const profile = buildProfile(impressions);
   const traits = inferTraits(impressions, profile.topics);
   const sources = seen.map((item) => item.ranking.source);
   // A released bot network gets its video in next, dressed as what you
   // like. It goes first: a trend is worth more while it is fresh.
   const pushed =
-    state.started &&
+    scripted ??
+    (state.started &&
     !rescue &&
     pushDue(sources, state.network?.start ?? null, landed(state))
       ? nextPush(state)
-      : null;
+      : null);
   // Every few videos the slot is sold, unless you look about to leave:
   // then keeping you beats selling you.
   const auction =
@@ -445,6 +465,15 @@ function queueNextVideo(state: State, seed: number): State {
     ],
     nextKey: state.nextKey + 1,
   };
+}
+
+/** How long each video has been watched in all, by id. */
+function watchOf(state: State): (id: string) => number {
+  const impressions = [...state.history, liveImpression(state, state.now)];
+  return (id) =>
+    impressions
+      .filter((impression) => impression.video.id === id)
+      .reduce((sum, impression) => sum + impression.watchMs, 0);
 }
 
 /** A bot network released now. */
@@ -615,7 +644,7 @@ function addOnce(list: string[], value: string): string[] {
   return list.includes(value) ? list : [...list, value];
 }
 
-function createInitialState(): State {
+function createInitialState(run: Run | null): State {
   const now = Date.now();
   const ranking = rankNext({
     videos: VIDEOS,
@@ -638,6 +667,7 @@ function createInitialState(): State {
     cause: null,
   };
   const state: State = {
+    run,
     started: true,
     intentMs: null,
     items: [first],
@@ -672,12 +702,8 @@ function createInitialState(): State {
 }
 
 /** The whole mock app: the feed, what the user does, and what the algorithm makes of it. */
-export function useFeed() {
-  const [state, dispatch] = useReducer(
-    feedReducer,
-    undefined,
-    createInitialState,
-  );
+export function useFeed(run: Run | null = null) {
+  const [state, dispatch] = useReducer(feedReducer, run, createInitialState);
 
   useEffect(() => {
     const timer = window.setInterval(

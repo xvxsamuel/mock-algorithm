@@ -341,3 +341,39 @@
     animation: none;
   }
 }
+
+/* --- The storyboard run --- */
+
+.room-corner {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 40;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+}
+
+.room-demo {
+  padding: 4px 8px;
+  background: rgb(25 16 15 / 0.7);
+  border: 1px solid #833421;
+  color: #f4c992;
+}
+
+.room-mute {
+  font: inherit;
+  color: #a8927a;
+  background: rgb(25 16 15 / 0.7);
+  border: 1px solid #4f2d1c;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.room-mute:hover,
+.room-mute:focus-visible {
+  color: #f4c992;
+  outline: none;
+}

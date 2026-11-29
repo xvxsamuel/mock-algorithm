@@ -7,6 +7,7 @@ export const CATEGORIES = [
   "finance",
   "beauty",
   "travel",
+  "news",
 ] as const;
 
 export type Category = (typeof CATEGORIES)[number];
@@ -21,4 +22,5 @@ export const CATEGORY_COLORS: Record<Category, readonly [string, string]> = {
   finance: ["#134e5e", "#71b280"],
   beauty: ["#b24592", "#f15f79"],
   travel: ["#2193b0", "#6dd5ed"],
+  news: ["#13285a", "#8a1c2b"],
 };

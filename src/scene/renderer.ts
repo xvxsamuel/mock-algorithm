@@ -1,4 +1,5 @@
 import { NEWS_REPORTS } from "../data/news";
+import type { CaseFile } from "../data/politics";
 import { buildHand, type HandState } from "./hand";
 import { buildGlass, buildHut, buildProps, type PropsState } from "./hut";
 import {
@@ -120,6 +121,15 @@ export type HutFrame = {
   reportIndex: number;
   /** The colour of the light from the phone's screen. */
   glow: Vec3;
+  /** How the fire burns: 1 normal, 0 out, up to 2 roaring. */
+  fire: number;
+  /** 0 to 1: the light goes cold and blue (about to leave). */
+  cold: number;
+  /** The lights cut out for a moment: 0 on, 1 off. */
+  blackout: number;
+  /** A CASE FILES card on the TV instead of the anchor, or null. */
+  caseFile: CaseFile | null;
+  casePip: readonly [number, number];
   /** Seconds since the page opened. At 0 the fire, the dust and the grain
       in the dark hold still. */
   time: number;
@@ -447,6 +457,7 @@ function createRendererHandle(
   let propsKey = "";
   let handKey = "";
   let lastReport = -1;
+  let lastCase = "";
   let reportChangedAt = -10;
   let lastTvDraw = -10;
   let lastFrameTime = -1;
@@ -476,7 +487,7 @@ function createRendererHandle(
       if (target === null) return;
     }
 
-    const { decay, hour, videos, files, coins, leaflets } = frame.props;
+    const { decay, hour, tally, leaflets } = frame.props;
     // New leaflets fly in one after another; the ones there when the hut
     // first opens, and all of them while it holds still, are already down.
     if (leafletsSeen < 0 || frame.time === 0) {
@@ -494,12 +505,17 @@ function createRendererHandle(
     const flights = leafletPushedAt.map((pushedAt) =>
       clamp((frame.time - pushedAt) / LEAFLET_FLIGHT, 0, 1),
     );
+    const p = frame.props;
     const nextProps = [
-      videos,
+      tally.map((red) => (red ? 1 : 0)).join(""),
       Math.floor(hour * 60),
       Math.round(decay * 250),
-      files.map((sure) => Math.round(sure * 100)).join(),
-      coins,
+      p.doorStep,
+      p.scale,
+      p.eyes,
+      p.figures,
+      p.locks,
+      p.candle,
       leaflets.join(),
       flights.map((flight) => Math.round(flight * 120)).join(),
     ].join(" ");
@@ -525,9 +541,21 @@ function createRendererHandle(
       lastReport = safeReport;
     }
     const glitch = clamp(1 - (frame.time - reportChangedAt) / 0.35, 0, 1);
+    const caseKey = frame.caseFile?.header ?? "";
+    if (caseKey !== lastCase) {
+      lastCase = caseKey;
+      reportChangedAt = frame.time;
+    }
     if (lastTvDraw < 0 || glitch > 0 || frame.time - lastTvDraw >= 0.05) {
       lastTvDraw = frame.time;
-      tvScreen.render({ report, time: frame.time, glitch, decay });
+      tvScreen.render({
+        report,
+        time: frame.time,
+        glitch,
+        decay,
+        caseFile: frame.caseFile,
+        casePip: frame.casePip,
+      });
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, tvTexture);
       gl.texSubImage2D(
@@ -550,7 +578,28 @@ function createRendererHandle(
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
 
-    const light = daylightAt(frame.dayHour);
+    const day = daylightAt(frame.dayHour);
+    // About to leave: the light goes cold and blue. A blackout cuts it.
+    const coldTint: Vec3 = [0.55, 0.75, 1.35];
+    const tint = (color: Vec3): Vec3 =>
+      scale(
+        mix(
+          color,
+          [
+            color[0] * coldTint[0],
+            color[1] * coldTint[1],
+            color[2] * coldTint[2],
+          ],
+          frame.cold,
+        ),
+        1 - frame.blackout * 0.85,
+      );
+    const light = {
+      ...day,
+      ambient: tint(day.ambient),
+      skyLight: tint(day.skyLight),
+      beam: tint(day.beam),
+    };
     const dt =
       lastFrameTime < 0 ? 0 : clamp(frame.time - lastFrameTime, 0, 0.1);
     lastFrameTime = frame.time;
@@ -619,14 +668,14 @@ function createRendererHandle(
       smoothstep(0.2, 1, decay) * (0.35 + 0.65 * light.night),
     );
     // The fire burns down as the hut goes, and flickers while it lasts.
-    const flame = 1 - smoothstep(0.1, 0.5, decay);
+    const flame = clamp(frame.fire * (1 - frame.blackout), 0, 2.2);
     const flicker =
       1 +
       0.07 * Math.sin(frame.time * 11) +
       0.05 * Math.sin(frame.time * 17.3 + 1);
     hutInputs.vector("uFireAt", FIRE_AT);
     hutInputs.vector("uFire", scale(FIRE, flame * flicker));
-    hutInputs.number("uFlame", flame);
+    hutInputs.number("uFlame", Math.min(flame, 1.2));
     // More dust hangs in the air as the hut goes. Moonlight shows less of it.
     hutInputs.number(
       "uHaze",

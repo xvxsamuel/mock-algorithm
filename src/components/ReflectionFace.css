@@ -1,0 +1,56 @@
+.reflection {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: #030303;
+  border-radius: 44px;
+  overflow: hidden;
+  animation: reflection-die 900ms steps(6) both;
+}
+
+@keyframes reflection-die {
+  from {
+    background: #fff;
+  }
+  20% {
+    background: #030303;
+  }
+}
+
+.reflection svg {
+  width: 70%;
+  opacity: 0.24;
+}
+
+.reflection-head,
+.reflection-body {
+  fill: none;
+  stroke: #9fb6d0;
+  stroke-width: 2;
+}
+
+.reflection-eye {
+  fill: #9fb6d0;
+}
+
+.reflection-sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    135deg,
+    rgb(255 255 255 / 0.06) 0 22%,
+    transparent 22%
+  );
+}
+
+.reflection-label {
+  position: absolute;
+  bottom: 60px;
+  color: #5d6b7a;
+  font-family: var(--font-pixel);
+  font-size: 16px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}

@@ -24,6 +24,7 @@ const AGE_LEAN: Record<Category, number> = {
   travel: 0.3,
   cooking: 0.6,
   finance: 0.8,
+  news: 0.4,
 };
 
 const SHOPPING: readonly Category[] = [

@@ -1,0 +1,286 @@
+/* The HUD: two soot panels, top left and top right, that only say what the
+   algorithm measures. Cyan is you, red is what it does to you. Flat, no
+   blur, no radius. */
+.hud {
+  position: absolute;
+  top: 24px;
+  width: 288px;
+  padding: 16px 20px;
+  background: rgb(18 11 10 / 0.55);
+  color: #ead9bf;
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  pointer-events: none;
+  z-index: 20;
+  animation: hud-in 360ms steps(4) both;
+}
+
+.hud::before,
+.hud::after {
+  content: "";
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  border: 3px solid var(--hud-edge);
+}
+
+.hud::before {
+  top: 0;
+  left: 0;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+.hud::after {
+  right: 0;
+  bottom: 0;
+  border-left: 0;
+  border-top: 0;
+}
+
+.hud-you {
+  left: 24px;
+  --hud-edge: #25f4ee;
+}
+
+.hud-grip {
+  right: 24px;
+  --hud-edge: #fe2c55;
+}
+
+@keyframes hud-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+.hud-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgb(37 244 238 / 0.3);
+}
+
+.hud-grip .hud-head {
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+
+.hud-head h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.hud-head h2.is-tracking {
+  color: #25f4ee;
+  animation: hud-blink 500ms steps(2) infinite;
+}
+
+.hud-dim {
+  color: #a8927a;
+}
+
+.hud-red {
+  color: #fe2c55;
+}
+
+.hud-time {
+  font-size: 22px;
+  letter-spacing: 0;
+}
+
+.hud-radar {
+  display: block;
+  width: 248px;
+  height: 248px;
+  margin: 4px auto 0;
+  overflow: visible;
+}
+
+.hud-radar text {
+  fill: #ead9bf;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  font-family: var(--font-pixel);
+}
+
+.hud-radar text.is-hit {
+  fill: #25f4ee;
+}
+
+.hud-radar text.is-push {
+  fill: #fe2c55;
+}
+
+.hud-radar-ring {
+  fill: none;
+  stroke: rgb(37 244 238 / 0.25);
+  stroke-width: 2;
+}
+
+.hud-radar-ring.is-inner {
+  stroke: rgb(37 244 238 / 0.16);
+}
+
+.hud-radar-shape {
+  fill: rgb(37 244 238 / 0.35);
+  stroke: #25f4ee;
+  stroke-width: 2;
+  transition: all 400ms steps(4);
+}
+
+.hud-radar-push {
+  fill: none;
+  stroke: #fe2c55;
+  stroke-width: 2;
+}
+
+.hud-guesses {
+  margin: 4px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid rgb(37 244 238 / 0.3);
+  display: grid;
+  gap: 8px;
+}
+
+.hud-guesses div {
+  display: grid;
+  gap: 2px;
+}
+
+.hud-guesses dt {
+  color: #25f4ee;
+}
+
+.hud-guesses dd {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 22px;
+  letter-spacing: 0;
+}
+
+.hud-guesses dd.is-red {
+  color: #fe2c55;
+}
+
+.hud-pips {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.hud-pips i,
+.hud-steps i {
+  display: block;
+  width: 10px;
+  height: 6px;
+  background: rgb(234 217 191 / 0.2);
+}
+
+.hud-pips i.is-on {
+  background: #25f4ee;
+}
+
+.hud-pips i.is-red,
+.hud-steps i.is-red {
+  background: #fe2c55;
+}
+
+.hud-steps i.is-calm {
+  background: #819e7e;
+}
+
+.hud-word {
+  margin: 4px 0 8px;
+  font-size: 22px;
+  letter-spacing: 0;
+}
+
+.hud-word.is-red {
+  color: #fe2c55;
+}
+
+.is-blink {
+  animation: hud-blink 500ms steps(2) infinite;
+}
+
+@keyframes hud-blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+.hud-bar {
+  position: relative;
+  height: 6px;
+  background: rgb(234 217 191 / 0.15);
+}
+
+.hud-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgb(37 244 238 / 0.85);
+  transition: width 300ms steps(3);
+}
+
+.hud-bar i.is-red {
+  background: #fe2c55;
+}
+
+.hud-bar b {
+  position: absolute;
+  left: 25%;
+  top: -4px;
+  width: 2px;
+  height: 14px;
+  background: #fe2c55;
+}
+
+.hud-push {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgb(254 44 85 / 0.35);
+  display: grid;
+  gap: 6px;
+}
+
+.hud-start {
+  color: #819e7e;
+}
+
+.hud-now {
+  font-size: 22px;
+  letter-spacing: 0;
+  color: #fe2c55;
+}
+
+.hud-now.is-calm {
+  color: #819e7e;
+}
+
+.hud-steps {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.hud-steps > span:first-child {
+  display: inline-flex;
+  gap: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud,
+  .is-blink,
+  .hud-head h2.is-tracking {
+    animation: none;
+  }
+}

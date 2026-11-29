@@ -1,0 +1,93 @@
+.mirror {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  pointer-events: none;
+  font-family: var(--font-pixel);
+}
+
+.mirror-card {
+  position: absolute;
+  animation: mirror-flip 500ms steps(5) both;
+}
+
+@keyframes mirror-flip {
+  from {
+    transform: translateY(30px) scaleX(0);
+    opacity: 0;
+  }
+}
+
+.mirror-summary {
+  position: absolute;
+  left: 50%;
+  bottom: 70px;
+  translate: -50% 0;
+  margin: 0;
+  padding: 6px 12px;
+  background: rgb(25 16 15 / 0.7);
+  border: 1px solid #4f2d1c;
+  color: #f4c992;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  rotate: -1deg;
+  animation: mirror-flip 500ms steps(5) 2.6s both;
+}
+
+.mirror-actions {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  translate: -50% 0;
+  display: flex;
+  gap: 12px;
+  pointer-events: auto;
+  animation: mirror-flip 500ms steps(5) 3s both;
+}
+
+.mirror-actions button {
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: #f4c992;
+  background: rgb(25 16 15 / 0.85);
+  border: 2px solid #a58255;
+  padding: 8px 14px;
+  cursor: pointer;
+  box-shadow: 4px 4px 0 rgb(0 0 0 / 0.55);
+}
+
+.mirror-actions button:hover,
+.mirror-actions button:focus-visible {
+  background: #4f2d1c;
+  outline: none;
+}
+
+.mirror-sources {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  max-width: 420px;
+  margin: 0;
+  padding: 14px 14px 14px 30px;
+  background: rgb(25 16 15 / 0.9);
+  border: 1px solid #4f2d1c;
+  color: #ead9bf;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  line-height: 1.6;
+  pointer-events: auto;
+}
+
+.mirror-sources a {
+  color: #a58255;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mirror-card,
+  .mirror-summary,
+  .mirror-actions {
+    animation: none;
+  }
+}

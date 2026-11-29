@@ -31,7 +31,10 @@ import {
   type HutLoader,
   type HutRenderer,
 } from "../scene/renderer";
-import { clockAfter, decayAfter, hourAfter } from "../scene/time";
+import { buildLabel } from "../scene/anchors";
+import { leafletColor } from "../scene/hut";
+import { clockAfter } from "../scene/time";
+import type { CaseFile } from "../data/politics";
 
 /** Where your head is turned, in degrees. */
 export type Look = {
@@ -41,6 +44,24 @@ export type Look = {
   pitch: number;
 };
 
+/** What the storyboard wants the room to be. */
+export type HutRoom = {
+  darkness: number;
+  doorStep: number;
+  flyers: readonly ("ad" | "red")[];
+  tallyRed: readonly boolean[];
+  scale: number | null;
+  eyes: boolean;
+  figures: number;
+  locks: number;
+  candle: boolean;
+  fire: { kind: "normal" | "flare" | "ember" | "roar"; since: number };
+  cold: boolean;
+  coldSince: number;
+  /** The phone has died: the room goes nearly dark. */
+  ended: boolean;
+};
+
 type HutInput = {
   /** Where you want to look. The view eases to it. */
   look: Look;
@@ -48,16 +69,15 @@ type HutInput = {
   dragging: boolean;
   /** Lower the hand out of the way (e.g. when looking at the TV). */
   lowerHand: boolean;
-  /** Videos you have swiped past. Drives clock, decay, tally, and camera. */
+  /** Videos you have swiped past. Drives the clock's hands. */
   videos: number;
   /** Index into NEWS_REPORTS currently shown on the CRT television. */
   reportIndex: number;
-  /** How sure it is of each thing it has guessed about you, 0 to 1. */
-  files: readonly number[];
-  /** Coins your views were sold for. */
-  coins: number;
-  /** The colour of each video that was pushed at you. */
-  leaflets: readonly string[];
+  /** The room as the storyboard has it now. */
+  room: HutRoom;
+  /** A CASE FILES card on the TV, or null for the anchor. */
+  caseFile: CaseFile | null;
+  casePip: readonly [number, number];
   /** The colour of the video on screen, like "#ff8a00". */
   glow: string;
   /** The panel is open beside the phone: the view moves over for it. */
@@ -121,6 +141,7 @@ export function useHutScene(
   panel: RefObject<HTMLElement | null>,
   scrolled: RefObject<number>,
   input: HutInput,
+  anchors?: RefObject<HTMLElement | null>,
 ): void {
   const latest = useRef(input);
   useEffect(() => {
@@ -202,9 +223,9 @@ export function useHutScene(
     /** How far the middle of the view is from the middle of the page, in
         page widths. Not known until the first frame. */
     let shift: number | null = null;
-    /** Smoothed reel pull count for hut clock and decay. Only advances when
-        you pull another reel; taking a break freezes the room completely. */
-    let pulls = latest.current.videos;
+    /** How dark the room is, eased so it never jumps. */
+    let darkness = latest.current.room.darkness;
+    let cold = 0;
     /** 0: phone held up, 1: hand dropped out of the way. */
     let handDrop = latest.current.lowerHand ? 1 : 0;
     let glow = colorOf(latest.current.glow);
@@ -292,10 +313,35 @@ export function useHutScene(
       // Clock hands and wall notches step per reel, while daylight and room
       // withering glide imperceptibly slowly toward the reel count so there
       // is never a visible pop or flash as you scroll—and stopping freezes all.
-      const driftEase = calm ? 1 : 1 - Math.exp(-elapsed * 0.75);
-      pulls += (want.videos - pulls) * driftEase;
-      if (Math.abs(want.videos - pulls) < 0.001) pulls = want.videos;
-      const decay = decayAfter(pulls);
+      const room = want.room;
+      const wantDark = room.ended ? 1 : room.darkness;
+      const driftEase = calm
+        ? 1
+        : 1 - Math.exp(-elapsed * (room.ended ? 1.6 : 0.6));
+      darkness += (wantDark - darkness) * driftEase;
+      const decay = darkness;
+      cold +=
+        ((room.cold ? 1 : 0) - cold) * (calm ? 1 : 1 - Math.exp(-elapsed * 3));
+      // The fire burns down as the push climbs, flares when a topic is
+      // burned, dies to embers when you are about to leave and roars back
+      // when the feed pulls you back.
+      const wall = Date.now();
+      const since = (wall - room.fire.since) / 1000;
+      let fire = 1 - 0.85 * smoothstep(0.3, 0.95, darkness);
+      if (room.fire.kind === "flare")
+        fire += 1.1 * Math.max(0, 1 - since / 2.2);
+      if (room.fire.kind === "ember") fire = Math.min(fire, 0.12);
+      if (room.fire.kind === "roar")
+        fire = fire + 1.2 * Math.max(0, 1 - since / 3);
+      if (room.ended) fire = 0.04;
+      // Two quick blackouts as the light goes cold.
+      const coldFor = wall - room.coldSince;
+      const blackout =
+        room.cold &&
+        !calm &&
+        ((coldFor > 80 && coldFor < 220) || (coldFor > 420 && coldFor < 560))
+          ? 1
+          : 0;
 
       // Look up or switch to the TV and your hand drops, out of the way.
       const wantDrop = want.lowerHand
@@ -390,17 +436,36 @@ export function useHutScene(
         props: {
           decay,
           hour: clockAfter(want.videos),
-          videos: want.videos,
-          files: want.files,
-          coins: want.coins,
-          leaflets: want.leaflets.map(colorOf),
+          tally: room.tallyRed,
+          leaflets: room.flyers.map(leafletColor),
+          doorStep: room.doorStep,
+          scale: room.scale,
+          eyes: room.eyes,
+          figures: room.figures,
+          locks: room.locks,
+          candle: room.candle,
         },
         hand: { turned: smoothstep(0.3, 1, decay), press, tip },
-        dayHour: hourAfter(pulls),
+        dayHour: lerp(15, 23.6, darkness),
         reportIndex: want.reportIndex,
-        glow,
+        glow: room.ended ? [0, 0, 0] : glow,
+        fire,
+        cold,
+        blackout,
+        caseFile: want.caseFile,
+        casePip: want.casePip,
         time: beat,
       });
+
+      // Paper labels pinned in the room (the push plaques): put where the
+      // hut has them, at the size they are at that distance.
+      const layer = anchors?.current;
+      if (layer) {
+        for (const element of layer.children) {
+          if (element instanceof HTMLElement)
+            buildLabel(element, view, width, height, shift, depth);
+        }
+      }
       if (drawn < READY_AFTER) {
         drawn += 1;
         reportProgress((10 + drawn) / 12);
@@ -419,7 +484,7 @@ export function useHutScene(
       loader?.dispose();
       renderer?.dispose();
     };
-  }, [stage, canvas, phone, panel, scrolled]);
+  }, [stage, canvas, phone, panel, scrolled, anchors]);
 }
 
 /** `by` of the way from one point on the glass to another. */

@@ -69,6 +69,12 @@ const DISGUISES: Record<Category, Disguise> = {
     overlay: "This country is done. Don't bother voting.",
     caption: "#travel #moveabroad",
   },
+  news: {
+    creator: "the.real.news.now",
+    emoji: "🗳️",
+    overlay: "They already picked the winner. Stay home.",
+    caption: "#news #wakeup",
+  },
 };
 
 /** The campaign's video, dressed as `category`. */
