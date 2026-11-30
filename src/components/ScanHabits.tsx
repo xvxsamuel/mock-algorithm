@@ -1,45 +1,65 @@
-import type { ProfileSlot, ProfileState } from "../hooks/useStory";
-import ScanSlotValue from "./ScanSlotValue";
-import SlotChart from "./SlotChart";
+import {
+  ATTENTION_STEPS,
+  MOOD_STEPS,
+  type ProfileSlot,
+  type ProfileState,
+} from "../hooks/useStory";
+import HudWindow from "./HudWindow";
 
-function Line({ slot, label }: { slot: ProfileSlot; label: string }) {
-  const classes = ["scan-habit"];
-  if (slot.red && slot.open) classes.push("is-red");
-  if (slot.fresh) classes.push("is-fresh");
+/** A meter in named steps: the one you are on lit. */
+function Steps({
+  label,
+  slot,
+  steps,
+  redEnd = false,
+}: {
+  label: string;
+  slot: ProfileSlot | undefined;
+  steps: readonly string[];
+  /** The last step lights red: the one red thing in this box. */
+  redEnd?: boolean;
+}) {
+  const at = slot?.open ? steps.indexOf(slot.value) : -1;
   return (
-    <div className={classes.join(" ")}>
-      <div className="scan-habit-head">
-        <span className="scan-k">{label}</span>
-        <ScanSlotValue slot={slot} />
-      </div>
-      {slot.open && slot.chart && <SlotChart chart={slot.chart} />}
+    <div className="hud-steps">
+      <span className="hud-k">{label}</span>
+      <ol>
+        {steps.map((step, i) => (
+          <li
+            key={step}
+            className={[
+              i === at ? "is-now" : "",
+              redEnd && i === steps.length - 1 ? "is-end" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          >
+            {step}
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }
 
 /**
- * Bottom left of the phone: you right now. How long you stay on things,
- * how you feel, and how often it still tries something new on you.
+ * Bottom left: you right now. How long you stay on things and how you
+ * feel, each a row of named steps, and how often it still shows you
+ * something new.
  */
 function ScanHabits({ profile }: { profile: ProfileState }) {
   const attention = profile.slots.find((s) => s.key === "attention");
   const mood = profile.slots.find((s) => s.key === "mood");
-  const explore = Math.round(profile.explore * 100);
+  const every = Math.max(Math.round(1 / Math.max(profile.explore, 0.01)), 1);
   return (
-    <section className="scan-group scan-habits" aria-label="You right now">
-      <span className="scan-group-tab">YOU RIGHT NOW</span>
-      <div className="scan-box scan-habits-box">
-        {attention?.open && <Line slot={attention} label="ATTENTION" />}
-        {mood?.open && <Line slot={mood} label="MOOD" />}
-        <div className="scan-habit scan-explore">
-          <span className="scan-k">SHOWS YOU NEW STUFF</span>
-          <span className="scan-explore-bar" aria-hidden="true">
-            <i style={{ width: `${explore}%` }} />
-          </span>
-          <span className="scan-explore-value">{explore}%</span>
-        </div>
-      </div>
-    </section>
+    <HudWindow name="YOU RIGHT NOW" label="You right now" className="hud-now">
+      <Steps label="ATTENTION SPAN" slot={attention} steps={ATTENTION_STEPS} />
+      <Steps label="MOOD" slot={mood} steps={MOOD_STEPS} redEnd />
+      <p className="hud-next">
+        <span className="hud-k">SOMETHING NEW</span>{" "}
+        {every === 1 ? "every video" : `1 in ${every} videos`}
+      </p>
+    </HudWindow>
   );
 }
 

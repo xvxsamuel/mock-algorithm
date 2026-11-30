@@ -290,29 +290,28 @@ function RoomScene() {
                   ]
                 : []
             }
-            topLeft={
-              watching
+            topLeft={[
+              ...(watching
                 ? [
                     {
                       key: "profile",
                       node: <ScanProfile profile={story.profile} />,
                     },
                   ]
-                : []
-            }
+                : []),
+              ...(story.rail && learned
+                ? [{ key: "rail", node: <UpNext rail={story.rail} /> }]
+                : []),
+            ]}
             bottomLeft={
-              habits
+              // A pop-up in this corner takes the slot for a while.
+              habits && !story.showing.some((tag) => tag.place === "left-low")
                 ? [
                     {
                       key: "habits",
                       node: <ScanHabits profile={story.profile} />,
                     },
                   ]
-                : []
-            }
-            topRight={
-              story.rail && learned
-                ? [{ key: "rail", node: <UpNext rail={story.rail} /> }]
                 : []
             }
             bottomRight={
