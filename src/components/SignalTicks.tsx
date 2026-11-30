@@ -58,8 +58,8 @@ type Seen = {
 type SignalTicksProps = { feed: FeedController; now: number };
 
 /**
- * Every thing you do pops out under the phone as a signal, with a meter
- * for how much it counts. One at a time: the same signal again adds to
+ * Every thing you do pops out under the phone as a signal, with the
+ * points it scores. One at a time: the same signal again adds to
  * its count instead of stacking. The weights are only an example: watching to the end
  * and rewatching count most, a like counts less than you think, and a
  * fast skip counts against.
@@ -125,19 +125,12 @@ const SignalTicks = forwardRef<HTMLDivElement, SignalTicksProps>(
               key={tick.id}
               className={against ? "scan-tick is-red" : "scan-tick"}
             >
-              <span>
-                {tick.label}
-                {tick.count > 1 && <b> x{tick.count}</b>}
-              </span>
-              <span className="scan-tick-weight" aria-hidden="true">
-                {Array.from({ length: 5 }, (_, i) => (
-                  <i
-                    key={i}
-                    className={i < Math.abs(tick.weight) ? "is-on" : undefined}
-                  />
-                ))}
-              </span>
-              <small>{against ? "COUNTS AGAINST IT" : "COUNTS FOR IT"}</small>
+              <b className="scan-tick-points">
+                {against ? "−" : "+"}
+                {Math.abs(tick.weight) * tick.count}
+              </b>
+              <span>{tick.label}</span>
+              <small>{against ? "LESS OF THIS" : "MORE OF THIS"}</small>
             </div>
           );
         })}

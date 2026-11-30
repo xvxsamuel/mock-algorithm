@@ -28,18 +28,17 @@ type ScanTagProps = {
 };
 
 /**
- * The scan tag's box: what the algorithm is doing (the verb chip), when
- * (top right), what it measured (label over value, then a meter or rows),
- * and why (the last line). The line to what it points at is drawn by the
- * layer around it.
+ * A pop-up: a game window whose plate names what happened, one big thing,
+ * and one plain sentence saying why. Red when it does something to you,
+ * a cyan plate when it learned something. The line to what it points at
+ * is drawn by the layer around it.
  */
 const ScanTag = forwardRef<HTMLDivElement, ScanTagProps>(function ScanTag(
   { tag, style, className },
   ref,
 ) {
   const red = tag.tone === "red";
-  const classes = ["scan-tag", red ? "is-red" : "is-cyan"];
-  if (tag.big) classes.push("is-big");
+  const classes = ["scan-tag", "hud-win", red ? "is-hot" : "is-learned"];
   if (className) classes.push(className);
   return (
     <div
@@ -47,37 +46,23 @@ const ScanTag = forwardRef<HTMLDivElement, ScanTagProps>(function ScanTag(
       className={classes.join(" ")}
       style={style}
       role="status"
-      aria-label={`${tag.verb}: ${tag.label} ${tag.value}`}
+      aria-label={`${tag.name}: ${tag.value}`}
     >
-      <header>
-        <span className="scan-verb">{tag.verb}</span>
-        {tag.when && <span className="scan-when">{tag.when}</span>}
-      </header>
-      <span className="scan-label">{tag.label}</span>
+      <i className="hud-rivets" aria-hidden="true" />
+      <span className="hud-plate">{tag.name}</span>
       <strong className="scan-value">{tag.value}</strong>
       {tag.meter !== undefined && <Meter value={tag.meter} red={red} />}
       {tag.rows && tag.rows.length > 0 && (
         <dl className="scan-rows">
           {tag.rows.map((row) => (
-            <div key={row.label} className={row.red ? "is-red" : undefined}>
+            <div key={row.label}>
               <dt>{row.label}</dt>
-              <dd>
-                {row.meter !== undefined ? (
-                  <Meter value={row.meter} blocks={10} red={row.red} />
-                ) : (
-                  row.value
-                )}
-              </dd>
+              <dd>{row.value}</dd>
             </div>
           ))}
         </dl>
       )}
-      {tag.why && (
-        <p className="scan-why">
-          <b>WHY</b>
-          <span>{tag.why}</span>
-        </p>
-      )}
+      {tag.line && <p className="scan-line-text">{tag.line}</p>}
     </div>
   );
 });

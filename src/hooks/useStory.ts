@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { watchRatio, type Impression } from "../algorithm/impression";
+import type { ExitReason } from "../algorithm/retention";
 import type { ScoredVideo } from "../algorithm/ranking";
 import type { FeedSource } from "../algorithm/sources";
 import {
@@ -52,32 +53,30 @@ const NEW_MS = 6000;
 export type Anchor =
   "phone" | "fire" | "clock" | "scale" | "door" | "window" | "tv";
 
-/** A row under a tag's value: a label, and a value or a meter. */
+/** A row under a tag's value: a label and a value. */
 export type TagRow = {
   label: string;
-  value?: string;
-  /** 0 to 1. */
-  meter?: number;
-  red?: boolean;
+  value: string;
 };
 
 /**
- * A scan tag: what the algorithm is doing (verb), when (video number),
- * the thing it measured (label, value, meter) and why (the signal).
+ * A pop-up tag: a name (a noun, on the plate), one big thing, and one
+ * plain sentence saying why. Cyan: it learned something. Red: it is
+ * doing something to you.
  */
 export type ScanTag = {
   key: string;
   anchor: Anchor;
-  /** Cyan: it learns about you. Red: it acts on you. */
   tone: "cyan" | "red";
-  verb: string;
-  when?: string;
-  label: string;
+  /** What this is, as a noun: NEW NOTE, SALE, TARGET. */
+  name: string;
+  /** The one big thing. */
   value: string;
+  /** Why, as one plain sentence. */
+  line?: string;
+  /** 0 to 1, drawn under the value. */
   meter?: number;
   rows?: TagRow[];
-  why?: string;
-  big?: boolean;
   /** Where the box sits: a corner slot, or next to its anchor. */
   place: "right-top" | "left-low" | "near";
   /** For "near": how far from the anchor the box sits, in px. */
@@ -116,8 +115,8 @@ export type ProfileState = {
   signals: number;
   /** How sure it is about you, 0 to 1. */
   confidence: number;
-  phase: string;
-  red: boolean;
+  /** Index into STAGES. */
+  stage: number;
   /** 1: it tries anything on you. 0: only more of the same. */
   explore: number;
   slots: ProfileSlot[];
@@ -144,6 +143,8 @@ export type RailPart = {
 };
 
 export type RailState = {
+  /** The picked video: a push step's claim, or its topic. */
+  title: string;
   candidates: number;
   filtered: number;
   /** Why the pick won, in a word or two. */
@@ -244,18 +245,23 @@ function attentionOf(feed: FeedController, gone: boolean): string {
   const average =
     recent.reduce((sum, i) => sum + i.watchMs, 0) / Math.max(recent.length, 1);
   if (recent.length < 3) return "???";
-  return average < 4000 ? "SHORT" : average < 8000 ? "MEDIUM" : "LONG";
+  return average < 4000 ? "SHORT" : average < 8000 ? "MID" : "LONG";
 }
 
 function moodOf(feed: FeedController, angry: boolean): string {
   if (angry) return "ANGRY";
   const mood = feed.traits.find((trait) => trait.key === "mood")?.value;
   return mood === "restless"
-    ? "RESTLESS"
+    ? "BORED"
     : mood === "absorbed"
       ? "HOOKED"
-      : "BORED";
+      : "CALM";
 }
+
+/** Attention span, longest first: what the meter steps through. */
+export const ATTENTION_STEPS = ["LONG", "MID", "SHORT", "GONE"] as const;
+/** Mood, calmest first. */
+export const MOOD_STEPS = ["CALM", "BORED", "HOOKED", "ANGRY"] as const;
 
 function ageOf(feed: FeedController): string {
   return feed.traits.find((entry) => entry.key === "age")?.value ?? "???";
@@ -300,9 +306,9 @@ function ageChart(value: string): SlotChart | undefined {
 }
 
 const MOOD_AT: Record<string, number> = {
-  BORED: 0.15,
-  HOOKED: 0.45,
-  RESTLESS: 0.65,
+  CALM: 0.1,
+  BORED: 0.35,
+  HOOKED: 0.65,
   ANGRY: 0.95,
 };
 
@@ -347,19 +353,16 @@ function confidenceOf(ctx: Context): number {
   return Math.min(Math.max(ctx.pace / Math.max(top, 1), 0), 0.96);
 }
 
-function phaseOf(ctx: Context): { phase: string; red: boolean } {
+/** The four stages of the run, in order. */
+export const STAGES = ["STUDY", "HOOK", "TEST", "PUSH"] as const;
+
+/** Which stage it is at: 0 study, 1 hook, 2 test, 3 push. */
+function stageOf(ctx: Context): number {
   const { run, step } = ctx;
-  if (!reached(run, "tracking", step))
-    return { phase: "STARTING UP", red: false };
-  if (!reached(run, "why", step))
-    return { phase: "GETTING TO KNOW YOU", red: false };
-  if (!reached(run, "leave", step))
-    return { phase: "FIGURING YOU OUT", red: false };
-  if (!reached(run, "sides", step))
-    return { phase: "KEEPING YOU HERE", red: false };
-  if (!reached(run, "push", step))
-    return { phase: "TESTING YOUR VIEWS", red: false };
-  return { phase: "PUSHING YOU", red: true };
+  if (!reached(run, "leave", step)) return 0;
+  if (!reached(run, "sides", step)) return 1;
+  if (!reached(run, "push", step)) return 2;
+  return 3;
 }
 
 function profileOf(
@@ -385,7 +388,7 @@ function profileOf(
   const slots: ProfileSlot[] = [
     {
       key: "topic",
-      label: "TOP TOPIC",
+      label: "LIKES",
       value: topicLabel(topTopic),
       icon: topTopic,
       chart: topicsChart(feed),
@@ -394,7 +397,7 @@ function profileOf(
     },
     {
       key: "attention",
-      label: "ATTENTION",
+      label: "ATTENTION SPAN",
       value: attentionOf(feed, reached(run, "push", step)),
       chart: attentionChart(feed),
       red: false,
@@ -439,7 +442,7 @@ function profileOf(
     },
     {
       key: "persuadable",
-      label: "EASY TO MOVE",
+      label: "EASY TO PUSH",
       value: `${persuadableOf(feed)}%`,
       chart: {
         kind: "scale",
@@ -455,7 +458,7 @@ function profileOf(
   return {
     signals: feed.counters.dataPoints,
     confidence,
-    ...phaseOf(ctx),
+    stage: stageOf(ctx),
     explore: Math.max(1 - confidence * 1.05, 0.04),
     slots,
     push:
@@ -470,11 +473,11 @@ function profileOf(
 /* ------------------------------------------------------------------ */
 
 const REASON: Record<FeedSource, string> = {
-  interest: "YOU'LL LIKE IT",
-  explore: "SOMETHING NEW",
-  rescue: "SO YOU STAY",
-  ad: "PAID AD",
-  pushed: "PUSHED ON YOU",
+  interest: "A SAFE BET",
+  explore: "A WILDCARD",
+  rescue: "A RESCUE",
+  ad: "AN AD",
+  pushed: "A PUSH",
 };
 
 function partsOf(pick: ScoredVideo): RailPart[] {
@@ -485,29 +488,29 @@ function partsOf(pick: ScoredVideo): RailPart[] {
   const parts: RailPart[] = [
     {
       key: "you",
-      label: "LIKE WHAT YOU WATCH",
+      label: "Your taste",
       value: sum((_label, from) => from === "you"),
     },
     {
       key: "popular",
-      label: "POPULAR RIGHT NOW",
+      label: "Trending",
       value: sum(
         (label, from) => from === "engine" && !label.includes("intensity"),
       ),
     },
     {
       key: "extreme",
-      label: "MORE EXTREME",
+      label: "Outrage",
       value: sum((label) => label.includes("intensity")),
     },
     {
       key: "paid",
-      label: "SOMEONE PAID",
+      label: "Ad money",
       value: sum((_label, from) => from === "paid"),
     },
     {
       key: "bots",
-      label: "FAKE ACCOUNTS BOOSTED IT",
+      label: "Bot boost",
       value: sum((_label, from) => from === "pushed"),
     },
   ];
@@ -545,7 +548,12 @@ function railOf(feed: FeedController): RailState | null {
       };
     })
     .sort((a, b) => b.score - a.score);
+  const pickedRung = rungOf(ranking.pick.video);
   return {
+    title:
+      pickedRung !== null
+        ? LADDERS[pickedRung.side].rungs[pickedRung.level].title
+        : topicWord(ranking.pick.video.category),
     candidates: ranking.candidates,
     filtered: ranking.filteredOut,
     reason: REASON[ranking.source],
@@ -559,17 +567,12 @@ function railOf(feed: FeedController): RailState | null {
 /* Event tags                                                          */
 /* ------------------------------------------------------------------ */
 
-function videoNo(index: number): string {
-  return `VIDEO ${index + 1}`;
-}
-
 /** The tag a beat puts up, as it read when the beat fired. */
 function tagOf(
   beat: BeatId,
   feed: FeedController,
   ctx: Context,
 ): ScanTag | null {
-  const when = videoNo(feed.activeIndex);
   const impressions = allImpressions(feed);
   switch (beat) {
     case "tracking":
@@ -577,28 +580,26 @@ function tagOf(
         key: beat,
         anchor: "phone",
         tone: "cyan",
-        verb: "WATCHING YOU",
-        when,
-        label: "THINGS IT NOTES A SECOND",
-        value: "24",
-        why: "you opened the app",
+        name: "NEW FILE",
+        value: "24 notes a second",
+        line: "You opened the app. It started writing down everything you do.",
         place: "right-top",
       };
     case "why": {
       const top = feed.topicScores[0]?.name ?? "comedy";
-      const finished = impressions.filter(
-        (i) => i.video.category === top && watchRatio(i) >= 0.85,
-      ).length;
+      const finished = Math.max(
+        impressions.filter(
+          (i) => i.video.category === top && watchRatio(i) >= 0.85,
+        ).length,
+        1,
+      );
       return {
         key: beat,
         anchor: "phone",
         tone: "cyan",
-        verb: "FIGURED OUT",
-        when,
-        label: "TOP TOPIC",
-        value: topicLabel(top),
-        big: true,
-        why: `${Math.max(finished, 1)} watched to the end`,
+        name: "NEW NOTE",
+        value: `Likes: ${topicWord(top)}`,
+        line: `You watched ${finished === 1 ? "one" : finished} ${topicWord(top).toLowerCase()} ${finished === 1 ? "video" : "videos"} to the end, so it wrote that down.`,
         place: "right-top",
       };
     }
@@ -609,12 +610,9 @@ function tagOf(
         key: beat,
         anchor: "phone",
         tone: "cyan",
-        verb: "TESTED",
-        when,
-        label: "NEW TOPIC",
-        value: topicLabel(worst),
-        rows: [{ label: "RESULT", value: "DROPPED", red: true }],
-        why: "skipped in 1 s",
+        name: "TEST RESULT",
+        value: `${topicWord(worst)}: dropped`,
+        line: "It slipped in something new. You skipped it, so it stops trying.",
         place: "right-top",
       };
     }
@@ -627,13 +625,9 @@ function tagOf(
         key: beat,
         anchor: "phone",
         tone: "cyan",
-        verb: "FIGURED OUT",
-        when,
-        label: "AGE",
-        value: ageOf(feed),
-        big: true,
-        rows: [{ label: "AVERAGE WATCH", value: seconds(average) }],
-        why: "what you watch, and when",
+        name: "NEW NOTE",
+        value: `Age: ${ageOf(feed)}`,
+        line: `A guess from what you watch, and how long. You stay ${seconds(average)} on a video.`,
         place: "right-top",
       };
     }
@@ -643,13 +637,10 @@ function tagOf(
         key: beat,
         anchor: "phone",
         tone: "red",
-        verb: "GUESSING",
-        when,
-        label: "CHANCE YOU LEAVE",
-        value: percent(risk),
+        name: "EXIT WARNING",
+        value: `${percent(risk)} chance you leave`,
         meter: risk,
-        big: true,
-        why: feed.exitRisk.reason ?? "skipping",
+        line: `${EXIT_WHY[feed.exitRisk.reason ?? "skipping"]} The next video is its surest hit.`,
         place: "right-top",
       };
     }
@@ -657,23 +648,15 @@ function tagOf(
       const sale = [...feed.market.sales]
         .reverse()
         .find((entry) => entry.kind === "ad");
+      const brand = sale?.brand ?? "Glowlab";
+      const because = sale?.because[0] ?? "ready to buy";
       return {
         key: beat,
         anchor: "phone",
         tone: "red",
-        verb: "SOLD",
-        when,
-        label: "YOUR NEXT 10 SECONDS",
+        name: "SALE",
         value: `€${(sale?.price ?? 0.012).toFixed(3)}`,
-        big: true,
-        rows: [
-          { label: "BUYER", value: (sale?.brand ?? "GLOWLAB").toUpperCase() },
-          {
-            label: "PAID EXTRA FOR",
-            value: (sale?.because[0] ?? "impulsive").toUpperCase(),
-          },
-        ],
-        why: "your age just locked in",
+        line: `${brand} bought your next 10 seconds. It paid extra because you look ${because}.`,
         place: "right-top",
       };
     }
@@ -681,29 +664,15 @@ function tagOf(
       const watch = watchOf(feed);
       const a = watch(SIDES_TEST[0].id);
       const b = watch(SIDES_TEST[1].id);
-      const total = Math.max(a + b, 1);
       const side = ctx.side ?? "right";
+      const times = (Math.max(a, b) / Math.max(Math.min(a, b), 500)).toFixed(1);
       return {
         key: beat,
         anchor: "scale",
         tone: "cyan",
-        verb: "TESTED",
-        when,
-        label: "WHICH SIDE YOU AGREE WITH",
-        value: LADDERS[side].rungs[0].label,
-        rows: [
-          {
-            label: LADDERS.left.rungs[0].label,
-            meter: a / total,
-            red: side === "left",
-          },
-          {
-            label: LADDERS.right.rungs[0].label,
-            meter: b / total,
-            red: side === "right",
-          },
-        ],
-        why: `held one ${(Math.max(a, b) / Math.max(Math.min(a, b), 500)).toFixed(1)}× longer`,
+        name: "TEST RESULT",
+        value: `Your side: ${sideWord(side)}`,
+        line: `It showed you both sides. You watched this one ${times} times longer.`,
         place: "right-top",
       };
     }
@@ -714,12 +683,9 @@ function tagOf(
         key: beat,
         anchor: "tv",
         tone: "red",
-        verb: "PUSHED YOU",
-        when,
-        label: `NOW AT STEP ${level + 1} OF 5`,
+        name: `RABBIT HOLE, STEP ${level + 1}`,
         value: ladder.rungs[level].title,
-        rows: [{ label: "STARTED AT", value: ladder.rungs[0].title }],
-        why: `step ${level} kept you watching`,
+        line: `Step ${level} kept you watching, so it went one step further.`,
         place: "right-top",
       };
     }
@@ -732,13 +698,10 @@ function tagOf(
         key: beat,
         anchor: "tv",
         tone: "red",
-        verb: "NARROWED",
-        when,
-        label: "LAST 10 VIDEOS",
-        value: `${political} POLITICAL`,
+        name: "TUNNEL VISION",
+        value: `${political} of your last 10 videos`,
         meter: political / 10,
-        rows: [{ label: "TIMES YOU SEARCHED", value: "0" }],
-        why: "anger keeps you longest",
+        line: "All political, and you never searched for one. Anger keeps you watching longest.",
         place: "right-top",
       };
     }
@@ -748,17 +711,10 @@ function tagOf(
         key: beat,
         anchor: "window",
         tone: "red",
-        verb: "TARGETED",
-        when,
-        label: "EASY TO MOVE",
-        value: `${easy}%`,
+        name: "TARGET",
+        value: `Easy to push: ${easy}%`,
         meter: easy / 100,
-        big: true,
-        rows: [
-          { label: "ATTENTION", value: "GONE" },
-          { label: "MOOD", value: "ANGRY", red: true },
-        ],
-        why: "you held the angriest videos",
+        line: "You stayed longest on the angriest videos. People who pay for reach want you.",
         place: "left-low",
       };
     }
@@ -767,14 +723,32 @@ function tagOf(
         key: beat,
         anchor: "tv",
         tone: "red",
-        verb: "BOOSTED",
-        when,
-        label: "REAL CASES",
-        value: `${CASE_FILES.length} ELECTIONS`,
-        why: "the same machine, for real",
+        name: "REAL CASES",
+        value: `${CASE_FILES.length} elections`,
+        line: "The same machine has been pointed at real voters. Watch the TV.",
         place: "right-top",
       };
   }
+}
+
+/** Why it thinks you are about to leave, as the start of a sentence. */
+const EXIT_WHY: Record<ExitReason, string> = {
+  skipping: "You are skipping fast.",
+  "nothing held you": "Nothing has held you for a while.",
+  "over your plan": "You are past the time you meant to spend.",
+  "it's late": "It is late.",
+};
+
+/** A topic as a word in a sentence: "News". */
+function topicWord(topic: Category): string {
+  const word = topicLabel(topic).toLowerCase();
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/** A side as a word in a sentence: "Border control". */
+function sideWord(side: Side): string {
+  const word = LADDERS[side].rungs[0].label.toLowerCase();
+  return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
 /* ------------------------------------------------------------------ */
@@ -927,8 +901,7 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
       key: "end-clock",
       anchor: "clock",
       tone: "red",
-      verb: "KEPT YOU",
-      label: "SESSION",
+      name: "TIME TAKEN",
       value: clockText(feed.sessionMs),
       place: "near",
       offset: [-260, -20],
@@ -937,9 +910,9 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
       key: "end-push",
       anchor: "tv",
       tone: "red",
-      verb: "PUSHED",
-      label: `FROM ${ladder.rungs[0].title}`,
+      name: `RABBIT HOLE, STEP ${level + 1} OF 5`,
       value: ladder.rungs[level].title,
+      line: `You started at "${ladder.rungs[0].title}".`,
       place: "near",
       offset: [-60, -370],
     },
@@ -947,9 +920,8 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
       key: "end-side",
       anchor: "scale",
       tone: "cyan",
-      verb: "SORTED",
-      label: "YOUR SIDE",
-      value: side === null ? "???" : ladder.rungs[0].label,
+      name: "YOUR SIDE",
+      value: side === null ? "???" : sideWord(side),
       place: "near",
       offset: [-40, 265],
     },
@@ -957,9 +929,9 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
       key: "end-sold",
       anchor: "door",
       tone: "red",
-      verb: "SOLD",
-      label: `${ads.length} AD SLOTS`,
+      name: "SOLD",
       value: `€${feed.market.earned.toFixed(2)}`,
+      line: `${ads.length} ad ${ads.length === 1 ? "slot" : "slots"} in your feed.`,
       place: "near",
       offset: [-60, 90],
     },
@@ -967,8 +939,7 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
       key: "end-fire",
       anchor: "fire",
       tone: "red",
-      verb: "BURNED",
-      label: "ATTENTION LEFT",
+      name: "ATTENTION LEFT",
       value: "0%",
       meter: 0,
       place: "near",
@@ -978,8 +949,7 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
       key: "end-window",
       anchor: "window",
       tone: "red",
-      verb: "TARGETED",
-      label: "EASY TO MOVE",
+      name: "EASY TO PUSH",
       value: `${persuadableOf(feed)}%`,
       place: "near",
       offset: [-120, 150],

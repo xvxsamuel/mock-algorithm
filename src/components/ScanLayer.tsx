@@ -17,6 +17,10 @@ const EDGE = 16;
 const GAP = 28;
 /** The chips above and below the phone sit this far from it. */
 const NEAR = 10;
+/** Room for the name plates on the windows' top edges. */
+const PLATE = 14;
+/** Room for the buttons in the bottom right corner of the screen. */
+const CORNER = 34;
 /** A tag that goes folds away for this long, so the boxes under it slide
     up instead of jumping. */
 const LEAVE_MS = 360;
@@ -79,12 +83,12 @@ type ScanLayerProps = {
   booting?: boolean;
   /** Tags snap in one after the other, this far apart (ms). */
   stagger?: number;
-  /** Beside the phone, level with its top: who it thinks you are (left)
-      and what comes next (right, under its tags). */
+  /** Near the top of the screen: your file and what comes next (left),
+      and the pop-ups (right, over the TV). */
   topLeft?: readonly DockItem[];
   topRight?: readonly DockItem[];
-  /** Beside the phone, level with its bottom: you right now (left, under
-      its tags) and the push (right). */
+  /** You right now, level with the phone's bottom (left, under its
+      tags), and the rabbit hole in the bottom right corner. */
   bottomLeft?: readonly DockItem[];
   bottomRight?: readonly DockItem[];
   /** Centred right above and right below the phone. */
@@ -249,7 +253,12 @@ function ScanLayer({
             ? { w: element.offsetWidth, h: element.offsetHeight }
             : { w: 0, h: 0 };
         };
-        const top = Math.max(phone.top, EDGE);
+        // Both columns start near the top of the screen, and the right one
+        // keeps to the screen's edge, so the TV beside the phone stays in
+        // view. The left one holds your file and what comes next; under
+        // it, level with the phone's bottom, you right now. The rabbit
+        // hole sits in the bottom right corner, under the TV.
+        const top = EDGE + PLATE;
         const columns: [string, string, number][] = [
           ["topLeft", "bottomLeft", -1],
           ["topRight", "bottomRight", 1],
@@ -257,15 +266,15 @@ function ScanLayer({
         for (const [upper, lower, side] of columns) {
           const a = size(upper);
           const b = size(lower);
-          // The right column keeps to the screen's edge, so the TV
-          // beside the phone stays in view.
           const x = (w: number) =>
             side < 0
               ? Math.max(phone.left - GAP - w, EDGE)
               : Math.max(phone.right + GAP, origin.width - w - EDGE);
           place(upper, x(a.w), top);
           const below = a.h > 0 ? top + a.h + NEAR : top;
-          place(lower, x(b.w), Math.max(phone.bottom - b.h, below));
+          const bottom =
+            side < 0 ? phone.bottom - b.h : origin.height - b.h - EDGE - CORNER;
+          place(lower, x(b.w), Math.max(bottom, below));
         }
         const middle = (phone.left + phone.right) / 2;
         const centred = (w: number) =>

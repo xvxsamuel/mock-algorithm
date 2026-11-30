@@ -1,28 +1,27 @@
-import type { ProfileState } from "../hooks/useStory";
+import { STAGES, type ProfileState } from "../hooks/useStory";
 
 /**
- * Right above the phone, where your eyes already are: how sure it is about
- * you, and what it is doing with you now.
+ * Right above the phone, where your eyes already are: the four stages of
+ * what it does with you, as a quest track. Done stages go quiet; only
+ * the one now lights up, red once it starts pushing.
  */
 function ScanStatus({ profile }: { profile: ProfileState }) {
-  const percent = Math.round(profile.confidence * 100);
   return (
-    <div
-      className="scan-status"
-      aria-label="How sure it is, and what it does now"
-    >
-      <div className="scan-box scan-status-sure">
-        <span className="scan-k">SURE</span>
-        <strong>{percent}%</strong>
-        <i className="scan-status-bar" aria-hidden="true">
-          <i style={{ width: `${percent}%` }} />
-        </i>
-      </div>
-      <div className={`scan-status-now${profile.red ? " is-red" : ""}`}>
-        <span className="scan-k">NOW</span>
-        <strong>{profile.phase}</strong>
-      </div>
-    </div>
+    <ol className="hud-stages" aria-label="What it is doing with you">
+      {STAGES.map((stage, i) => {
+        const state =
+          i === profile.stage ? "is-now" : i < profile.stage ? "is-done" : "";
+        return (
+          <li
+            key={stage}
+            className={`${state}${stage === "PUSH" ? " is-push" : ""}`}
+            aria-current={i === profile.stage ? "step" : undefined}
+          >
+            {stage}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

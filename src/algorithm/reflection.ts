@@ -58,7 +58,7 @@ export function personaOf(state: ReflectionState): Persona {
     why: [
       ["SCROLLED PAST TIRED", percent(state.sleepiness)],
       ["HELD BY ANGER", percent(state.rage)],
-      ["EASY TO MOVE", percent(state.persuadability)],
+      ["EASY TO PUSH", percent(state.persuadability)],
     ],
   };
 }
