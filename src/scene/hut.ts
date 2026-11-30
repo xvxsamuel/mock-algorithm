@@ -12,11 +12,9 @@ import {
   STOVE,
   STOVE_YAW,
   TALLY,
-  TV_AT,
   TV_CABINET,
   TV_SCREEN,
   TV_STAND,
-  TV_YAW,
   WALL_THICKNESS,
   WINDOW,
   WINDOW_TABLE,
@@ -2201,261 +2199,7 @@ export function buildHut(mesh: Mesh): void {
     dusty([0.2, 0.14, 0.1]),
   );
 
-  // Low sculpted mid-century coffee table in front of the couch.
-  const ctHalfW = COFFEE_TABLE.width / 2;
-  const ctHalfD = COFFEE_TABLE.depth / 2;
-  const ctH = COFFEE_TABLE.height;
-  withTransform(
-    mesh,
-    multiply(translation(COFFEE_TABLE.at), rotationY(COFFEE_TABLE.yaw)),
-    () => {
-      addBox(
-        mesh,
-        [-ctHalfW, ctH - 14, -ctHalfD],
-        [ctHalfW, ctH, ctHalfD],
-        WALNUT,
-      );
-      addBox(
-        mesh,
-        [-ctHalfW + 10, ctH - 22, -ctHalfD + 10],
-        [ctHalfW - 10, ctH - 14, ctHalfD - 10],
-        wood([0.34, 0.21, 0.13]),
-      );
-      // Lower slatted magazine shelf.
-      for (let s = 0; s < 5; s++) {
-        const sz = lerp(-ctHalfD + 22, ctHalfD - 22, s / 4);
-        addBox(
-          mesh,
-          [-ctHalfW + 22, 48, sz - 6],
-          [ctHalfW - 22, 56, sz + 6],
-          OAK,
-        );
-      }
-      for (const [lx, lz, sx, sz] of [
-        [-ctHalfW + 22, -ctHalfD + 20, 0.08, -0.07],
-        [ctHalfW - 22, -ctHalfD + 20, -0.08, -0.07],
-        [-ctHalfW + 22, ctHalfD - 20, 0.08, 0.07],
-        [ctHalfW - 22, ctHalfD - 20, -0.08, 0.07],
-      ] as const) {
-        splayedLeg(mesh, lx, lz, ctH - 16, sx, sz, 7, 11, WALNUT);
-      }
-      // Glazed stoneware mug on a cork coaster.
-      addDrum(mesh, [-66, ctH, 18], 3, 24, 24, wood([0.74, 0.56, 0.36]));
-      withTransform(
-        mesh,
-        multiply(translation([-66, ctH + 3, 18]), rotationY(radians(35))),
-        () => {
-          addDrum(
-            mesh,
-            [0, 0, 0],
-            40,
-            17,
-            19,
-            enamel([0.88, 0.38, 0.22]),
-            dusty([0.22, 0.13, 0.09]),
-          );
-          addBox(mesh, [17, 10, -4], [28, 32, 4], enamel([0.88, 0.38, 0.22]));
-        },
-      );
-      // Chunky remote control left pointing vaguely toward the TV.
-      withTransform(
-        mesh,
-        multiply(translation([66, ctH, -16]), rotationY(radians(-26))),
-        () => {
-          addBox(mesh, [-9, 0, -26], [9, 7, 26], plain([0.14, 0.15, 0.17]));
-          addBox(mesh, [2, 7, -21], [6, 8.5, -17], dusty([0.88, 0.22, 0.18]));
-          addBox(mesh, [-6, 7, -11], [6, 8, 12], dusty([0.45, 0.46, 0.5]));
-        },
-      );
-      // Open art magazine lying askew across the middle of the table.
-      withTransform(
-        mesh,
-        multiply(translation([4, ctH, 16]), rotationY(radians(15))),
-        () => {
-          addBox(mesh, [-42, 0, -28], [42, 3.5, 28], dusty([0.92, 0.88, 0.78]));
-          addBox(
-            mesh,
-            [-34, 3.5, -20],
-            [-2, 4.4, 18],
-            dusty([0.24, 0.46, 0.62]),
-          );
-          addBox(mesh, [4, 3.5, -16], [34, 4.4, 2], dusty([0.86, 0.62, 0.24]));
-        },
-      );
-      // Small brass candle saucer on the back-left corner.
-      addDrum(mesh, [-84, ctH, -36], 6, 17, 19, AGED_BRASS);
-      addDrum(mesh, [-84, ctH + 6, -36], 24, 9, 8.5, dusty([0.95, 0.91, 0.8]));
-    },
-  );
-
-  // Mid-century fluted media credenza and two-tone wood-trim CRT television,
-  // turned toward the couch so the live broadcast stays cleanly in view.
-  withTransform(mesh, multiply(translation(TV_AT), rotationY(TV_YAW)), () => {
-    const [st0, st1] = TV_STAND;
-    const standDark = wood([0.36, 0.23, 0.14]);
-    const standWarm = WALNUT;
-    // Splayed legs + brass ferrules.
-    for (const [lx, lz, sx, sz] of [
-      [st0[0] + 24, st0[2] + 20, 0.08, -0.06],
-      [st1[0] - 24, st0[2] + 20, -0.08, -0.06],
-      [st0[0] + 24, st1[2] - 20, 0.08, 0.06],
-      [st1[0] - 24, st1[2] - 20, -0.08, 0.06],
-    ] as const) {
-      splayedLeg(mesh, lx, lz, 48, sx, sz, 8, 12, standDark);
-      addDrum(mesh, [lx, 0, lz], 10, 8.5, 9.2, AGED_BRASS);
-    }
-    // Credenza top, lower deck, side walls, back panel, and center partition.
-    addBox(mesh, [st0[0], st1[1] - 18, st0[2]], st1, OAK);
-    addBox(
-      mesh,
-      [st0[0] + 4, 46, st0[2] + 4],
-      [st1[0] - 4, 62, st1[2] - 4],
-      standWarm,
-    );
-    addBox(
-      mesh,
-      [st0[0] + 4, 62, st0[2] + 4],
-      [st0[0] + 22, st1[1] - 18, st1[2] - 4],
-      standWarm,
-    );
-    addBox(
-      mesh,
-      [st1[0] - 22, 62, st0[2] + 4],
-      [st1[0] - 4, st1[1] - 18, st1[2] - 4],
-      standWarm,
-    );
-    addBox(
-      mesh,
-      [st0[0] + 22, 62, st0[2] + 4],
-      [st1[0] - 22, st1[1] - 18, st0[2] + 14],
-      standDark,
-    );
-    addBox(
-      mesh,
-      [58, 62, st0[2] + 10],
-      [72, st1[1] - 18, st1[2] - 6],
-      standWarm,
-    );
-    // Right-hand louvered cabinet door + brass knob.
-    addBox(
-      mesh,
-      [72, 64, st1[2] - 12],
-      [st1[0] - 22, st1[1] - 20, st1[2] - 4],
-      wood([0.52, 0.34, 0.2]),
-    );
-    for (let s = 0; s < 5; s++) {
-      const sx = lerp(82, st1[0] - 32, s / 4);
-      addBox(
-        mesh,
-        [sx - 2, 72, st1[2] - 4],
-        [sx + 2, st1[1] - 28, st1[2] - 1],
-        standDark,
-      );
-    }
-    addEllipsoid(mesh, [84, 128, st1[2] + 1], [6, 6, 5], AGED_BRASS);
-
-    // Old cable box / VCR tucked slightly askew in the open left bay.
-    withTransform(
-      mesh,
-      multiply(translation([-50, 62, 6]), rotationY(radians(4))),
-      () => {
-        addBox(mesh, [-84, 0, -56], [84, 46, 56], DARK_IRON);
-        addBox(mesh, [-70, 20, 56], [30, 34, 58], plain([0.05, 0.05, 0.06]));
-        addBox(mesh, [42, 18, 56], [70, 28, 59], {
-          color: [0.25, 1.05, 0.55],
-          material: MATERIAL.led,
-          extra: [0, 0],
-        });
-      },
-    );
-    // Two VHS cassettes stacked slightly crooked atop the VCR.
-    withTransform(
-      mesh,
-      multiply(translation([-78, 108, 4]), rotationY(radians(-10))),
-      () => {
-        addBox(mesh, [-36, 0, -24], [36, 13, 24], dusty([0.18, 0.19, 0.22]));
-        addBox(mesh, [-32, 13, -22], [38, 26, 26], dusty([0.24, 0.22, 0.2]));
-        addBox(mesh, [-28, 3, 24], [24, 10, 25], mark([0.88, 0.32, 0.22]));
-        addBox(mesh, [-24, 16, 26], [28, 23, 27], mark([0.92, 0.78, 0.32]));
-      },
-    );
-
-    // Two-tone 1980s wood-veneered CRT television cabinet, charcoal front,
-    // brushed metal control strip, rotary dials, antennas, and live screen.
-    const [tv0, tv1] = TV_CABINET;
-    const tvWalnut = wood([0.42, 0.26, 0.16]);
-    const casing = dusty([0.15, 0.16, 0.18]);
-    const trim = iron([0.22, 0.23, 0.26]);
-    const bezel = plain([0.07, 0.075, 0.09]);
-    const chrome = brass([0.74, 0.76, 0.78]);
-    // Woodgrain outer cabinet shell wrapping the charcoal front face.
-    addBox(mesh, [tv0[0], tv0[1], -22], [tv1[0], tv1[1], tv1[2] - 8], tvWalnut);
-    addBox(
-      mesh,
-      [tv0[0] + 6, tv0[1] + 6, tv1[2] - 10],
-      [tv1[0] - 6, tv1[1] - 6, tv1[2]],
-      casing,
-    );
-    addBox(
-      mesh,
-      [tv0[0] + 40, tv0[1] + 24, tv0[2]],
-      [tv1[0] - 40, tv1[1] - 24, -22],
-      dusty([0.12, 0.125, 0.14]),
-    );
-    // Deep recessed metallic bezel framing the CRT glass.
-    const { x0: sx0, y0: sy0, x1: sx1, y1: sy1, z: szScreen } = TV_SCREEN;
-    const bz0 = tv1[2];
-    const bz1 = tv1[2] + 7;
-    addBox(mesh, [sx0 - 10, sy1, bz0], [sx1 + 10, sy1 + 14, bz1], trim);
-    addBox(mesh, [sx0 - 10, sy0 - 14, bz0], [sx1 + 10, sy0, bz1], trim);
-    addBox(mesh, [sx0 - 10, sy0, bz0], [sx0, sy1, bz1], trim);
-    addBox(mesh, [sx1, sy0, bz0], [sx1 + 10, sy1, bz1], trim);
-    // The live news broadcast quad (matched by extractTvQuad in renderer.ts).
-    addQuad(
-      mesh,
-      [sx0, sy0, szScreen],
-      [sx1, sy0, szScreen],
-      [sx1, sy1, szScreen],
-      [sx0, sy1, szScreen],
-      { color: WHITE, material: MATERIAL.tv },
-      true,
-    );
-    // Right-hand brushed-metal control strip: speaker slats, chrome dials, LED.
-    addBox(
-      mesh,
-      [94, 224, tv1[2]],
-      [140, 444, tv1[2] + 2],
-      iron([0.28, 0.29, 0.32]),
-    );
-    for (let slat = 0; slat < 6; slat++) {
-      const sy = 252 + slat * 12;
-      addBox(mesh, [98, sy, tv1[2] + 1.5], [136, sy + 5, tv1[2] + 3.5], bezel);
-    }
-    for (const ky of [394, 354]) {
-      withTransform(
-        mesh,
-        multiply(translation([117, ky, tv1[2] + 1.5]), rotationX(Math.PI / 2)),
-        () => addDrum(mesh, [0, 0, 0], 11, 13, 10, chrome, trim),
-      );
-    }
-    addBox(mesh, [122, 232, tv1[2] + 1.5], [130, 240, tv1[2] + 4], {
-      color: [1.35, 0.24, 0.18],
-      material: MATERIAL.led,
-      extra: [0, 0],
-    });
-    // Telescopic chrome rabbit-ear antennas with brass ball tips.
-    addDrum(mesh, [-12, tv1[1], 14], 12, 22, 16, DARK_IRON);
-    for (const tilt of [-0.62, 0.68]) {
-      withTransform(
-        mesh,
-        multiply(translation([-12, tv1[1] + 10, 14]), rotationZ(tilt)),
-        () => {
-          addDrum(mesh, [0, 0, 0], 78, 2.4, 1.3, chrome);
-          addEllipsoid(mesh, [0, 80, 0], [4.5, 4.5, 4.5], AGED_BRASS);
-        },
-      );
-    }
-  });
+  // The coffee table and the TV move: see buildCoffeeTable and buildTv.
 
   // Front-wall floating oak shelf above your phone, on forged dark-iron
   // brackets. It stays bare: the candle goes there late in the run.
@@ -2637,6 +2381,240 @@ export function buildHut(mesh: Mesh): void {
 }
 
 /** The window panes, drawn last because you see through them. */
+/** The low sculpted mid-century coffee table in front of the couch, in its
+    own space: the hut moves it out of the TV's way as the push goes on. */
+export function buildCoffeeTable(mesh: Mesh): void {
+  const ctHalfW = COFFEE_TABLE.width / 2;
+  const ctHalfD = COFFEE_TABLE.depth / 2;
+  const ctH = COFFEE_TABLE.height;
+  addBox(mesh, [-ctHalfW, ctH - 14, -ctHalfD], [ctHalfW, ctH, ctHalfD], WALNUT);
+  addBox(
+    mesh,
+    [-ctHalfW + 10, ctH - 22, -ctHalfD + 10],
+    [ctHalfW - 10, ctH - 14, ctHalfD - 10],
+    wood([0.34, 0.21, 0.13]),
+  );
+  // Lower slatted magazine shelf.
+  for (let s = 0; s < 5; s++) {
+    const sz = lerp(-ctHalfD + 22, ctHalfD - 22, s / 4);
+    addBox(mesh, [-ctHalfW + 22, 48, sz - 6], [ctHalfW - 22, 56, sz + 6], OAK);
+  }
+  for (const [lx, lz, sx, sz] of [
+    [-ctHalfW + 22, -ctHalfD + 20, 0.08, -0.07],
+    [ctHalfW - 22, -ctHalfD + 20, -0.08, -0.07],
+    [-ctHalfW + 22, ctHalfD - 20, 0.08, 0.07],
+    [ctHalfW - 22, ctHalfD - 20, -0.08, 0.07],
+  ] as const) {
+    splayedLeg(mesh, lx, lz, ctH - 16, sx, sz, 7, 11, WALNUT);
+  }
+  // Glazed stoneware mug on a cork coaster.
+  addDrum(mesh, [-66, ctH, 18], 3, 24, 24, wood([0.74, 0.56, 0.36]));
+  withTransform(
+    mesh,
+    multiply(translation([-66, ctH + 3, 18]), rotationY(radians(35))),
+    () => {
+      addDrum(
+        mesh,
+        [0, 0, 0],
+        40,
+        17,
+        19,
+        enamel([0.88, 0.38, 0.22]),
+        dusty([0.22, 0.13, 0.09]),
+      );
+      addBox(mesh, [17, 10, -4], [28, 32, 4], enamel([0.88, 0.38, 0.22]));
+    },
+  );
+  // Chunky remote control left pointing vaguely toward the TV.
+  withTransform(
+    mesh,
+    multiply(translation([66, ctH, -16]), rotationY(radians(-26))),
+    () => {
+      addBox(mesh, [-9, 0, -26], [9, 7, 26], plain([0.14, 0.15, 0.17]));
+      addBox(mesh, [2, 7, -21], [6, 8.5, -17], dusty([0.88, 0.22, 0.18]));
+      addBox(mesh, [-6, 7, -11], [6, 8, 12], dusty([0.45, 0.46, 0.5]));
+    },
+  );
+  // Open art magazine lying askew across the middle of the table.
+  withTransform(
+    mesh,
+    multiply(translation([4, ctH, 16]), rotationY(radians(15))),
+    () => {
+      addBox(mesh, [-42, 0, -28], [42, 3.5, 28], dusty([0.92, 0.88, 0.78]));
+      addBox(mesh, [-34, 3.5, -20], [-2, 4.4, 18], dusty([0.24, 0.46, 0.62]));
+      addBox(mesh, [4, 3.5, -16], [34, 4.4, 2], dusty([0.86, 0.62, 0.24]));
+    },
+  );
+  // Small brass candle saucer on the back-left corner.
+  addDrum(mesh, [-84, ctH, -36], 6, 17, 19, AGED_BRASS);
+  addDrum(mesh, [-84, ctH + 6, -36], 24, 9, 8.5, dusty([0.95, 0.91, 0.8]));
+}
+
+/** The mid-century fluted media credenza and two-tone wood-trim CRT
+    television, in its own space: the hut moves it towards you, one push
+    step at a time. */
+export function buildTv(mesh: Mesh): void {
+  const [st0, st1] = TV_STAND;
+  const standDark = wood([0.36, 0.23, 0.14]);
+  const standWarm = WALNUT;
+  // Splayed legs + brass ferrules.
+  for (const [lx, lz, sx, sz] of [
+    [st0[0] + 24, st0[2] + 20, 0.08, -0.06],
+    [st1[0] - 24, st0[2] + 20, -0.08, -0.06],
+    [st0[0] + 24, st1[2] - 20, 0.08, 0.06],
+    [st1[0] - 24, st1[2] - 20, -0.08, 0.06],
+  ] as const) {
+    splayedLeg(mesh, lx, lz, 48, sx, sz, 8, 12, standDark);
+    addDrum(mesh, [lx, 0, lz], 10, 8.5, 9.2, AGED_BRASS);
+  }
+  // Credenza top, lower deck, side walls, back panel, and center partition.
+  addBox(mesh, [st0[0], st1[1] - 18, st0[2]], st1, OAK);
+  addBox(
+    mesh,
+    [st0[0] + 4, 46, st0[2] + 4],
+    [st1[0] - 4, 62, st1[2] - 4],
+    standWarm,
+  );
+  addBox(
+    mesh,
+    [st0[0] + 4, 62, st0[2] + 4],
+    [st0[0] + 22, st1[1] - 18, st1[2] - 4],
+    standWarm,
+  );
+  addBox(
+    mesh,
+    [st1[0] - 22, 62, st0[2] + 4],
+    [st1[0] - 4, st1[1] - 18, st1[2] - 4],
+    standWarm,
+  );
+  addBox(
+    mesh,
+    [st0[0] + 22, 62, st0[2] + 4],
+    [st1[0] - 22, st1[1] - 18, st0[2] + 14],
+    standDark,
+  );
+  addBox(mesh, [58, 62, st0[2] + 10], [72, st1[1] - 18, st1[2] - 6], standWarm);
+  // Right-hand louvered cabinet door + brass knob.
+  addBox(
+    mesh,
+    [72, 64, st1[2] - 12],
+    [st1[0] - 22, st1[1] - 20, st1[2] - 4],
+    wood([0.52, 0.34, 0.2]),
+  );
+  for (let s = 0; s < 5; s++) {
+    const sx = lerp(82, st1[0] - 32, s / 4);
+    addBox(
+      mesh,
+      [sx - 2, 72, st1[2] - 4],
+      [sx + 2, st1[1] - 28, st1[2] - 1],
+      standDark,
+    );
+  }
+  addEllipsoid(mesh, [84, 128, st1[2] + 1], [6, 6, 5], AGED_BRASS);
+
+  // Old cable box / VCR tucked slightly askew in the open left bay.
+  withTransform(
+    mesh,
+    multiply(translation([-50, 62, 6]), rotationY(radians(4))),
+    () => {
+      addBox(mesh, [-84, 0, -56], [84, 46, 56], DARK_IRON);
+      addBox(mesh, [-70, 20, 56], [30, 34, 58], plain([0.05, 0.05, 0.06]));
+      addBox(mesh, [42, 18, 56], [70, 28, 59], {
+        color: [0.25, 1.05, 0.55],
+        material: MATERIAL.led,
+        extra: [0, 0],
+      });
+    },
+  );
+  // Two VHS cassettes stacked slightly crooked atop the VCR.
+  withTransform(
+    mesh,
+    multiply(translation([-78, 108, 4]), rotationY(radians(-10))),
+    () => {
+      addBox(mesh, [-36, 0, -24], [36, 13, 24], dusty([0.18, 0.19, 0.22]));
+      addBox(mesh, [-32, 13, -22], [38, 26, 26], dusty([0.24, 0.22, 0.2]));
+      addBox(mesh, [-28, 3, 24], [24, 10, 25], mark([0.88, 0.32, 0.22]));
+      addBox(mesh, [-24, 16, 26], [28, 23, 27], mark([0.92, 0.78, 0.32]));
+    },
+  );
+
+  // Two-tone 1980s wood-veneered CRT television cabinet, charcoal front,
+  // brushed metal control strip, rotary dials, antennas, and live screen.
+  const [tv0, tv1] = TV_CABINET;
+  const tvWalnut = wood([0.42, 0.26, 0.16]);
+  const casing = dusty([0.15, 0.16, 0.18]);
+  const trim = iron([0.22, 0.23, 0.26]);
+  const bezel = plain([0.07, 0.075, 0.09]);
+  const chrome = brass([0.74, 0.76, 0.78]);
+  // Woodgrain outer cabinet shell wrapping the charcoal front face.
+  addBox(mesh, [tv0[0], tv0[1], -22], [tv1[0], tv1[1], tv1[2] - 8], tvWalnut);
+  addBox(
+    mesh,
+    [tv0[0] + 6, tv0[1] + 6, tv1[2] - 10],
+    [tv1[0] - 6, tv1[1] - 6, tv1[2]],
+    casing,
+  );
+  addBox(
+    mesh,
+    [tv0[0] + 40, tv0[1] + 24, tv0[2]],
+    [tv1[0] - 40, tv1[1] - 24, -22],
+    dusty([0.12, 0.125, 0.14]),
+  );
+  // Deep recessed metallic bezel framing the CRT glass.
+  const { x0: sx0, y0: sy0, x1: sx1, y1: sy1, z: szScreen } = TV_SCREEN;
+  const bz0 = tv1[2];
+  const bz1 = tv1[2] + 7;
+  addBox(mesh, [sx0 - 10, sy1, bz0], [sx1 + 10, sy1 + 14, bz1], trim);
+  addBox(mesh, [sx0 - 10, sy0 - 14, bz0], [sx1 + 10, sy0, bz1], trim);
+  addBox(mesh, [sx0 - 10, sy0, bz0], [sx0, sy1, bz1], trim);
+  addBox(mesh, [sx1, sy0, bz0], [sx1 + 10, sy1, bz1], trim);
+  // The live news broadcast quad (matched by extractTvQuad in renderer.ts).
+  addQuad(
+    mesh,
+    [sx0, sy0, szScreen],
+    [sx1, sy0, szScreen],
+    [sx1, sy1, szScreen],
+    [sx0, sy1, szScreen],
+    { color: WHITE, material: MATERIAL.tv },
+    true,
+  );
+  // Right-hand brushed-metal control strip: speaker slats, chrome dials, LED.
+  addBox(
+    mesh,
+    [94, 224, tv1[2]],
+    [140, 444, tv1[2] + 2],
+    iron([0.28, 0.29, 0.32]),
+  );
+  for (let slat = 0; slat < 6; slat++) {
+    const sy = 252 + slat * 12;
+    addBox(mesh, [98, sy, tv1[2] + 1.5], [136, sy + 5, tv1[2] + 3.5], bezel);
+  }
+  for (const ky of [394, 354]) {
+    withTransform(
+      mesh,
+      multiply(translation([117, ky, tv1[2] + 1.5]), rotationX(Math.PI / 2)),
+      () => addDrum(mesh, [0, 0, 0], 11, 13, 10, chrome, trim),
+    );
+  }
+  addBox(mesh, [122, 232, tv1[2] + 1.5], [130, 240, tv1[2] + 4], {
+    color: [1.35, 0.24, 0.18],
+    material: MATERIAL.led,
+    extra: [0, 0],
+  });
+  // Telescopic chrome rabbit-ear antennas with brass ball tips.
+  addDrum(mesh, [-12, tv1[1], 14], 12, 22, 16, DARK_IRON);
+  for (const tilt of [-0.62, 0.68]) {
+    withTransform(
+      mesh,
+      multiply(translation([-12, tv1[1] + 10, 14]), rotationZ(tilt)),
+      () => {
+        addDrum(mesh, [0, 0, 0], 78, 2.4, 1.3, chrome);
+        addEllipsoid(mesh, [0, 80, 0], [4.5, 4.5, 4.5], AGED_BRASS);
+      },
+    );
+  }
+}
+
 export function buildGlass(mesh: Mesh): void {
   const { x0, y0, x1, y1 } = WINDOW;
   const z = -D - 17;

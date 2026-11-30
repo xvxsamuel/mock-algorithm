@@ -1,7 +1,14 @@
 import { NEWS_REPORTS } from "../data/news";
 import type { CaseFile } from "../data/politics";
 import { buildHand, type HandState } from "./hand";
-import { buildGlass, buildHut, buildProps, type PropsState } from "./hut";
+import {
+  buildCoffeeTable,
+  buildGlass,
+  buildHut,
+  buildProps,
+  buildTv,
+  type PropsState,
+} from "./hut";
 import {
   EAVE,
   EYE,
@@ -13,9 +20,13 @@ import {
   PHONE_RIM,
   STOVE,
   STOVE_YAW,
-  TV_FACING,
-  TV_LIGHT_AT,
   WINDOW,
+  movingShadows,
+  tablePoseAt,
+  tvFacing,
+  tvLightAt,
+  tvPoseAt,
+  type Pose,
 } from "./layout";
 import {
   IDENTITY,
@@ -26,6 +37,7 @@ import {
   multiply,
   normalize,
   perspective,
+  rotationY,
   scale,
   scaling,
   smoothstep,
@@ -129,6 +141,9 @@ export type HutFrame = {
   /** Seconds since the page opened. At 0 the fire, the dust and the grain
       in the dark hold still. */
   time: number;
+  /** How far the TV has come towards you, 0 (its corner) to 1 (your
+      knees). The coffee table makes room as it comes. */
+  tv: number;
 };
 
 export type HutRenderer = {
@@ -422,11 +437,28 @@ type RendererResources = {
   glass: Layer;
   props: Layer;
   hand: Layer;
+  tv: Layer;
+  table: Layer;
   nothing: WebGLVertexArrayObject;
   tvScreen: ReturnType<typeof createTvScreen>;
   tvTexture: WebGLTexture;
+  /** The glass in the TV's own space. */
   tvQuad: TvQuad;
 };
+
+/** From a moving thing's own space to the hut's. */
+function poseMatrix(pose: Pose): Mat4 {
+  return multiply(translation(pose.at), rotationY(pose.yaw));
+}
+
+/** The TV's glass where the TV stands now. */
+function placeQuad(quad: TvQuad, model: Mat4): TvQuad {
+  return {
+    origin: transformPoint(model, quad.origin),
+    right: transformDirection(model, quad.right),
+    up: transformDirection(model, quad.up),
+  };
+}
 
 function createRendererHandle(
   canvas: HTMLCanvasElement,
@@ -440,10 +472,12 @@ function createRendererHandle(
     glass,
     props,
     hand,
+    tv,
+    table,
     nothing,
     tvScreen,
     tvTexture,
-    tvQuad,
+    tvQuad: tvLocalQuad,
   } = resources;
   const hutInputs = inputsOf(gl, hutProgram);
   const screenInputs = inputsOf(gl, screenProgram);
@@ -593,8 +627,23 @@ function createRendererHandle(
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, tvTexture);
     hutInputs.int("uTvScreen", 1);
-    hutInputs.vector("uTvAt", TV_LIGHT_AT);
-    hutInputs.vector("uTvFacing", TV_FACING);
+    // The TV and the coffee table stand where the push has shoved them.
+    const tvPose = tvPoseAt(frame.tv);
+    const tablePose = tablePoseAt(frame.tv);
+    const tvModel = poseMatrix(tvPose);
+    const tableModel = poseMatrix(tablePose);
+    const tvQuad = placeQuad(tvLocalQuad, tvModel);
+    hutInputs.vector("uTvAt", tvLightAt(tvPose));
+    hutInputs.vector("uTvFacing", tvFacing(tvPose));
+    const shadows = movingShadows(tvPose, tablePose);
+    gl.uniform3fv(
+      gl.getUniformLocation(hutProgram, "uMoverMin"),
+      shadows.flatMap(([min]) => min),
+    );
+    gl.uniform3fv(
+      gl.getUniformLocation(hutProgram, "uMoverMax"),
+      shadows.flatMap(([, max]) => max),
+    );
     hutInputs.vector("uTvLight", currentTvLight);
     // The small picture's squares stick out past the right and top of the
     // page by part of a square. The view is fitted to the page, not to
@@ -664,6 +713,10 @@ function createRendererHandle(
     hutInputs.number("uHeld", 0);
     drawLayer(gl, hut);
     drawLayer(gl, props);
+    hutInputs.matrix("uModel", tvModel);
+    drawLayer(gl, tv);
+    hutInputs.matrix("uModel", tableModel);
+    drawLayer(gl, table);
     hutInputs.matrix("uModel", frame.phone);
     hutInputs.pair("uSnap", 0, 0);
     hutInputs.number("uHeld", 1);
@@ -726,7 +779,9 @@ function createRendererHandle(
   };
 
   const dispose = (): void => {
-    for (const layer of [hut, glass, props, hand]) deleteLayer(gl, layer);
+    for (const layer of [hut, glass, props, hand, tv, table]) {
+      deleteLayer(gl, layer);
+    }
     gl.deleteVertexArray(nothing);
     gl.deleteTexture(tvTexture);
     if (target !== null) deleteTarget(gl, target);
@@ -753,6 +808,8 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
   let glass: Layer | null = null;
   let props: Layer | null = null;
   let hand: Layer | null = null;
+  let tv: Layer | null = null;
+  let table: Layer | null = null;
   let nothing: WebGLVertexArrayObject | null = null;
   let tvScreen: ReturnType<typeof createTvScreen> | null = null;
   let tvTexture: WebGLTexture | null = null;
@@ -796,6 +853,14 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
     if (hand !== null) {
       deleteLayer(gl, hand);
       hand = null;
+    }
+    if (tv !== null) {
+      deleteLayer(gl, tv);
+      tv = null;
+    }
+    if (table !== null) {
+      deleteLayer(gl, table);
+      table = null;
     }
     if (nothing !== null) {
       gl.deleteVertexArray(nothing);
@@ -842,9 +907,15 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
         if (gl === null) return fail();
         const hutMesh = createMesh(42000);
         buildHut(hutMesh);
-        tvQuad = extractTvQuad(hutMesh);
         hut = createLayer(gl, hutMesh, false);
-        if (hut === null) return fail();
+        const tvMesh = createMesh(6000);
+        buildTv(tvMesh);
+        tvQuad = extractTvQuad(tvMesh);
+        tv = createLayer(gl, tvMesh, false);
+        const tableMesh = createMesh(3000);
+        buildCoffeeTable(tableMesh);
+        table = createLayer(gl, tableMesh, false);
+        if (hut === null || tv === null || table === null) return fail();
         currentProgress = 2 / 9;
         stage = 2;
         return false;
@@ -930,6 +1001,8 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
           glass === null ||
           props === null ||
           hand === null ||
+          tv === null ||
+          table === null ||
           nothing === null ||
           tvScreen === null ||
           tvTexture === null ||
@@ -958,6 +1031,8 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
           glass,
           props,
           hand,
+          tv,
+          table,
           nothing,
           tvScreen,
           tvTexture,

@@ -13,6 +13,7 @@ import {
   storyStep,
   type BeatId,
   type Run,
+  tvShareOf,
 } from "../algorithm/story";
 import type { Category } from "../data/categories";
 import type { Video } from "../data/videos";
@@ -155,6 +156,8 @@ export type RailState = {
 export type RoomState = {
   /** 0 (sunny) to 1 (dead). */
   darkness: number;
+  /** How far the TV has been shoved towards you, 0 to 1. */
+  tv: number;
   doorStep: number;
   /** One colour per flyer under the door, oldest first: "ad" or "red". */
   flyers: ("ad" | "red")[];
@@ -885,6 +888,7 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
       : null;
   const room: RoomState = {
     darkness,
+    tv: tvShareOf(push),
     doorStep: ended ? 4 : doorOf(ctx),
     flyers,
     tallyRed,

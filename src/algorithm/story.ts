@@ -220,6 +220,20 @@ export function darknessOf(run: Run, step: number, push: number): number {
   return Math.min(floor + pushed * Math.min(through * 1.4, 1), 1);
 }
 
+/** How far the TV has come towards you after each push step: a little at
+    first, more each time, and all the way at the last. */
+const TV_STEPS = [0.1, 0.25, 0.45, 0.7, 1] as const;
+
+/**
+ * How far the TV has been shoved from its corner towards you, 0 to 1, for
+ * the highest push step you have reached (-1 before the push). It only
+ * ever comes closer: the push level never goes back down.
+ */
+export function tvShareOf(push: number): number {
+  if (push < 0) return 0;
+  return TV_STEPS[Math.min(push, TV_STEPS.length - 1)];
+}
+
 /** How much of the candle is left: all of it at first, none at the end. */
 export function candleOf(run: Run, step: number, ended: boolean): number {
   if (ended) return 0;

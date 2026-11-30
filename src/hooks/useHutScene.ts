@@ -7,6 +7,8 @@ import {
   PHONE,
   PHONE_PIXELS,
   REST_DEG,
+  placeIn,
+  tvPoseAt,
 } from "../scene/layout";
 import {
   clamp,
@@ -23,6 +25,7 @@ import {
   smoothstep,
   translation,
   type Mat4,
+  type Vec3,
 } from "../scene/math";
 import {
   createHutLoader,
@@ -47,6 +50,8 @@ export type Look = {
 /** What the storyboard wants the room to be. */
 export type HutRoom = {
   darkness: number;
+  /** How far the TV has been shoved towards you, 0 to 1. */
+  tv: number;
   doorStep: number;
   flyers: readonly ("ad" | "red")[];
   tallyRed: readonly boolean[];
@@ -116,6 +121,10 @@ const TIP_EASE = 45;
 const READY_AFTER = 2;
 /** Never stall startup if web fonts take too long to settle. */
 const FONTS_TIMEOUT_MS = 1000;
+
+/** Where the scan tags point on the TV, in its own space: the middle of the
+    set. */
+const TV_MARK: Vec3 = [0, 290, 80];
 
 /** Turns a point upside down: the page counts down, the hut counts up. */
 const FLIP = scaling(1, -1, 1);
@@ -224,6 +233,9 @@ export function useHutScene(
     /** How dark the room is, eased so it never jumps. */
     let darkness = latest.current.room.darkness;
     let door = latest.current.room.doorStep;
+    /** How far the TV has come, eased: each shove takes a couple of
+        seconds. */
+    let tv = latest.current.room.tv;
     /** 0: phone held up, 1: hand dropped out of the way. */
     let handDrop = latest.current.lowerHand ? 1 : 0;
     let glow = colorOf(latest.current.glow);
@@ -321,6 +333,8 @@ export function useHutScene(
       // it never jumps.
       door +=
         (room.doorStep - door) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.35));
+      // The TV scrapes towards you over a couple of seconds, never at once.
+      tv += (room.tv - tv) * (calm ? 1 : 1 - Math.exp(-elapsed * 1.6));
       // The walls, the grime and the grey come in later than the dark, and
       // softly: hardly at all through the first half, all of it at the end.
       const decay = darkness ** 1.6;
@@ -443,6 +457,7 @@ export function useHutScene(
         caseFile: want.caseFile,
         casePip: want.casePip,
         time: beat,
+        tv,
       });
 
       // Paper labels pinned in the room (the push plaques): put where the
@@ -450,8 +465,12 @@ export function useHutScene(
       const layer = anchors?.current;
       if (layer) {
         for (const element of layer.children) {
-          if (element instanceof HTMLElement)
-            buildLabel(element, view, width, height, shift, depth);
+          if (!(element instanceof HTMLElement)) continue;
+          // The TV's mark goes where the TV is now.
+          if (element.dataset.mark === "tv") {
+            element.dataset.at = placeIn(tvPoseAt(tv), TV_MARK).join(",");
+          }
+          buildLabel(element, view, width, height, shift, depth);
         }
       }
       if (drawn < READY_AFTER) {
