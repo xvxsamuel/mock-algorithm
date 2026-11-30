@@ -2656,7 +2656,7 @@ export type PropsState = {
   decay: number;
   /** The hour on the hut's clock: 14.5 is half past two. */
   hour: number;
-  /** One mark on the wall per video seen: true is scratched in red. */
+  /** One mark on the wall per video seen. */
   tally: readonly boolean[];
   /** A flyer inside the door for each ad or piece of propaganda. */
   leaflets: readonly Vec3[];
@@ -2857,9 +2857,8 @@ export function buildProps(
   const { decay, hour, tally, leaflets } = state;
 
   // The tally scratched in the front plaster wall: four strokes and one
-  // across. Late in the run the ones that were all one topic go red.
+  // across, all in the same dark scratch.
   const scratch = mark([0.2, 0.16, 0.13]);
-  const blood = mark([0.62, 0.04, 0.05]);
   const videos = tally.length;
   const marks = Math.min(videos, TALLY.perRow * TALLY.rows);
   for (let i = 0; i < marks; i++) {
@@ -2886,7 +2885,7 @@ export function buildProps(
         [3.5, -half, 0],
         [3.5, half, 0],
         [-3.5, half, 0],
-        tally[i] ? blood : scratch,
+        scratch,
       ),
     );
   }
