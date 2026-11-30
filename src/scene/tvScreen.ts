@@ -456,16 +456,7 @@ function drawOtsSlate(
   ctx.fillStyle = theme.deskTrim;
   ctx.fillRect(x, y + stripH - 3, w, 3);
 
-  drawBroadcastGraphic(
-    ctx,
-    report.graphic,
-    x,
-    y + stripH,
-    w,
-    chartH,
-    theme,
-    time,
-  );
+  drawBroadcastGraphic(ctx, report.graphic, x, y + stripH, w, chartH, time);
 
   ctx.fillStyle = theme.otsStatBg;
   ctx.fillRect(x, statY, w, statH);
@@ -997,11 +988,9 @@ function drawBroadcastGraphic(
   y: number,
   w: number,
   h: number,
-  theme: BroadcastTheme,
   time: number,
 ): void {
-  const isNight = kind === "static_eye";
-  ctx.fillStyle = isNight ? "#121b2e" : "#e9edf3";
+  ctx.fillStyle = "#e9edf3";
   ctx.fillRect(x, y, w, h);
 
   const px = x + 22;
@@ -1013,279 +1002,275 @@ function drawBroadcastGraphic(
 
   const inkNavy = "#193866";
   const inkRed = "#c41e26";
-  const inkGold = "#c48414";
   const inkSlate = "#5d6f86";
   const paleTrack = "#c4cedb";
 
+  /** A plain standing person: a round head on a block body. */
+  const person = (fx: number, fy: number, size: number, ink: string) => {
+    ctx.fillStyle = ink;
+    ctx.beginPath();
+    ctx.arc(fx, fy - size * 0.72, size * 0.26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(fx - size * 0.3, fy - size * 0.42, size * 0.6, size * 0.62);
+  };
+
+  /** A thick arrow from one point to another, with a solid head. */
+  const arrow = (
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number,
+    width: number,
+    ink: string,
+  ) => {
+    const angle = Math.atan2(by - ay, bx - ax);
+    const head = width * 1.8;
+    const tx = bx - Math.cos(angle) * head;
+    const ty = by - Math.sin(angle) * head;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = width;
+    ctx.lineCap = "butt";
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+    ctx.fillStyle = ink;
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(
+      tx + Math.cos(angle + Math.PI / 2) * head * 0.7,
+      ty + Math.sin(angle + Math.PI / 2) * head * 0.7,
+    );
+    ctx.lineTo(
+      tx + Math.cos(angle - Math.PI / 2) * head * 0.7,
+      ty + Math.sin(angle - Math.PI / 2) * head * 0.7,
+    );
+    ctx.closePath();
+    ctx.fill();
+  };
+
   switch (kind) {
-    case "crossover": {
-      // In-person time falling as screen time rises.
-      ctx.strokeStyle = inkSlate;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(px, py - 4);
-      ctx.lineTo(px, py + ph);
-      ctx.lineTo(px + pw, py + ph);
-      ctx.stroke();
-
-      ctx.lineWidth = 6;
-      ctx.lineJoin = "round";
-      ctx.strokeStyle = inkNavy;
-      ctx.beginPath();
-      ctx.moveTo(px + 8, py + ph - 8);
-      ctx.lineTo(px + pw * 0.42, py + ph * 0.52);
-      ctx.lineTo(px + pw - 8, py + 4);
-      ctx.stroke();
-
-      ctx.strokeStyle = inkRed;
-      ctx.beginPath();
-      ctx.moveTo(px + 8, py + 4);
-      ctx.lineTo(px + pw * 0.52, py + ph * 0.5);
-      ctx.lineTo(px + pw - 8, py + ph - 8);
-      ctx.stroke();
-
-      ctx.fillStyle = inkRed;
-      ctx.beginPath();
-      ctx.arc(px + pw - 8, py + ph - 8, 8, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    }
-
-    case "bars_down": {
-      // Falling bars, the last two in red.
-      ctx.strokeStyle = inkSlate;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(px, py + ph);
-      ctx.lineTo(px + pw, py + ph);
-      ctx.stroke();
-
-      const bars = [0.98, 0.84, 0.68, 0.52, 0.36, 0.24];
-      const gap = 10;
-      const bw = Math.floor((pw - 12 - gap * (bars.length - 1)) / bars.length);
-      bars.forEach((v, i) => {
-        const bh = Math.round(v * (ph + 6));
-        const bx = px + 6 + i * (bw + gap);
-        ctx.fillStyle = i >= 4 ? inkRed : inkNavy;
-        ctx.fillRect(bx, py + ph - bh, bw, bh);
-      });
-      break;
-    }
-
-    case "panopticon": {
-      // A phone camera pointed at a figure.
-      ctx.fillStyle = inkNavy;
-      ctx.beginPath();
-      ctx.arc(cx - 62, cy - 20, 13, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillRect(cx - 76, cy - 3, 28, 38);
-
-      ctx.fillStyle = "rgba(196, 30, 38, 0.2)";
-      ctx.beginPath();
-      ctx.moveTo(cx + 38, cy - 6);
-      ctx.lineTo(cx - 38, cy - 36);
-      ctx.lineTo(cx - 38, cy + 36);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = "#1d2838";
-      ctx.fillRect(cx + 36, cy - 34, 42, 68);
-      ctx.fillStyle = "#cfd8e4";
-      ctx.fillRect(cx + 41, cy - 27, 32, 52);
-      ctx.fillStyle = inkNavy;
-      ctx.beginPath();
-      ctx.arc(cx + 57, cy - 6, 13, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = Math.floor(time * 2) % 2 === 0 ? inkRed : "#7d1c22";
-      ctx.beginPath();
-      ctx.arc(cx + 57, cy - 6, 6, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    }
-
-    case "lawsuit": {
-      // A courthouse beside a red stamp.
-      const hx = cx - 46;
-      ctx.fillStyle = inkNavy;
-      ctx.beginPath();
-      ctx.moveTo(hx - 64, cy - 14);
-      ctx.lineTo(hx, cy - 38);
-      ctx.lineTo(hx + 64, cy - 14);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillRect(hx - 68, cy - 14, 136, 7);
-      for (const offset of [-52, -21, 10, 41]) {
-        ctx.fillRect(hx + offset, cy - 5, 12, 31);
-      }
-      ctx.fillRect(hx - 68, cy + 26, 136, 9);
-
-      ctx.fillStyle = inkRed;
-      ctx.fillRect(cx + 34, cy - 20, 92, 40);
+    case "talks": {
+      // Two delegations facing each other across a long table.
+      ctx.fillStyle = inkSlate;
+      ctx.fillRect(cx - 74, cy + 8, 148, 10);
+      ctx.fillRect(cx - 66, cy + 18, 8, 20);
+      ctx.fillRect(cx + 58, cy + 18, 8, 20);
       ctx.fillStyle = "#ffffff";
-      ctx.font = `800 26px ${FONT_DISPLAY}`;
+      ctx.fillRect(cx - 44, cy + 2, 26, 6);
+      ctx.fillRect(cx + 18, cy + 2, 26, 6);
+      for (const side of [-1, 1]) {
+        person(cx + side * 98, cy + 26, 44, inkNavy);
+        person(cx + side * 68, cy + 18, 30, inkSlate);
+      }
+      break;
+    }
+
+    case "border": {
+      // A fence along the ground, with a gate and a guard post in the gap.
+      const ground = py + ph;
+      ctx.fillStyle = inkSlate;
+      ctx.fillRect(px, ground, pw, 4);
+      ctx.fillStyle = inkNavy;
+      for (let fx = px; fx <= px + pw; fx += 18) {
+        if (Math.abs(fx - cx) < 30) continue;
+        ctx.fillRect(fx, py + 10, 5, ph - 10);
+      }
+      ctx.fillRect(px, py + 22, cx - 30 - px, 4);
+      ctx.fillRect(px, py + 46, cx - 30 - px, 4);
+      ctx.fillRect(cx + 30, py + 22, px + pw - cx - 30, 4);
+      ctx.fillRect(cx + 30, py + 46, px + pw - cx - 30, 4);
+      ctx.fillStyle = inkSlate;
+      ctx.fillRect(cx - 20, py + 24, 40, ph - 24);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(cx - 12, py + 32, 24, 14);
+      break;
+    }
+
+    case "broken": {
+      // A building with a crack running through it.
+      ctx.fillStyle = inkNavy;
+      ctx.beginPath();
+      ctx.moveTo(cx - 78, cy - 18);
+      ctx.lineTo(cx, cy - 40);
+      ctx.lineTo(cx + 78, cy - 18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(cx - 74, cy - 14, 148, 54);
+      ctx.fillStyle = "#e9edf3";
+      for (const offset of [-56, -24, 8, 40]) {
+        ctx.fillRect(cx + offset, cy - 4, 14, 22);
+      }
+      ctx.strokeStyle = inkRed;
+      ctx.lineWidth = 6;
+      ctx.lineJoin = "miter";
+      ctx.beginPath();
+      ctx.moveTo(cx + 6, cy - 40);
+      ctx.lineTo(cx - 8, cy - 14);
+      ctx.lineTo(cx + 10, cy + 6);
+      ctx.lineTo(cx - 6, cy + 24);
+      ctx.lineTo(cx + 4, cy + 40);
+      ctx.stroke();
+      break;
+    }
+
+    case "crowd": {
+      // A crowd of people, with a big red arrow pointing them at you.
+      for (let row = 0; row < 3; row++) {
+        for (let col = 0; col < 5; col++) {
+          person(
+            px + 14 + col * 24 + (row % 2) * 12,
+            py + 26 + row * 22,
+            24,
+            row === 1 ? inkNavy : inkSlate,
+          );
+        }
+      }
+      arrow(px + 146, cy, px + pw, cy, 16, inkRed);
+      break;
+    }
+
+    case "plan": {
+      // A page with lines blacked out, and a big red question mark.
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(px + 10, py - 6, 104, ph + 12);
+      ctx.strokeStyle = inkSlate;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(px + 10, py - 6, 104, ph + 12);
+      const lines = [70, 52, 80, 38, 64, 76];
+      lines.forEach((lw, i) => {
+        ctx.fillStyle = i === 1 || i === 4 ? "#0a0f17" : paleTrack;
+        ctx.fillRect(px + 22, py + 4 + i * 11, lw, 7);
+      });
+      ctx.fillStyle = inkRed;
+      ctx.font = `900 92px ${FONT_DISPLAY}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("51 AGs", cx + 80, cy + 1);
+      ctx.fillText("?", px + pw - 44, cy + 4);
       break;
     }
 
-    case "face_grid": {
-      // A face outline measured against three meters.
-      ctx.strokeStyle = inkNavy;
+    case "target": {
+      // Crosshairs over a group of people.
+      person(cx - 34, cy + 30, 40, inkSlate);
+      person(cx, cy + 34, 46, inkNavy);
+      person(cx + 34, cy + 30, 40, inkSlate);
+      ctx.strokeStyle = inkRed;
       ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.ellipse(cx - 64, cy, 26, 34, 0, 0, Math.PI * 2);
+      ctx.arc(cx, cy - 2, 34, 0, Math.PI * 2);
       ctx.stroke();
-
-      ctx.strokeStyle = inkSlate;
-      ctx.lineWidth = 3;
-      for (const dy of [-20, 0, 20]) {
+      for (const [dx, dy] of [
+        [0, -1],
+        [0, 1],
+        [-1, 0],
+        [1, 0],
+      ]) {
         ctx.beginPath();
-        ctx.moveTo(cx - 30, cy + dy);
-        ctx.lineTo(cx - 6, cy + dy);
+        ctx.moveTo(cx + dx * 22, cy - 2 + dy * 22);
+        ctx.lineTo(cx + dx * 48, cy - 2 + dy * 48);
         ctx.stroke();
       }
-      const widths = [96, 66, 116];
-      widths.forEach((bw, i) => {
-        const by = cy - 27 + i * 20;
-        ctx.fillStyle = paleTrack;
-        ctx.fillRect(cx, by, 120, 14);
-        ctx.fillStyle = i === 2 ? inkRed : inkNavy;
-        ctx.fillRect(cx, by, bw, 14);
+      break;
+    }
+
+    case "arrows": {
+      // Arrows from every side, all pointing the blame at one place.
+      ctx.fillStyle = inkNavy;
+      ctx.beginPath();
+      ctx.arc(px + pw - 24, cy, 18, 0, Math.PI * 2);
+      ctx.fill();
+      arrow(px, py, px + pw - 52, cy - 10, 10, inkRed);
+      arrow(px, cy, px + pw - 48, cy, 10, inkRed);
+      arrow(px, py + ph, px + pw - 52, cy + 10, 10, inkRed);
+      break;
+    }
+
+    case "strings": {
+      // A puppet hanging from a control bar.
+      ctx.fillStyle = inkNavy;
+      ctx.fillRect(cx - 54, py - 4, 108, 8);
+      ctx.fillRect(cx - 4, py - 10, 8, 20);
+      ctx.strokeStyle = inkRed;
+      ctx.lineWidth = 2;
+      const hands: readonly Pt[] = [
+        [cx - 30, cy + 10],
+        [cx, cy - 6],
+        [cx + 30, cy + 10],
+      ];
+      [-50, 0, 50].forEach((dx, i) => {
+        ctx.beginPath();
+        ctx.moveTo(cx + dx, py + 4);
+        ctx.lineTo(hands[i][0], hands[i][1]);
+        ctx.stroke();
       });
+      person(cx, cy + 34, 48, inkSlate);
+      ctx.fillStyle = inkSlate;
+      ctx.fillRect(cx - 30, cy + 8, 16, 6);
+      ctx.fillRect(cx + 14, cy + 8, 16, 6);
       break;
     }
 
-    case "stream_eye": {
-      // The waking day as one bar, more than half of it red.
-      const barY = cy - 22;
-      const barH = 44;
-      ctx.fillStyle = paleTrack;
-      ctx.fillRect(px, barY, pw, barH);
-      const fillW = Math.round(pw * 0.54);
-      ctx.fillStyle = inkRed;
-      ctx.fillRect(px, barY, fillW, barH);
-
-      ctx.strokeStyle = inkSlate;
-      ctx.lineWidth = 3;
-      for (let i = 0; i <= 4; i++) {
-        const tx = px + Math.round((pw * i) / 4);
-        ctx.beginPath();
-        ctx.moveTo(tx, barY + barH);
-        ctx.lineTo(tx, barY + barH + 10);
-        ctx.stroke();
-      }
-      break;
-    }
-
-    case "fracture": {
-      // A poll split 60 / 40, cracked where the halves meet.
-      const barY = cy - 24;
-      const barH = 48;
-      const splitX = px + Math.round(pw * 0.6);
-      ctx.fillStyle = inkRed;
-      ctx.fillRect(px, barY, splitX - px - 3, barH);
+    case "camera": {
+      // A film clapperboard beside a person under a studio light.
+      const bx = px + 6;
+      const by = cy - 18;
       ctx.fillStyle = inkNavy;
-      ctx.fillRect(splitX + 3, barY, px + pw - splitX - 3, barH);
-
-      ctx.fillStyle = "#e9edf3";
-      ctx.beginPath();
-      ctx.moveTo(splitX - 2, barY - 2);
-      ctx.lineTo(splitX + 5, barY + barH / 2);
-      ctx.lineTo(splitX - 3, barY + barH + 2);
-      ctx.lineTo(splitX + 3, barY + barH + 2);
-      ctx.lineTo(splitX + 9, barY + barH / 2);
-      ctx.lineTo(splitX + 3, barY - 2);
-      ctx.closePath();
-      ctx.fill();
-
+      ctx.fillRect(bx, by, 100, 52);
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(-0.22);
+      ctx.fillRect(0, -18, 100, 16);
       ctx.fillStyle = "#ffffff";
-      ctx.font = `800 28px ${FONT_DISPLAY}`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("60%", (px + splitX) / 2, barY + barH / 2 + 1);
-      ctx.fillText("40%", (splitX + px + pw) / 2 + 2, barY + barH / 2 + 1);
-      break;
-    }
-
-    case "synthetic": {
-      // A person's message answered by a chatbot.
-      ctx.fillStyle = inkNavy;
-      ctx.fillRect(px + 4, py, 108, 34);
-      ctx.beginPath();
-      ctx.moveTo(px + 16, py + 34);
-      ctx.lineTo(px + 30, py + 34);
-      ctx.lineTo(px + 14, py + 46);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = "#e9edf3";
-      ctx.fillRect(px + 16, py + 10, 70, 5);
-      ctx.fillRect(px + 16, py + 20, 48, 5);
-
-      ctx.fillStyle = inkRed;
-      ctx.fillRect(px + pw - 116, py + 30, 112, 36);
-      ctx.beginPath();
-      ctx.moveTo(px + pw - 20, py + 66);
-      ctx.lineTo(px + pw - 34, py + 66);
-      ctx.lineTo(px + pw - 14, py + 78);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      for (const dx of [-84, -60, -36]) {
+      for (let i = 0; i < 4; i++) {
         ctx.beginPath();
-        ctx.arc(px + pw + dx, py + 48, 6, 0, Math.PI * 2);
+        ctx.moveTo(8 + i * 24, -18);
+        ctx.lineTo(20 + i * 24, -18);
+        ctx.lineTo(12 + i * 24, -2);
+        ctx.lineTo(0 + i * 24, -2);
+        ctx.closePath();
         ctx.fill();
       }
+      ctx.restore();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(bx + 10, by + 14, 60, 6);
+      ctx.fillRect(bx + 10, by + 28, 40, 6);
+
+      const lx = px + pw - 44;
+      ctx.fillStyle = "rgba(196, 132, 20, 0.28)";
+      ctx.beginPath();
+      ctx.moveTo(lx - 8, py - 6);
+      ctx.lineTo(lx + 8, py - 6);
+      ctx.lineTo(lx + 40, py + ph);
+      ctx.lineTo(lx - 40, py + ph);
+      ctx.closePath();
+      ctx.fill();
+      person(lx, py + ph, 46, inkRed);
       break;
     }
 
-    case "collapse": {
-      // Trust in three institutions, every bar nearly empty.
-      for (let i = 0; i < 3; i++) {
-        const ry = py - 2 + i * 28;
-        const pct = [0.12, 0.16, 0.17][i];
-        ctx.fillStyle = paleTrack;
-        ctx.fillRect(px, ry, pw, 20);
-        ctx.fillStyle = i === 1 ? inkRed : inkGold;
-        ctx.fillRect(px, ry, Math.round(pw * pct), 20);
+    case "advance": {
+      // Red arrows pushing across a border line.
+      const line = cx - 10;
+      ctx.fillStyle = inkSlate;
+      for (let dy = py - 6; dy < py + ph + 6; dy += 14) {
+        ctx.fillRect(line - 2, dy, 4, 8);
       }
-      break;
-    }
-
-    case "static_eye": {
-      // A bedside clock at three in the morning beside a lit phone.
-      ctx.fillStyle = "#1c2840";
-      ctx.fillRect(px - 6, cy - 32, 140, 64);
-      ctx.strokeStyle = "#485d80";
-      ctx.lineWidth = 3;
-      ctx.strokeRect(px - 6, cy - 32, 140, 64);
-
-      ctx.fillStyle = Math.floor(time * 1.5) % 2 === 0 ? "#ff4650" : "#c22e38";
-      ctx.font = `800 44px ${FONT_DISPLAY}`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("03:00", px + 64, cy + 2);
-
-      const glow = ctx.createRadialGradient(
-        px + pw - 30,
-        cy,
-        6,
-        px + pw - 30,
-        cy,
-        46,
-      );
-      glow.addColorStop(0, "rgba(182, 214, 255, 0.4)");
-      glow.addColorStop(1, "rgba(182, 214, 255, 0)");
-      ctx.fillStyle = glow;
-      ctx.fillRect(px + pw - 78, y + 4, 96, h - 8);
-
-      ctx.fillStyle = "#0b111c";
-      ctx.fillRect(px + pw - 50, cy - 30, 40, 60);
-      ctx.fillStyle = "#d9e8ff";
-      ctx.fillRect(px + pw - 45, cy - 24, 30, 48);
-      ctx.fillStyle = theme.otsAccent;
-      ctx.fillRect(px + pw - 40, cy - 10, 20, 6);
-      ctx.fillRect(px + pw - 40, cy + 1, 14, 6);
+      const creep = (time * 4) % 10;
+      for (const [row, reach] of [
+        [cy - 22, 0.8],
+        [cy, 1],
+        [cy + 22, 0.7],
+      ]) {
+        arrow(
+          px,
+          row,
+          px + Math.round(pw * reach) - 10 + creep,
+          row,
+          12,
+          inkRed,
+        );
+      }
       break;
     }
   }

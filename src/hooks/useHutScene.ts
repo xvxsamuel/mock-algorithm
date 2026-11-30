@@ -38,6 +38,7 @@ import { buildLabel } from "../scene/anchors";
 import { leafletColor } from "../scene/hut";
 import { clockAfter } from "../scene/time";
 import type { CaseFile } from "../data/politics";
+import type { NewsReport } from "../data/news";
 
 /** Where your head is turned, in degrees. */
 export type Look = {
@@ -83,8 +84,8 @@ type HutInput = {
   lowerHand: boolean;
   /** Videos you have swiped past. Drives the clock's hands. */
   videos: number;
-  /** Index into NEWS_REPORTS currently shown on the CRT television. */
-  reportIndex: number;
+  /** The broadcast shown on the CRT television. */
+  report: NewsReport;
   /** The room as the storyboard has it now. */
   room: HutRoom;
   /** A CASE FILES card on the TV, or null for the anchor. */
@@ -463,7 +464,7 @@ export function useHutScene(
         },
         hand: { turned: smoothstep(0.3, 1, decay), press, tip },
         dayHour: lerp(15, 23.6, darkness),
-        reportIndex: want.reportIndex,
+        report: want.report,
         glow: room.ended ? [0, 0, 0] : glow,
         fire,
         caseFile: want.caseFile,

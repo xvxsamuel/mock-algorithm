@@ -3,7 +3,7 @@ import { watchRatio } from "../algorithm/impression";
 import { getReflectionState, personaOf } from "../algorithm/reflection";
 import { runFor } from "../algorithm/story";
 import { CATEGORY_COLORS } from "../data/categories";
-import { reportIndexAt } from "../data/news";
+import { reportFor } from "../data/news";
 import { CASE_FILES, LADDERS } from "../data/politics";
 import { isMuted, setMuted } from "../hooks/sound";
 import { useFeed } from "../hooks/useFeed";
@@ -125,7 +125,7 @@ function RoomScene() {
       dragging,
       lowerHand: false,
       videos: pulls,
-      reportIndex: reportIndexAt(pulls),
+      report: reportFor(pulls, pushed),
       room: { ...room, ended: feed.ended },
       caseFile: room.caseIndex === null ? null : CASE_FILES[room.caseIndex],
       push: pushOnTv,
