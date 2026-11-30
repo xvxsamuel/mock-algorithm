@@ -4,7 +4,7 @@ import { getReflectionState, personaOf } from "../algorithm/reflection";
 import { runFor } from "../algorithm/story";
 import { CATEGORY_COLORS } from "../data/categories";
 import { reportIndexAt } from "../data/news";
-import { CASE_FILES } from "../data/politics";
+import { CASE_FILES, LADDERS } from "../data/politics";
 import { isMuted, setMuted } from "../hooks/sound";
 import { useFeed } from "../hooks/useFeed";
 import { useHutScene, type Look } from "../hooks/useHutScene";
@@ -101,6 +101,17 @@ function RoomScene() {
   // How far the feed is scrolled, in videos. The hut reads it every frame,
   // so it is kept out of the page's state.
   const scrolled = useRef(0);
+  // The push step, for the TV: its headline, and where you started.
+  const pushed = story.profile.push;
+  const rungs = pushed === null ? null : LADDERS[pushed.side].rungs;
+  const pushOnTv =
+    pushed === null || rungs === null || pushed.level < 0
+      ? null
+      : {
+          step: pushed.level + 1,
+          title: rungs[pushed.level].title,
+          from: pushed.level > 0 ? rungs[0].title : null,
+        };
   const caseNumber =
     room.caseIndex === null ? 0 : run.cases.indexOf(room.caseIndex) + 1;
   useHutScene(
@@ -117,6 +128,7 @@ function RoomScene() {
       reportIndex: reportIndexAt(pulls),
       room: { ...room, ended: feed.ended },
       caseFile: room.caseIndex === null ? null : CASE_FILES[room.caseIndex],
+      push: pushOnTv,
       casePip: [caseNumber, run.cases.length],
       glow: CATEGORY_COLORS[feed.current.video.category][1],
       aside: false,

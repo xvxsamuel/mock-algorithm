@@ -14,7 +14,8 @@ export type SoundName =
   | "flicker"
   | "deal"
   | "lock"
-  | "thud";
+  | "thud"
+  | "scrape";
 
 const CLIPS = import.meta.glob<string>("../assets/sounds/*.{mp3,ogg,wav}", {
   eager: true,
@@ -215,6 +216,13 @@ const SYNTHS: Record<
     for (const offset of [0, 0.34]) {
       tone(ctx, out, at + offset, 0.16, 120, 118, 0.2, "square");
     }
+  },
+  // The TV dragged a little closer across the boards. A stand-in until
+  // src/assets/sounds/scrape.mp3 is dropped in.
+  scrape: (ctx, out, at) => {
+    const filter = noise(ctx, out, at, 1.3, "bandpass", 220, 0.4, 0.2);
+    filter.frequency.exponentialRampToValueAtTime(120, at + 1.2);
+    tone(ctx, out, at + 1.15, 0.3, 80, 40, 0.35);
   },
   lock: (ctx, out, at) => {
     tone(ctx, out, at, 0.05, 2400, 1800, 0.25, "square");

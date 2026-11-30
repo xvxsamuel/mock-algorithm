@@ -57,7 +57,13 @@ import {
   SCREEN_VERTEX,
 } from "./shaders";
 import { daylightAt } from "./time";
-import { createTvScreen, TV_HEIGHT, TV_WIDTH, tvLightFor } from "./tvScreen";
+import {
+  createTvScreen,
+  TV_HEIGHT,
+  TV_WIDTH,
+  tvLightFor,
+  type TvPush,
+} from "./tvScreen";
 
 /* Draws the hut with WebGL, in two steps: first the hut itself into a small
    picture off screen, then that picture onto the page in big pixels and few
@@ -144,7 +150,14 @@ export type HutFrame = {
   /** How far the TV has come towards you, 0 (its corner) to 1 (your
       knees). The coffee table makes room as it comes. */
   tv: number;
+  /** The push step the feed has reached, for the TV's headline card and
+      its channel bug, or null before the push. */
+  push: Omit<TvPush, "card"> | null;
 };
+
+/** How long the TV shows a new push step as a full-screen card, in
+    seconds. */
+const PUSH_CARD_S = 4.5;
 
 export type HutRenderer = {
   draw: (frame: HutFrame) => void;
@@ -493,6 +506,10 @@ function createRendererHandle(
   let lastFrameTime = -1;
   let currentTvLight: Vec3 | null = null;
   let currentSeverity = 0;
+  // The push step on the TV, and when (on the real clock) its card went up.
+  let lastPushStep = -1;
+  let pushCardAt = -1e9;
+  let pushCardShown = false;
   // When each leaflet started on its way in under the door, in seconds.
   const leafletPushedAt: number[] = [];
   let leafletsSeen = -1;
@@ -542,6 +559,7 @@ function createRendererHandle(
       Math.round(decay * 250),
       Math.round(p.doorStep * 90),
       Math.round(p.candle * 60),
+      Math.round(p.tv * 60),
       p.scale,
       p.eyes,
       p.figures,
@@ -571,6 +589,22 @@ function createRendererHandle(
       lastReport = safeReport;
     }
     const glitch = clamp(1 - (frame.time - reportChangedAt) / 0.35, 0, 1);
+    // A new push step takes over the screen for a few seconds, with a burst
+    // of static as it cuts in and again as it cuts back to the news.
+    const clock = performance.now() / 1000;
+    const pushStep = frame.push?.step ?? 0;
+    if (pushStep !== lastPushStep) {
+      if (lastPushStep >= 0 && pushStep > lastPushStep) {
+        pushCardAt = clock;
+        reportChangedAt = frame.time;
+      }
+      lastPushStep = pushStep;
+    }
+    const pushCard = frame.push !== null && clock - pushCardAt < PUSH_CARD_S;
+    if (pushCard !== pushCardShown) {
+      if (!pushCard) reportChangedAt = frame.time;
+      pushCardShown = pushCard;
+    }
     const caseKey = frame.caseFile?.header ?? "";
     if (caseKey !== lastCase) {
       lastCase = caseKey;
@@ -585,6 +619,7 @@ function createRendererHandle(
         decay,
         caseFile: frame.caseFile,
         casePip: frame.casePip,
+        push: frame.push === null ? null : { ...frame.push, card: pushCard },
       });
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, tvTexture);

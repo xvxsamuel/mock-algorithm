@@ -6,7 +6,8 @@ type Snapshot = {
   dealt: number;
   doorStep: number;
   flyers: number;
-  plaques: number;
+  /** How far the TV has been shoved, in hundredths. */
+  tv: number;
   locks: number;
   eyes: boolean;
   ended: boolean;
@@ -32,7 +33,7 @@ export function useStorySound(story: StoryState, ended: boolean): void {
     dealt: story.tagsFired,
     doorStep: Math.floor(room.doorStep),
     flyers: room.flyers.length,
-    plaques: room.plaques.length,
+    tv: Math.round(room.tv * 100),
     locks: room.locks,
     eyes: room.eyes,
     ended,
@@ -47,7 +48,7 @@ export function useStorySound(story: StoryState, ended: boolean): void {
     if (next.dealt > last.dealt) play("deal");
     if (next.doorStep > last.doorStep) play("creak");
     if (next.flyers > last.flyers) play("paper");
-    if (next.plaques > last.plaques) play("hammer");
+    if (next.tv > last.tv) play("scrape");
     if (next.locks > last.locks) play("lock");
     if (next.eyes && !last.eyes) play("thud");
     if (next.ended && !last.ended) play("thud");
