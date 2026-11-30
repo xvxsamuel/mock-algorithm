@@ -483,8 +483,8 @@ function profileOf(
 
 const REASON: Record<FeedSource, string> = {
   interest: "YOU'LL LIKE IT",
-  explore: "TRYING SOMETHING NEW",
-  rescue: "STOPPING YOU LEAVING",
+  explore: "SOMETHING NEW",
+  rescue: "SO YOU STAY",
   ad: "PAID AD",
   pushed: "PUSHED ON YOU",
 };
