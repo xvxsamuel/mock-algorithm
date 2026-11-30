@@ -1,4 +1,4 @@
-import { SHADOW_CASTERS } from "./layout";
+import { MOVING_SHADOWS, SHADOW_CASTERS } from "./layout";
 
 /* The programs the graphics card runs: one colours the hut, one turns that
    picture into the one you see. They are written in GLSL, the language WebGL
@@ -186,6 +186,11 @@ uniform float uFlame;
 uniform sampler2D uTvScreen;
 uniform vec3 uTvAt;
 uniform vec3 uTvFacing;
+// The shadow boxes of the things that move (the TV and the coffee table),
+// where they stand now.
+const int MOVERS = ${MOVING_SHADOWS};
+uniform vec3 uMoverMin[MOVERS];
+uniform vec3 uMoverMax[MOVERS];
 uniform vec3 uTvLight;
 // How much dust hangs in the air for the light to catch.
 uniform float uHaze;
@@ -904,15 +909,26 @@ float cornerShade(vec3 at) {
 
 // --- Shadows ---
 
+// Every shadow box: the fixed ones first, then the ones that move.
+const int ALL_CASTERS = CASTERS + MOVERS;
+
+vec3 casterMin(int i) {
+  return i < CASTERS ? CASTER_MIN[i] : uMoverMin[i - CASTERS];
+}
+
+vec3 casterMax(int i) {
+  return i < CASTERS ? CASTER_MAX[i] : uMoverMax[i - CASTERS];
+}
+
 // How far along the way from a spot towards a light the nearest shadow
 // caster sits, or far if nothing is in the way. A box does not shade itself.
 float nearestBlock(vec3 at, vec3 way, float far) {
   // Nudged off zero, so no part of the way divides by nothing.
   vec3 inverse = 1.0 / (way + vec3(1e-5));
   float nearest = far;
-  for (int i = 0; i < CASTERS; i++) {
-    vec3 a = (CASTER_MIN[i] - at) * inverse;
-    vec3 b = (CASTER_MAX[i] - at) * inverse;
+  for (int i = 0; i < ALL_CASTERS; i++) {
+    vec3 a = (casterMin(i) - at) * inverse;
+    vec3 b = (casterMax(i) - at) * inverse;
     vec3 near = min(a, b);
     vec3 farther = max(a, b);
     float enter = max(max(near.x, near.y), near.z);
@@ -944,8 +960,8 @@ float windowOpen(vec3 at, vec3 way, float far) {
 // thing standing close to a wall shades all the way to it, so no thin lit
 // strip shows between them.
 vec4 footprint(int i) {
-  vec2 lo = CASTER_MIN[i].xz;
-  vec2 hi = CASTER_MAX[i].xz;
+  vec2 lo = casterMin(i).xz;
+  vec2 hi = casterMax(i).xz;
   vec2 wall = uRoom.xz + 10.0;
   lo = mix(lo, -wall, step(lo, -uRoom.xz + 40.0));
   hi = mix(hi, wall, step(uRoom.xz - 40.0, hi));
@@ -962,10 +978,10 @@ float underShade(vec3 at) {
     // down from the window, so the shadow leans away from it as it falls.
     float lean = sign(at.x - uWindowAt.x) * 0.7;
     float slack = vMaterial == M_WALL ? TEXEL * 0.5 : 0.0;
-    for (int i = 0; i < CASTERS; i++) {
+    for (int i = 0; i < ALL_CASTERS; i++) {
       // Walls are lit at the middle of each of their squares, so the row of
       // squares that meets the underside can have its middle just above it.
-      float gap = CASTER_MIN[i].y - at.y;
+      float gap = casterMin(i).y - at.y;
       if (gap < -slack) continue;
       gap = max(gap, 0.0);
       vec2 src = at.xz - vec2(gap * lean, 0.0);
@@ -976,8 +992,8 @@ float underShade(vec3 at) {
     }
     return shade;
   }
-  for (int i = 0; i < CASTERS; i++) {
-    float high = CASTER_MIN[i].y;
+  for (int i = 0; i < ALL_CASTERS; i++) {
+    float high = casterMin(i).y;
     float rim = 10.0 + high * 0.1;
     vec4 box = footprint(i);
     vec2 out2 = max(max(box.xy - at.xz, at.xz - box.zw), 0.0);
