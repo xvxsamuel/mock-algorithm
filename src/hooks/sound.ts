@@ -9,7 +9,6 @@
 export type SoundName =
   | "creak"
   | "paper"
-  | "stamp"
   | "hammer"
   | "whoosh"
   | "flicker"
@@ -198,10 +197,6 @@ const SYNTHS: Record<
   deal: (ctx, out, at) => {
     noise(ctx, out, at, 0.12, "highpass", 3000, 0.25);
     noise(ctx, out, at + 0.09, 0.08, "bandpass", 1200, 0.18);
-  },
-  stamp: (ctx, out, at) => {
-    tone(ctx, out, at, 0.25, 140, 50, 0.6);
-    noise(ctx, out, at, 0.12, "lowpass", 900, 0.5);
   },
   thud: (ctx, out, at) => {
     tone(ctx, out, at, 0.4, 90, 38, 0.5);

@@ -7,7 +7,7 @@ import type { ProfileState } from "../hooks/useStory";
  * wall. The ones you have been shown are filled in; the one now is lit.
  */
 function PushLadder({ profile }: { profile: ProfileState }) {
-  const { push, fakes } = profile;
+  const { push } = profile;
   if (push === null) return null;
   const ladder = LADDERS[push.side];
   const easy = profile.slots.find((s) => s.key === "persuadable");
@@ -37,15 +37,6 @@ function PushLadder({ profile }: { profile: ProfileState }) {
           <div className="scan-ladder-row">
             <span className="scan-k">EASY TO MOVE</span>
             <strong>{easy.value}</strong>
-          </div>
-        )}
-        {fakes && (
-          <div className="scan-ladder-row">
-            <span className="scan-k">REAL FAKES SEEN</span>
-            <strong>
-              {fakes.seen}
-              <small> OF {fakes.total}</small>
-            </strong>
           </div>
         )}
       </div>

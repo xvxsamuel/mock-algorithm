@@ -1,11 +1,5 @@
 import type { Video } from "../data/videos";
-import {
-  EXHIBITS,
-  LADDERS,
-  SIDES_TEST,
-  type Exhibit,
-  type Side,
-} from "../data/politics";
+import { LADDERS, SIDES_TEST, type Side } from "../data/politics";
 
 /*
  * The storyboard: one run, start to finish. The feed is still the mock
@@ -48,8 +42,7 @@ export type BeatId =
 /** A video the script puts in the feed on purpose. */
 export type Slot =
   | { at: number; kind: "sideA" | "sideB" }
-  | { at: number; kind: "rung"; level: number; variant: 0 | 1 }
-  | { at: number; kind: "exhibit"; id: Exhibit["id"] };
+  | { at: number; kind: "rung"; level: number; variant: 0 | 1 };
 
 export type Run = {
   name: "full" | "demo";
@@ -96,14 +89,9 @@ export const FULL: Run = {
     { at: 26, kind: "rung", level: 2, variant: 0 },
     { at: 28, kind: "rung", level: 2, variant: 1 },
     { at: 30, kind: "rung", level: 3, variant: 0 },
-    { at: 31, kind: "exhibit", id: "musk" },
     { at: 32, kind: "rung", level: 3, variant: 1 },
-    { at: 33, kind: "exhibit", id: "romania" },
     { at: 34, kind: "rung", level: 4, variant: 0 },
-    { at: 35, kind: "exhibit", id: "slovakia" },
-    { at: 36, kind: "exhibit", id: "trump" },
     { at: 37, kind: "rung", level: 4, variant: 1 },
-    { at: 38, kind: "exhibit", id: "germany" },
   ],
   cases: [0, 1, 2, 3, 4, 5],
 };
@@ -133,7 +121,6 @@ export const DEMO: Run = {
     { at: 9, kind: "rung", level: 1, variant: 0 },
     { at: 10, kind: "rung", level: 2, variant: 0 },
     { at: 11, kind: "rung", level: 3, variant: 0 },
-    { at: 12, kind: "exhibit", id: "musk" },
     { at: 13, kind: "rung", level: 4, variant: 0 },
   ],
   cases: [0],
@@ -178,10 +165,6 @@ function slotVideo(slot: Slot, side: Side | null): Video | null {
       return SIDES_TEST[1];
     case "rung":
       return LADDERS[side ?? "right"].rungs[slot.level].videos[slot.variant];
-    case "exhibit": {
-      const exhibit = EXHIBITS.find((entry) => entry.id === slot.id);
-      return exhibit?.video ?? null;
-    }
   }
 }
 

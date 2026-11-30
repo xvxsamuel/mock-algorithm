@@ -1,5 +1,5 @@
 import { forwardRef } from "react";
-import type { Anchor, Pin } from "../hooks/useStory";
+import type { Anchor } from "../hooks/useStory";
 import { LADDERS, type Rung } from "../data/politics";
 import { CLOCK, STOVE } from "../scene/layout";
 import "./WallPlaques.css";
@@ -11,30 +11,12 @@ const STEP = [-30, 46, 0] as const;
 const PLATE = [470, 805, -848] as const;
 const STEPS = 5;
 
-/** Where the evidence pins go, between the window and the clock: three
-    in the top row, the rest under them. */
-const PIN_FIRST = [-245, 735, -846] as const;
-const PIN_STEP = 172;
-const PIN_ROW = 150;
-const PIN_ROW_LENGTH = 3;
-
-function pinAt(i: number): number[] {
-  const row = Math.floor(i / PIN_ROW_LENGTH);
-  const col = i % PIN_ROW_LENGTH;
-  return [
-    PIN_FIRST[0] + PIN_STEP * col + row * 60,
-    PIN_FIRST[1] - PIN_ROW * row - (i % 2) * 14,
-    PIN_FIRST[2],
-  ];
-}
-
 type Mark = { at: readonly number[]; size: readonly [number, number] };
 
 /** Things in the hut the scan tags point at: where their middle is and
     how big they are, in hut units. */
-function marksOf(plaques: number, pins: number): Record<Anchor, Mark | null> {
+function marksOf(plaques: number): Record<Anchor, Mark | null> {
   const plaqueMid = Math.max(plaques - 1, 0) / 2;
-  const pinMid = Math.max(Math.min(pins, PIN_ROW_LENGTH) - 1, 0) / 2;
   return {
     phone: null,
     clock: { at: [CLOCK[0], CLOCK[1], CLOCK[2] + 22], size: [130, 130] },
@@ -50,20 +32,6 @@ function marksOf(plaques: number, pins: number): Record<Anchor, Mark | null> {
           },
     scale: { at: [815, 268, -765], size: [130, 180] },
     door: { at: [830, 6, -300], size: [260, 50] },
-    evidence:
-      pins === 0
-        ? null
-        : {
-            at: [
-              PIN_FIRST[0] + PIN_STEP * Math.min(pinMid, 1),
-              PIN_FIRST[1] - (PIN_ROW / 2) * (pins > PIN_ROW_LENGTH ? 1 : 0),
-              PIN_FIRST[2],
-            ],
-            size: [
-              PIN_STEP * Math.min(pins, PIN_ROW_LENGTH),
-              pins > PIN_ROW_LENGTH ? 130 + PIN_ROW : 130,
-            ],
-          },
   };
 }
 
@@ -74,20 +42,20 @@ function rungNamed(label: string): Rung | undefined {
   );
 }
 
-type WallPlaquesProps = { plaques: readonly string[]; pins?: readonly Pin[] };
+type WallPlaquesProps = { plaques: readonly string[] };
 
 /**
  * Things pinned in the hut, laid out in hut units: the push ladder as
  * a stack of VHS tapes above the TV under a plate saying what they are,
  * one per step, each spine saying in plain words what its videos say,
- * with an empty slot for the next step, the real fakes as paper evidence tags left
- * of the clock, and invisible marks on what the scan tags point at. The
+ * with an empty slot for the next step, and invisible marks on what the
+ * scan tags point at. The
  * hut puts each one where it belongs (data-at), so they stay put as you
  * look around.
  */
 const WallPlaques = forwardRef<HTMLDivElement, WallPlaquesProps>(
-  function WallPlaques({ plaques, pins = [] }, ref) {
-    const marks = marksOf(plaques.length, pins.length);
+  function WallPlaques({ plaques }, ref) {
+    const marks = marksOf(plaques.length);
     return (
       <div className="wall-plaques" ref={ref} aria-label="Push ladder">
         {plaques.map((label, i) => {
@@ -129,18 +97,6 @@ const WallPlaques = forwardRef<HTMLDivElement, WallPlaquesProps>(
             <small>NOT YET</small>
           </span>
         )}
-        {pins.map((pin, i) => (
-          <span
-            key={pin.id}
-            className={i % 2 ? "evidence-pin is-tilted" : "evidence-pin"}
-            data-at={pinAt(i).join(",")}
-          >
-            <i aria-hidden="true" />
-            <small>EVIDENCE {pin.number}</small>
-            <strong>{pin.claim}</strong>
-            <small>{pin.source}</small>
-          </span>
-        ))}
         {(Object.keys(marks) as Anchor[]).map((anchor) => {
           const mark = marks[anchor];
           return mark === null ? null : (
