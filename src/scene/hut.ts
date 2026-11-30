@@ -30,6 +30,7 @@ import {
   rotationX,
   rotationY,
   rotationZ,
+  scaling,
   smoothstep,
   translation,
   type Mat4,
@@ -2717,6 +2718,134 @@ function leafletInFlight(
   ].reduce(multiply);
 }
 
+/** How many scrawled groups cover the walls by the end. */
+const SCRAWLS = 170;
+
+/** Where the scrawls bunch up on each wall (0 front, 1 left, 2 right,
+    3 back): along the wall and how high, in hut units. */
+const SCRAWL_CLUMPS: readonly (readonly [number, number])[][] = [
+  [
+    [-120, 760],
+    [180, 520],
+    [760, 640],
+  ],
+  [
+    [-520, 700],
+    [-60, 520],
+    [460, 760],
+  ],
+  [
+    [-720, 620],
+    [260, 720],
+    [640, 520],
+  ],
+  [
+    [-560, 640],
+    [0, 780],
+    [520, 560],
+  ],
+];
+
+/** True where a scrawl would land on the window or the door. */
+function scrawlBlocked(wall: number, u: number, y: number): boolean {
+  if (wall === 0)
+    return (
+      u > WINDOW.x0 - 40 &&
+      u < WINDOW.x1 + 40 &&
+      y > WINDOW.y0 - 40 &&
+      y < WINDOW.y1 + 40
+    );
+  if (wall === 2) return u > DOOR.z0 - 60 && u < DOOR.z1 + 60;
+  return false;
+}
+
+/** One scrawled group of tally strokes on a wall, all in its own crooked
+    way: how many strokes, how long, how thick, how they lean, and
+    sometimes a slash through them or a frantic zigzag instead. */
+function addScrawl(mesh: Mesh, k: number, paint: Paint): void {
+  // The front wall fills first, then the walls round you.
+  const wall = k < 16 ? 0 : Math.floor(random(k * 3.31) * 4);
+  const clumps = SCRAWL_CLUMPS[wall];
+  const [cu, cy] = clumps[Math.floor(random(k * 1.73) * clumps.length)];
+  const spread = 90 + random(k * 5.1) * 150;
+  const u = cu + (random(k * 2.9) - 0.5) * spread * 2;
+  const y = Math.min(
+    Math.max(cy + (random(k * 4.7) - 0.5) * spread * 1.4, 360),
+    870,
+  );
+  if (scrawlBlocked(wall, u, y)) return;
+  const lift = 0.9 + (k % 7) * 0.05;
+  const place: Mat4 =
+    wall === 0
+      ? translation([u, y, -D + lift])
+      : wall === 1
+        ? multiply(translation([-W + lift, y, u]), rotationY(Math.PI / 2))
+        : wall === 2
+          ? multiply(translation([W - lift, y, -u]), rotationY(-Math.PI / 2))
+          : multiply(translation([-u, y, D - lift]), rotationY(Math.PI));
+  const size = 0.7 + random(k * 6.2) * 0.9;
+  const tilt = (random(k * 8.4) - 0.5) * 1.1;
+  const group = multiply(
+    place,
+    multiply(rotationZ(tilt), scaling(size, size, 1)),
+  );
+  const stroke = (
+    x: number,
+    y0: number,
+    half: number,
+    wide: number,
+    lean: number,
+  ) =>
+    withTransform(
+      mesh,
+      multiply(group, multiply(translation([x, y0, 0]), rotationZ(lean))),
+      () =>
+        addQuad(
+          mesh,
+          [-wide, -half, 0],
+          [wide, -half, 0],
+          [wide * 0.7, half, 0],
+          [-wide * 0.7, half, 0],
+          paint,
+        ),
+    );
+
+  if (random(k * 9.7) < 0.14) {
+    // A frantic zigzag, scratched hard.
+    let x = -40;
+    let up = 1;
+    const legs = 3 + Math.floor(random(k * 2.2) * 4);
+    for (let leg = 0; leg < legs; leg++) {
+      const step = 14 + random(k + leg * 0.37) * 16;
+      stroke(x + step / 2, 0, 22, 2.4, up * 0.55);
+      x += step;
+      up = -up;
+    }
+    return;
+  }
+
+  const count = 1 + Math.floor(random(k * 1.11) * 5);
+  const gap = 9 + random(k * 3.7) * 9;
+  const wide = 2.2 + random(k * 4.4) * 3.2;
+  for (let i = 0; i < count; i++) {
+    const half = 17 + random(k * 11 + i) * 16;
+    const lean = (random(k * 13 + i) - 0.5) * 0.45;
+    const sag = (random(k * 17 + i) - 0.5) * 8;
+    stroke(i * gap, sag, half, wide * (0.75 + random(k + i) * 0.5), lean);
+  }
+  // Four strokes and one through them, or a slash through fewer.
+  if (count >= 4 || random(k * 5.5) < 0.2) {
+    const middle = ((count - 1) * gap) / 2;
+    stroke(
+      middle,
+      0,
+      (count * gap) / 2 + 12,
+      wide,
+      radians(-55 - random(k) * 20),
+    );
+  }
+}
+
 /** The things in the hut that change shape as time goes by. `flights` says
     how far each leaflet is on its way in under the door, from 0 (just
     pushed) to 1 (lying still); a leaflet without one has landed. */
@@ -2739,11 +2868,17 @@ export function buildProps(
     const left = TALLY.x + (group % (TALLY.perRow / 5)) * 72;
     const top = TALLY.y - Math.floor(group / (TALLY.perRow / 5)) * 68;
     const across = stroke === 4;
+    // Each new group is a little more crooked than the last.
+    const wobble = 2 + group * 2.2;
+    const dx = (random(group + 0.31) - 0.5) * wobble * 2;
+    const dy = (random(group + 0.77) - 0.5) * wobble * 2;
     const middle: Vec3 = across
-      ? [left + 23, top - 24, -D + 1.2]
-      : [left + 4 + stroke * 13, top - 24, -D + 0.8];
-    const lean = across ? radians(-58) : radians((random(i) - 0.5) * 6);
-    const half = across ? 33 : 21 + random(i + 0.5) * 3.5;
+      ? [left + 23 + dx, top - 24 + dy, -D + 1.2]
+      : [left + 4 + stroke * 13 + dx, top - 24 + dy, -D + 0.8];
+    const lean = across
+      ? radians(-58 + (random(i + 0.2) - 0.5) * wobble * 3)
+      : radians((random(i) - 0.5) * (6 + wobble * 2));
+    const half = across ? 33 : 21 + random(i + 0.5) * (3.5 + wobble);
     withTransform(mesh, multiply(translation(middle), rotationZ(lean)), () =>
       addQuad(
         mesh,
@@ -2754,6 +2889,14 @@ export function buildProps(
         tally[i] ? blood : scratch,
       ),
     );
+  }
+
+  // As you sink in, the counting spreads over every wall: crooked groups
+  // of strokes, scrawled in clumps, like a madman keeping count.
+  const scrawls = Math.floor(smoothstep(0.22, 1, decay) * SCRAWLS);
+  for (let k = 0; k < scrawls; k++) {
+    const red = decay > 0.55 && random(k * 7.13 + 2) < 0.4;
+    addScrawl(mesh, k, red ? blood : scratch);
   }
 
   // The hands of the clock.

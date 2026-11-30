@@ -24,19 +24,19 @@ function UpNext({ rail }: { rail: RailState }) {
       <ol className="scan-funnel">
         <li>
           <b>{rail.candidates + rail.filtered}</b>
-          <small>IN POOL</small>
+          <small>VIDEOS</small>
         </li>
         <li>
           <b>{rail.candidates}</b>
-          <small>NOT SEEN</small>
+          <small>NEW TO YOU</small>
         </li>
         <li>
           <b>{rail.items.length}</b>
-          <small>RANKED</small>
+          <small>SHORTLIST</small>
         </li>
         <li className="is-pick">
           <b>1</b>
-          <small>PICKED</small>
+          <small>CHOSEN</small>
         </li>
       </ol>
 
@@ -63,24 +63,22 @@ function UpNext({ rail }: { rail: RailState }) {
 
       {rail.parts.length > 0 && (
         <div className="scan-mix">
-          <span className="scan-k">WHY IT WON</span>
-          <span className="scan-mix-bar" aria-hidden="true">
-            {rail.parts.map((part) => (
-              <i
-                key={part.key}
-                className={`is-${part.key}`}
-                style={{ flexGrow: part.value / total }}
-              />
-            ))}
-          </span>
-          <ul className="scan-mix-key">
-            {rail.parts.map((part) => (
-              <li key={part.key} className={`is-${part.key}`}>
-                <i aria-hidden="true" />
-                {part.label}
-                <b>{Math.round((part.value / total) * 100)}%</b>
-              </li>
-            ))}
+          <span className="scan-k">WHY THIS ONE</span>
+          <ul className="scan-mix-rows">
+            {[...rail.parts]
+              .sort((a, b) => b.value - a.value)
+              .map((part) => {
+                const share = part.value / total;
+                return (
+                  <li key={part.key} className={`is-${part.key}`}>
+                    <span>{part.label}</span>
+                    <b>{Math.round(share * 100)}%</b>
+                    <i aria-hidden="true">
+                      <i style={{ width: `${Math.max(share * 100, 3)}%` }} />
+                    </i>
+                  </li>
+                );
+              })}
           </ul>
         </div>
       )}

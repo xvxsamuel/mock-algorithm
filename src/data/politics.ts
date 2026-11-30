@@ -17,6 +17,10 @@ export type Side = "left" | "right";
 export type Rung = {
   /** Short label, at most 4 words, for the HUD and the wall plaques. */
   label: string;
+  /** What kind of video this step is, in one word, for the tape spine. */
+  mood: string;
+  /** What the step's videos say, in plain words anyone gets. */
+  title: string;
   /** Two videos for this step, so a step can repeat without a rerun. */
   videos: readonly [Video, Video];
 };
@@ -66,6 +70,8 @@ const RIGHT: Ladder = {
   rungs: [
     {
       label: "BORDER CONTROL",
+      mood: "CALM",
+      title: "Borders need some rules",
       videos: [
         clip(
           "r0a",
@@ -89,6 +95,8 @@ const RIGHT: Ladder = {
     },
     {
       label: "SYSTEM IS BROKEN",
+      mood: "ANGRY",
+      title: "The system is broken",
       videos: [
         clip(
           "r1a",
@@ -112,6 +120,8 @@ const RIGHT: Ladder = {
     },
     {
       label: "INVASION",
+      mood: "SCARED",
+      title: '"They are invading us"',
       videos: [
         clip(
           "r2a",
@@ -135,6 +145,8 @@ const RIGHT: Ladder = {
     },
     {
       label: "REPLACEMENT",
+      mood: "CONSPIRACY",
+      title: '"A plan to replace us"',
       videos: [
         clip(
           "r3a",
@@ -158,6 +170,8 @@ const RIGHT: Ladder = {
     },
     {
       label: "ENEMY",
+      mood: "HATE",
+      title: '"Migrants are the enemy"',
       videos: [
         clip(
           "r4a",
@@ -189,6 +203,8 @@ const LEFT: Ladder = {
   rungs: [
     {
       label: "NO MORE WAR",
+      mood: "CALM",
+      title: "Peace, no more war",
       videos: [
         clip(
           "l0a",
@@ -212,6 +228,8 @@ const LEFT: Ladder = {
     },
     {
       label: "NATO HYPOCRISY",
+      mood: "ANGRY",
+      title: '"The West started this"',
       videos: [
         clip(
           "l1a",
@@ -235,6 +253,8 @@ const LEFT: Ladder = {
     },
     {
       label: "PUPPET STATE",
+      mood: "DOUBT",
+      title: '"Ukraine is a US puppet"',
       videos: [
         clip(
           "l2a",
@@ -258,6 +278,8 @@ const LEFT: Ladder = {
     },
     {
       label: "STAGED",
+      mood: "CONSPIRACY",
+      title: '"The war is staged"',
       videos: [
         clip(
           "l3a",
@@ -281,6 +303,8 @@ const LEFT: Ladder = {
     },
     {
       label: "PRO-INVASION",
+      mood: "EXTREME",
+      title: "Cheering on the invasion",
       videos: [
         clip(
           "l4a",

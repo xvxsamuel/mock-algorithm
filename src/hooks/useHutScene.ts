@@ -223,6 +223,7 @@ export function useHutScene(
     let shift: number | null = null;
     /** How dark the room is, eased so it never jumps. */
     let darkness = latest.current.room.darkness;
+    let door = latest.current.room.doorStep;
     /** 0: phone held up, 1: hand dropped out of the way. */
     let handDrop = latest.current.lowerHand ? 1 : 0;
     let glow = colorOf(latest.current.glow);
@@ -316,6 +317,10 @@ export function useHutScene(
         ? 1
         : 1 - Math.exp(-elapsed * (room.ended ? 1.6 : 0.6));
       darkness += (wantDark - darkness) * driftEase;
+      // The door creeps: it eases slowly towards where it should be, so
+      // it never jumps.
+      door +=
+        (room.doorStep - door) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.35));
       const decay = darkness;
       // The fire burns down with the story and is all but out at the end.
       // It only ever dies down: nothing makes it flare back.
@@ -418,7 +423,7 @@ export function useHutScene(
           hour: clockAfter(want.videos),
           tally: room.tallyRed,
           leaflets: room.flyers.map(leafletColor),
-          doorStep: room.doorStep,
+          doorStep: door,
           scale: room.scale,
           eyes: room.eyes,
           figures: room.figures,

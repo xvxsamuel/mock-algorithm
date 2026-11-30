@@ -1,11 +1,12 @@
 import { forwardRef } from "react";
 import type { Anchor, Pin } from "../hooks/useStory";
+import { LADDERS, type Rung } from "../data/politics";
 import { CLOCK, STOVE } from "../scene/layout";
 import "./WallPlaques.css";
 
 /** Where the lowest plaque hangs on the front wall, above the TV. */
 const FIRST = [560, 480, -848] as const;
-const STEP = [-30, 38, 0] as const;
+const STEP = [-30, 46, 0] as const;
 
 /** Where the first evidence pin goes on the wall left of the clock, and
     how far along each next one is. */
@@ -30,7 +31,7 @@ function marksOf(plaques: number, pins: number): Record<Anchor, Mark | null> {
         ? null
         : {
             at: FIRST.map((v, k) => v + STEP[k] * plaqueMid),
-            size: [270 + 30 * plaques, 38 * plaques + 8],
+            size: [290 + 30 * plaques, 46 * plaques + 8],
           },
     scale: { at: [815, 268, -765], size: [130, 180] },
     door: { at: [830, 6, -300], size: [260, 50] },
@@ -44,11 +45,19 @@ function marksOf(plaques: number, pins: number): Record<Anchor, Mark | null> {
   };
 }
 
+/** The push step a plaque label belongs to, on either side. */
+function rungNamed(label: string): Rung | undefined {
+  return [...LADDERS.left.rungs, ...LADDERS.right.rungs].find(
+    (rung) => rung.label === label,
+  );
+}
+
 type WallPlaquesProps = { plaques: readonly string[]; pins?: readonly Pin[] };
 
 /**
  * Things pinned in the hut, laid out in hut units: the push ladder as
- * wooden plaques above the TV, the real fakes as paper evidence tags left
+ * a stack of VHS tapes above the TV, one per step, each spine saying in
+ * plain words what its videos say, the real fakes as paper evidence tags left
  * of the clock, and invisible marks on what the scan tags point at. The
  * hut puts each one where it belongs (data-at), so they stay put as you
  * look around.
@@ -58,24 +67,29 @@ const WallPlaques = forwardRef<HTMLDivElement, WallPlaquesProps>(
     const marks = marksOf(plaques.length, pins.length);
     return (
       <div className="wall-plaques" ref={ref} aria-label="Push ladder">
-        {plaques.map((label, i) => (
-          <span
-            key={label}
-            className={
-              i === 0
-                ? "plaque is-start"
-                : i === plaques.length - 1
-                  ? "plaque is-now"
-                  : "plaque"
-            }
-            data-at={FIRST.map((v, k) => v + STEP[k] * i).join(",")}
-          >
-            <i aria-hidden="true" />
-            <b>{i}</b>
-            {label}
-            <i aria-hidden="true" />
-          </span>
-        ))}
+        {plaques.map((label, i) => {
+          const rung = rungNamed(label);
+          return (
+            <span
+              key={label}
+              className={`tape is-step-${i}${i === plaques.length - 1 ? " is-now" : ""}`}
+              data-at={FIRST.map((v, k) => v + STEP[k] * i).join(",")}
+            >
+              <i className="tape-stripe" aria-hidden="true" />
+              <span className="tape-label">
+                <span className="tape-top">
+                  <small>TAPE {i + 1} OF 5</small>
+                  <small className="tape-mood">{rung?.mood ?? ""}</small>
+                </span>
+                <strong>{rung?.title ?? label}</strong>
+              </span>
+              <span className="tape-end" aria-hidden="true">
+                <b>SP</b>
+                <small>T-120</small>
+              </span>
+            </span>
+          );
+        })}
         {pins.map((pin, i) => (
           <span
             key={pin.id}
