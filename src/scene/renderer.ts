@@ -1,4 +1,4 @@
-import { NEWS_REPORTS } from "../data/news";
+import type { NewsReport } from "../data/news";
 import type { CaseFile } from "../data/politics";
 import { buildHand, type HandState } from "./hand";
 import {
@@ -135,8 +135,8 @@ export type HutFrame = {
   hand: HandState;
   /** Smoothly eased hour driving daylight & sky, separate from crisp per-reel clock hands. */
   dayHour: number;
-  /** Index into NEWS_REPORTS currently broadcast on the CRT TV. */
-  reportIndex: number;
+  /** The broadcast on the CRT TV. */
+  report: NewsReport;
   /** The colour of the light from the phone's screen. */
   glow: Vec3;
   /** How the fire burns: 1 normal, 0 out. */
@@ -499,7 +499,7 @@ function createRendererHandle(
   // What the rebuilt meshes were last built for.
   let propsKey = "";
   let handKey = "";
-  let lastReport = -1;
+  let lastReport = "";
   let lastCase = "";
   let reportChangedAt = -10;
   let lastTvDraw = -10;
@@ -582,11 +582,10 @@ function createRendererHandle(
       refresh(gl, hand);
     }
 
-    const safeReport = clamp(frame.reportIndex, 0, NEWS_REPORTS.length - 1);
-    const report = NEWS_REPORTS[safeReport];
-    if (safeReport !== lastReport) {
-      if (lastReport !== -1) reportChangedAt = frame.time;
-      lastReport = safeReport;
+    const report = frame.report;
+    if (report.id !== lastReport) {
+      if (lastReport !== "") reportChangedAt = frame.time;
+      lastReport = report.id;
     }
     const glitch = clamp(1 - (frame.time - reportChangedAt) / 0.35, 0, 1);
     // A new push step takes over the screen for a few seconds, with a burst
