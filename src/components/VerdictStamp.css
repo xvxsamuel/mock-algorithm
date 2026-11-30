@@ -6,17 +6,6 @@
   font-family: var(--font-pixel);
 }
 
-.verdict-badge {
-  position: absolute;
-  top: 70px;
-  left: 18px;
-  padding: 4px 10px;
-  background: #fe2c55;
-  color: #fff;
-  font-size: 22px;
-  letter-spacing: 0.04em;
-}
-
 .verdict-stamp {
   position: absolute;
   left: 7%;
@@ -38,6 +27,11 @@
   font-weight: 400;
   font-size: 44px;
   line-height: 1;
+}
+
+.verdict-stamp small {
+  font-size: 16px;
+  letter-spacing: 0.2em;
 }
 
 .verdict-stamp span {

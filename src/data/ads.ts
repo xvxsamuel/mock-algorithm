@@ -69,7 +69,7 @@ export const ADVERTISERS: readonly Advertiser[] = [
     id: "pawbox",
     brand: "PawBox",
     emoji: "🦴",
-    category: "pets",
+    category: "animals",
     base: 2.3,
     extra: { weakness: "ready to buy", premium: 2.2 },
     cta: "Shop now",

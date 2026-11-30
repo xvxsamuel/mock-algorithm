@@ -20,22 +20,21 @@
 }
 
 .reflection svg {
-  width: 70%;
-  opacity: 0.24;
+  position: absolute;
+  bottom: 0;
+  width: 92%;
+  opacity: 0.62;
+  animation: reflection-surface 2.4s steps(8) 0.9s both;
 }
 
-.reflection-head,
-.reflection-body {
-  fill: none;
-  stroke: #9fb6d0;
-  stroke-width: 2;
-}
-
-.reflection-eye {
-  fill: #9fb6d0;
+@keyframes reflection-surface {
+  from {
+    opacity: 0;
+  }
 }
 
 .reflection-sheen {
+  z-index: 1;
   position: absolute;
   inset: 0;
   background: linear-gradient(
@@ -45,12 +44,9 @@
   );
 }
 
-.reflection-label {
-  position: absolute;
-  bottom: 60px;
-  color: #5d6b7a;
-  font-family: var(--font-pixel);
-  font-size: 16px;
-  letter-spacing: 0;
-  white-space: nowrap;
+@media (prefers-reduced-motion: reduce) {
+  .reflection,
+  .reflection svg {
+    animation: none;
+  }
 }

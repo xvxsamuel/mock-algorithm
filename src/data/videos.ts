@@ -92,11 +92,11 @@ export const VIDEOS: readonly Video[] = [
     intensity: 0.75,
   },
 
-  // pets
+  // animals
   {
-    id: "pets-1",
+    id: "animals-1",
     creator: "sir.biscuit",
-    category: "pets",
+    category: "animals",
     emoji: "🐶",
     overlay: "He heard the word 'walk'",
     caption: "zoomies activated #dog #puppy",
@@ -105,9 +105,9 @@ export const VIDEOS: readonly Video[] = [
     intensity: 0.05,
   },
   {
-    id: "pets-2",
+    id: "animals-2",
     creator: "catlogic",
-    category: "pets",
+    category: "animals",
     emoji: "🐱",
     overlay: "Cat discovers the printer",
     caption: "he will never recover #cat #catsoftiktok",
@@ -116,9 +116,9 @@ export const VIDEOS: readonly Video[] = [
     intensity: 0.1,
   },
   {
-    id: "pets-3",
+    id: "animals-3",
     creator: "tinyhooves",
-    category: "pets",
+    category: "animals",
     emoji: "🐐",
     overlay: "Baby goats in pajamas",
     caption: "yes this is my job #goat #cute",
@@ -127,9 +127,9 @@ export const VIDEOS: readonly Video[] = [
     intensity: 0.05,
   },
   {
-    id: "pets-4",
+    id: "animals-4",
     creator: "parrotgossip",
-    category: "pets",
+    category: "animals",
     emoji: "🦜",
     overlay: "My parrot snitched on me",
     caption: "he heard everything #parrot",
@@ -138,9 +138,9 @@ export const VIDEOS: readonly Video[] = [
     intensity: 0.15,
   },
   {
-    id: "pets-5",
+    id: "animals-5",
     creator: "rescuetails",
-    category: "pets",
+    category: "animals",
     emoji: "🐕",
     overlay: "Day 1 vs day 100 after rescue",
     caption: "wait for the end 😭 #rescue #glowup",
@@ -149,9 +149,9 @@ export const VIDEOS: readonly Video[] = [
     intensity: 0.5,
   },
   {
-    id: "pets-6",
+    id: "animals-6",
     creator: "wildcam",
-    category: "pets",
+    category: "animals",
     emoji: "🐍",
     overlay: "Snake found in our toilet at 2AM",
     caption: "do NOT watch before bed #snake #scary",

@@ -38,3 +38,33 @@ export function getReflectionState(input: ReflectionInput): ReflectionState {
       input.fakesTotal === 0 ? 0 : clamp(input.fakesWatched / input.fakesTotal),
   };
 }
+
+/** Who the run turned you into. See docs/reflection-personas.md. */
+export type PersonaId = "hermit";
+
+export type Persona = {
+  id: PersonaId;
+  name: string;
+  /** One line under the name. */
+  line: string;
+  /** Why it decided this: a label and the number behind it. */
+  why: readonly (readonly [string, string])[];
+};
+
+/**
+ * Picks the person your reflection shows. Only The Hermit exists so far,
+ * so every run ends as him; the reasons still use your own numbers.
+ */
+export function personaOf(state: ReflectionState): Persona {
+  const percent = (value: number) => `${Math.round(value * 100)}%`;
+  return {
+    id: "hermit",
+    name: "THE HERMIT",
+    line: "Alone in the dark, still scrolling",
+    why: [
+      ["SCROLLED PAST TIRED", percent(state.sleepiness)],
+      ["HELD BY ANGER", percent(state.rage)],
+      ["FAKES YOU STAYED ON", percent(state.realFakesBelieved)],
+    ],
+  };
+}
