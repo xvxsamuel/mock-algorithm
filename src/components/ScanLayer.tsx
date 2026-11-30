@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Anchor, ScanTag as ScanTagData } from "../hooks/useStory";
 import ScanTag from "./ScanTag";
 
@@ -14,6 +14,14 @@ const ALL_ANCHORS: readonly Anchor[] = [
 
 /** Keeps a box this far inside the page's edges. */
 const EDGE = 16;
+/** The columns beside the phone sit this far from its edges. */
+const GAP = 28;
+/** A tag that goes folds away for this long, so the boxes under it slide
+    up instead of jumping. */
+const LEAVE_MS = 360;
+
+/** A box in one of the columns beside the phone. */
+export type DockItem = { key: string; node: ReactNode };
 
 type Rect = { left: number; top: number; right: number; bottom: number };
 
@@ -70,10 +78,22 @@ type ScanLayerProps = {
   booting?: boolean;
   /** Tags snap in one after the other, this far apart (ms). */
   stagger?: number;
-  /** Laid out next to the phone each frame: the signal ticks. */
-  ticks?: ReactNode;
+  /** Stacked in the column left of the phone, above its tags. */
+  left?: readonly DockItem[];
+  /** Stacked in the column right of the phone, under its tags. */
+  right?: readonly DockItem[];
   className?: string;
 };
+
+type Leaving = { tag: ScanTagData; batch: number };
+
+/** Which column a tag goes in, or null if it sits next to what it points
+    at. */
+function dockOf(tag: ScanTagData): "left" | "right" | null {
+  if (tag.place === "right-top") return "right";
+  if (tag.place === "left-low") return "left";
+  return null;
+}
 
 /**
  * Draws scan tags over the hut: each box, the line from it to what it
@@ -84,15 +104,54 @@ function ScanLayer({
   tags,
   booting = false,
   stagger = 0,
-  ticks,
+  left = [],
+  right = [],
   className,
 }: ScanLayerProps) {
   const root = useRef<HTMLDivElement>(null);
   const boxes = useRef(new Map<string, HTMLDivElement>());
   const lines = useRef(new Map<string, SVGPathElement>());
   const marks = useRef(new Map<string, SVGPathElement>());
-  const tickBox = useRef<HTMLDivElement>(null);
+  const leftDock = useRef<HTMLDivElement>(null);
+  const rightDock = useRef<HTMLDivElement>(null);
   const latest = useRef({ tags, booting });
+
+  // Tags that just went: kept a moment, folding away. State, the React way.
+  const [seen, setSeen] = useState<{
+    tags: readonly ScanTagData[];
+    leaving: Leaving[];
+    batch: number;
+  }>({ tags, leaving: [], batch: 0 });
+  const tagKeys = tags.map((tag) => tag.key).join("|");
+  if (seen.tags.map((tag) => tag.key).join("|") !== tagKeys) {
+    const keys = new Set(tags.map((tag) => tag.key));
+    const batch = seen.batch + 1;
+    const gone = seen.tags
+      .filter((tag) => !keys.has(tag.key) && dockOf(tag) !== null)
+      .map((tag) => ({ tag, batch }));
+    setSeen({
+      tags,
+      batch,
+      leaving: [
+        ...seen.leaving.filter((item) => !keys.has(item.tag.key)),
+        ...gone,
+      ],
+    });
+  }
+  const batch = seen.batch;
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSeen((old) =>
+        old.leaving.length === 0
+          ? old
+          : {
+              ...old,
+              leaving: old.leaving.filter((item) => item.batch > batch),
+            },
+      );
+    }, LEAVE_MS);
+    return () => window.clearTimeout(timer);
+  }, [batch]);
 
   useEffect(() => {
     latest.current = { tags, booting };
@@ -156,16 +215,55 @@ function ScanLayer({
         path.setAttribute("d", target === null ? "" : bracketsOf(target));
       }
 
+      // The columns hug the phone, level with its top.
       const phone = rectOf("phone");
-      const tickElement = tickBox.current;
-      if (tickElement && phone) {
-        tickElement.style.left = `${(phone.left - tickElement.offsetWidth - 22).toFixed(0)}px`;
-        tickElement.style.top = `${(phone.top + (phone.bottom - phone.top) * 0.3).toFixed(0)}px`;
+      const leftElement = leftDock.current;
+      const rightElement = rightDock.current;
+      if (phone && leftElement && rightElement) {
+        const top = Math.max(phone.top, EDGE);
+        const leftX = Math.max(
+          phone.left - GAP - leftElement.offsetWidth,
+          EDGE,
+        );
+        const rightX = Math.min(
+          phone.right + GAP,
+          origin.width - rightElement.offsetWidth - EDGE,
+        );
+        leftElement.style.transform = `translate(${leftX.toFixed(0)}px, ${top.toFixed(0)}px)`;
+        rightElement.style.transform = `translate(${rightX.toFixed(0)}px, ${top.toFixed(0)}px)`;
       }
     };
     request = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(request);
   }, []);
+
+  /** The tags in one column, newest on top, and the ones folding away. */
+  const docked = (side: "left" | "right") => [
+    ...tags
+      .filter((tag) => dockOf(tag) === side)
+      .map((tag) => (
+        <div key={tag.key} className="scan-slot">
+          <div>
+            <ScanTag
+              tag={tag}
+              ref={(element) => {
+                if (element) boxes.current.set(tag.key, element);
+                else boxes.current.delete(tag.key);
+              }}
+            />
+          </div>
+        </div>
+      )),
+    ...seen.leaving
+      .filter((item) => dockOf(item.tag) === side)
+      .map((item) => (
+        <div key={`gone-${item.tag.key}`} className="scan-slot is-leaving">
+          <div>
+            <ScanTag tag={item.tag} />
+          </div>
+        </div>
+      )),
+  ];
 
   const red = new Set(
     tags.filter((t) => t.tone === "red").map((t) => t.anchor),
@@ -199,23 +297,36 @@ function ScanLayer({
           />
         ))}
       </svg>
-      {tags.map((tag, i) => (
-        <ScanTag
-          key={tag.key}
-          tag={tag}
-          className={`is-${tag.place}`}
-          style={{ animationDelay: `${i * stagger}ms` }}
-          ref={(element) => {
-            if (element) boxes.current.set(tag.key, element);
-            else boxes.current.delete(tag.key);
-          }}
-        />
-      ))}
-      {ticks && (
-        <div className="scan-tick-box" ref={tickBox}>
-          {ticks}
-        </div>
+      {tags.map((tag, i) =>
+        dockOf(tag) === null ? (
+          <ScanTag
+            key={tag.key}
+            tag={tag}
+            className={`is-${tag.place}`}
+            style={{ animationDelay: `${i * stagger}ms` }}
+            ref={(element) => {
+              if (element) boxes.current.set(tag.key, element);
+              else boxes.current.delete(tag.key);
+            }}
+          />
+        ) : null,
       )}
+      <div className="scan-dock is-left" ref={leftDock}>
+        {left.map((item) => (
+          <div key={item.key} className="scan-slot">
+            <div>{item.node}</div>
+          </div>
+        ))}
+        {docked("left")}
+      </div>
+      <div className="scan-dock is-right" ref={rightDock}>
+        {docked("right")}
+        {right.map((item) => (
+          <div key={item.key} className="scan-slot">
+            <div>{item.node}</div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

@@ -55,48 +55,40 @@ type Finger = {
   radii: readonly [number, number, number, number];
 };
 
-/** The four fingers lie flat against the back of the phone, come round its
-    left edge, and hook back in, so the pads of their tips press on the edge
-    where the side meets the glass, nails towards you. They lie against each
-    other, rise a little towards their tips, and get shorter towards the
-    little finger, which tucks in lowest. */
+/** Where the phone's back is, and its left edge. */
+const BACK = -PHONE.depth;
+const LEFT = -HALF_WIDTH;
+
+/** One finger wrapped round the phone's left edge: its knuckle pressed
+    flat on the back, the next joint hugging the corner, the next flat on
+    the side, and the pad of the tip curled onto the rim of the glass. The
+    skin sinks into the phone a little where it presses, so no light shows
+    between them. `y` is how far up the phone the knuckle is, and `rise`
+    how far the finger climbs towards its tip. */
+function gripFinger(
+  y: number,
+  rise: number,
+  radii: readonly [number, number, number, number],
+): Finger {
+  const press = 0.35;
+  return {
+    joints: [
+      [-1, y, BACK - radii[0] + press],
+      [LEFT - radii[1] * 0.62, y + rise * 0.35, BACK - radii[1] * 0.62],
+      [LEFT - radii[2] + press, y + rise * 0.7, -1.4],
+      [LEFT - radii[3] + 0.5, y + rise, 1.3],
+    ],
+    radii,
+  };
+}
+
+/** The four fingers come round the left edge side by side, touching, and
+    get shorter towards the little finger, which tucks in lowest. */
 const FINGERS: readonly Finger[] = [
-  {
-    joints: [
-      [-1, 2, -8.2],
-      [-17.4, 4.5, -6.1],
-      [-19.9, 7.1, -1.6],
-      [-17.5, 9.3, 1.3],
-    ],
-    radii: [3.7, 3.45, 3.25, 3.05],
-  },
-  {
-    joints: [
-      [-2, -6, -8.4],
-      [-17.6, -3.5, -6.2],
-      [-20.1, -0.8, -1.6],
-      [-17.6, 1.5, 1.4],
-    ],
-    radii: [3.8, 3.55, 3.35, 3.15],
-  },
-  {
-    joints: [
-      [-2, -13.5, -8.3],
-      [-17.3, -11, -6.1],
-      [-19.8, -8.4, -1.7],
-      [-17.4, -6.2, 1.2],
-    ],
-    radii: [3.6, 3.35, 3.15, 2.95],
-  },
-  {
-    joints: [
-      [-1, -20.5, -8],
-      [-16.7, -18.2, -5.8],
-      [-19.3, -15.8, -1.9],
-      [-17.2, -13.8, 0.7],
-    ],
-    radii: [3.1, 2.9, 2.7, 2.55],
-  },
+  gripFinger(2, 6.4, [3.7, 3.45, 3.25, 3.05]),
+  gripFinger(-5.6, 6.6, [3.8, 3.55, 3.35, 3.15]),
+  gripFinger(-13.2, 6.2, [3.6, 3.35, 3.15, 2.95]),
+  gripFinger(-20.2, 5.6, [3.1, 2.9, 2.7, 2.55]),
 ];
 
 /** The thumb comes up the right edge and lies along it. To tap or swipe it
@@ -290,9 +282,11 @@ export function buildHand(mesh: Mesh, { turned, press, tip }: HandState): void {
   );
 
   // The palm behind the phone, the ball of the thumb, and the heel.
-  addEllipsoid(mesh, [7, -14, -8.3], [14, 19, 5], skin);
-  addEllipsoid(mesh, [16.5, -28, -6.2], [6, 8.5, 5], skin);
-  addEllipsoid(mesh, [9, -32, -8.6], [11, 6, 5.4], skin);
+  // Each presses into the back of the phone a little, so the phone sits
+  // in the hand instead of floating above it.
+  addEllipsoid(mesh, [5, -12, BACK - 4.6], [15, 20, 5], skin);
+  addEllipsoid(mesh, [15.5, -27, BACK - 3.4], [6.5, 9, 5], skin);
+  addEllipsoid(mesh, [8, -31, BACK - 5], [12, 6.5, 5.4], skin);
   // The wrist and forearm, down towards you, into a sleeve.
   const wrist: Vec3 = [10.5, -37, -9];
   const forearm: Vec3 = [22, -75, 10];
