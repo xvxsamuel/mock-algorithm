@@ -190,6 +190,11 @@ function ScanLayer({
         const line = lines.current.get(tag.key);
         const target = rectOf(tag.anchor);
         if (!box || !line) continue;
+        // A tag that sits next to something hidden or out of view goes
+        // too, instead of piling up in the corner.
+        if (tag.place === "near") {
+          box.style.visibility = target === null ? "hidden" : "";
+        }
         if (tag.place === "near" && target !== null) {
           const [ox, oy] = tag.offset ?? [40, 40];
           const cx = (target.left + target.right) / 2 + ox;
@@ -229,7 +234,7 @@ function ScanLayer({
         path.setAttribute("d", target === null ? "" : bracketsOf(target));
       }
 
-      // The groups hug the phone: two level with its top, two with its
+      // The groups sit beside the phone: two level with its top, two with its
       // bottom (pushed down if the top ones grow into them), and the chips
       // right above and below it.
       const phone = rectOf("phone");
@@ -253,10 +258,12 @@ function ScanLayer({
         for (const [upper, lower, side] of columns) {
           const a = size(upper);
           const b = size(lower);
+          // The right column keeps to the screen's edge, so the TV
+          // beside the phone stays in view.
           const x = (w: number) =>
             side < 0
               ? Math.max(phone.left - GAP - w, EDGE)
-              : Math.min(phone.right + GAP, origin.width - w - EDGE);
+              : Math.max(phone.right + GAP, origin.width - w - EDGE);
           place(upper, x(a.w), top);
           const below = a.h > 0 ? top + a.h + NEAR : top;
           place(lower, x(b.w), Math.max(phone.bottom - b.h, below));
