@@ -3053,9 +3053,9 @@ export function buildProps(
     addEllipsoid(mesh, [-26, 396, -doorWidth + 36], [10, 10, 10], AGED_BRASS);
   });
 
-  // Outside the window: a surveillance camera on a steel pole that appears once
-  // you scroll and slowly tracks straight toward your spot on the couch.
-  if (videos >= 3) {
+  // Outside the window: a surveillance camera on a steel pole, there from the
+  // start, that turns straight toward your spot on the couch as you scroll.
+  {
     const steel = iron([0.34, 0.36, 0.4]);
     const body = plain([0.72, 0.74, 0.76]);
     const darkLens = plain([0.06, 0.07, 0.09]);
@@ -3074,7 +3074,7 @@ export function buildProps(
       steel,
     );
 
-    const track = smoothstep(3, 15, videos);
+    const track = smoothstep(0, 6, videos);
     const camYaw = radians(lerp(-24, 19, track));
     const camPitch = radians(lerp(16, 5.4, track));
     withTransform(
@@ -3105,14 +3105,14 @@ export function buildProps(
 
 /** What the storyboard adds to the room as the push goes on. */
 function buildStoryProps(mesh: Mesh, state: PropsState): void {
-  // A brass balance scale on the side table: the side you held longer
-  // sinks.
-  if (state.scale !== null) {
+  // A brass balance scale on the side table, level at the start: the side
+  // you held longer sinks.
+  {
     const metal = AGED_BRASS;
     const [sx, sy, sz] = SCALE_AT;
     addBox(mesh, [sx - 22, sy, sz - 16], [sx + 22, sy + 6, sz + 16], WALNUT);
     addBox(mesh, [sx - 4, sy + 6, sz - 4], [sx + 4, sy + 130, sz + 4], metal);
-    const tilt = radians(9) * state.scale;
+    const tilt = radians(9) * (state.scale ?? 0);
     withTransform(
       mesh,
       multiply(translation([sx, sy + 130, sz]), rotationZ(-tilt)),

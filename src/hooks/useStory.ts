@@ -715,7 +715,7 @@ function tagOf(
         tone: "red",
         verb: "PUSHED YOU",
         when,
-        label: `NEW TAPE ON THE WALL: STEP ${level + 1} OF 5`,
+        label: `NOW AT STEP ${level + 1} OF 5`,
         value: ladder.rungs[level].title,
         rows: [{ label: "STARTED AT", value: ladder.rungs[0].title }],
         why: `step ${level} kept you watching`,

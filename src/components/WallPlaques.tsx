@@ -11,6 +11,10 @@ const STEP = [-30, 46, 0] as const;
 const PLATE = [470, 805, -848] as const;
 const STEPS = 5;
 
+/** The VHS tapes are hidden for the demo. Set this back to true to put
+    them on the wall again. */
+const SHOW_TAPES: boolean = false;
+
 type Mark = { at: readonly number[]; size: readonly [number, number] };
 
 /** Things in the hut the scan tags point at: where their middle is and
@@ -54,7 +58,8 @@ type WallPlaquesProps = { plaques: readonly string[] };
  * look around.
  */
 const WallPlaques = forwardRef<HTMLDivElement, WallPlaquesProps>(
-  function WallPlaques({ plaques }, ref) {
+  function WallPlaques({ plaques: allPlaques }, ref) {
+    const plaques = SHOW_TAPES ? allPlaques : [];
     const marks = marksOf(plaques.length);
     return (
       <div className="wall-plaques" ref={ref} aria-label="Push ladder">
