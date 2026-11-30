@@ -315,18 +315,23 @@ export function useHutScene(
       const wantDark = room.ended ? 1 : room.darkness;
       const driftEase = calm
         ? 1
-        : 1 - Math.exp(-elapsed * (room.ended ? 1.6 : 0.6));
+        : 1 - Math.exp(-elapsed * (room.ended ? 1.6 : 0.2));
       darkness += (wantDark - darkness) * driftEase;
       // The door creeps: it eases slowly towards where it should be, so
       // it never jumps.
       door +=
         (room.doorStep - door) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.35));
-      const decay = darkness;
-      // The fire burns down with the story and is all but out at the end.
-      // It only ever dies down: nothing makes it flare back.
+      // The walls, the grime and the grey come in later than the dark, and
+      // softly: hardly at all through the first half, all of it at the end.
+      const decay = darkness ** 1.6;
+      // The fire burns down with every reel, like the candle, and faster
+      // still as the push darkens the room. It is embers at the end.
       const fire = room.ended
         ? 0.03
-        : 1 - 0.95 * smoothstep(0.08, 0.9, darkness);
+        : Math.min(
+            0.12 + 0.88 * room.candle,
+            1 - 0.9 * smoothstep(0.1, 0.9, darkness),
+          );
 
       // Look up or switch to the TV and your hand drops, out of the way.
       const wantDrop = want.lowerHand

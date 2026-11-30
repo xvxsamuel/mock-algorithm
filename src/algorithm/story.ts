@@ -224,12 +224,17 @@ export function rescueDueAt(run: Run, step: number): boolean {
 
 /**
  * How dark the hut is, 0 (a sunny afternoon) to 1 (one candle left).
- * Scrolling sets a slow floor, from sunny to dusk. The push adds gloom on
- * top, from dusk to candle. Going back only undoes the push part.
+ * Scrolling sets a slow floor, from sunny to dusk, that barely moves at
+ * first and gathers pace later. The push adds gloom on top, from dusk to
+ * candle, but only as fast as the scrolling allows, so an early push never
+ * drops the room into the dark at once. Going back only undoes the push
+ * part.
  */
 export function darknessOf(run: Run, step: number, push: number): number {
-  const floor = 0.42 * Math.min(Math.max(step / (run.videos - 1), 0), 1);
-  return Math.min(floor + (Math.max(push, 0) / 4) * 0.5, 1);
+  const through = Math.min(Math.max(step / (run.videos - 1), 0), 1);
+  const floor = 0.42 * through ** 1.6;
+  const pushed = 0.5 * (Math.max(push, 0) / 4) ** 1.3;
+  return Math.min(floor + pushed * Math.min(through * 1.4, 1), 1);
 }
 
 /** How much of the candle is left: all of it at first, none at the end. */

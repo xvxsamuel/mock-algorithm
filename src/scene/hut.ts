@@ -2718,130 +2718,135 @@ function leafletInFlight(
   ].reduce(multiply);
 }
 
-/** How many scrawled groups cover the walls by the end. */
-const SCRAWLS = 170;
-
-/** Where the scrawls bunch up on each wall (0 front, 1 left, 2 right,
-    3 back): along the wall and how high, in hut units. */
-const SCRAWL_CLUMPS: readonly (readonly [number, number])[][] = [
-  [
-    [-120, 760],
-    [180, 520],
-    [760, 640],
-  ],
-  [
-    [-520, 700],
-    [-60, 520],
-    [460, 760],
-  ],
-  [
-    [-720, 620],
-    [260, 720],
-    [640, 520],
-  ],
-  [
-    [-560, 640],
-    [0, 780],
-    [520, 560],
-  ],
+/** Bare stretches of wall the later tally groups go to, so they always sit
+    on plaster and never on furniture, the window or the door. Each is a
+    small grid: which wall (0 front, 1 left, 2 right, 3 back), where along
+    it and how high its first cell's top left is, how many cells across
+    and down, and how far apart. Along the wall, u is x on the front wall,
+    z on the left, -z on the right and -x on the back. */
+type TallyRegion = {
+  wall: number;
+  u: number;
+  y: number;
+  cols: number;
+  rows: number;
+};
+const TALLY_CELL = [96, 92] as const;
+const TALLY_REGIONS: readonly TallyRegion[] = [
+  // Back wall, behind you, right of the bed nook.
+  { wall: 3, u: -300, y: 820, cols: 7, rows: 4 },
+  // Left wall, between the chimney breast and the bed.
+  { wall: 1, u: -330, y: 810, cols: 3, rows: 4 },
+  // Right wall, between the front corner and the door.
+  { wall: 2, u: 520, y: 820, cols: 3, rows: 4 },
+  // Front wall, above the coat rail.
+  { wall: 0, u: 700, y: 860, cols: 2, rows: 3 },
+  // Left wall, over the bed, past the painting.
+  { wall: 1, u: 420, y: 830, cols: 4, rows: 3 },
+  // Right wall, between the door and the kitchen.
+  { wall: 2, u: -80, y: 840, cols: 2, rows: 2 },
+  // Back wall, the kitchen end.
+  { wall: 3, u: -880, y: 820, cols: 5, rows: 4 },
+  // Left wall, in front of the chimney breast.
+  { wall: 1, u: -800, y: 820, cols: 2, rows: 4 },
+  // Front wall, above the curtain rod.
+  { wall: 0, u: -780, y: 868, cols: 5, rows: 1 },
+  // Right wall, above the kitchen shelves.
+  { wall: 2, u: -676, y: 868, cols: 6, rows: 1 },
 ];
 
-/** True where a scrawl would land on the window or the door. */
-function scrawlBlocked(wall: number, u: number, y: number): boolean {
-  if (wall === 0)
-    return (
-      u > WINDOW.x0 - 40 &&
-      u < WINDOW.x1 + 40 &&
-      y > WINDOW.y0 - 40 &&
-      y < WINDOW.y1 + 40
-    );
-  if (wall === 2) return u > DOOR.z0 - 60 && u < DOOR.z1 + 60;
-  return false;
+/** Where tally group `g` goes: a wall, along it, how high its top is. The
+    regions take turns, so the marks spread round the room, and each
+    fills its cells in reading order. */
+function tallySpot(g: number): { wall: number; u: number; y: number } {
+  if (g < TALLY.row) {
+    return { wall: 0, u: TALLY.x + g * TALLY.gap, y: TALLY.y };
+  }
+  const visits = new Array<number>(TALLY_REGIONS.length).fill(0);
+  let k = 0;
+  for (let n = TALLY.row; n <= g; n++) {
+    // The next region that still has room.
+    for (let tries = 0; tries < TALLY_REGIONS.length; tries++) {
+      const region = TALLY_REGIONS[k % TALLY_REGIONS.length];
+      if (visits[k % TALLY_REGIONS.length] < region.cols * region.rows) break;
+      k++;
+    }
+    const at = k % TALLY_REGIONS.length;
+    const region = TALLY_REGIONS[at];
+    const cell = visits[at];
+    if (n === g) {
+      return {
+        wall: region.wall,
+        u: region.u + (cell % region.cols) * TALLY_CELL[0],
+        y: region.y - Math.floor(cell / region.cols) * TALLY_CELL[1],
+      };
+    }
+    visits[at] = Math.min(cell + 1, region.cols * region.rows);
+    k++;
+  }
+  return { wall: 0, u: TALLY.x, y: TALLY.y };
 }
 
-/** One scrawled group of tally strokes on a wall, all in its own crooked
-    way: how many strokes, how long, how thick, how they lean, and
-    sometimes a slash through them or a frantic zigzag instead. */
-function addScrawl(mesh: Mesh, k: number, paint: Paint): void {
-  // The front wall fills first, then the walls round you.
-  const wall = k < 16 ? 0 : Math.floor(random(k * 3.31) * 4);
-  const clumps = SCRAWL_CLUMPS[wall];
-  const [cu, cy] = clumps[Math.floor(random(k * 1.73) * clumps.length)];
-  const spread = 90 + random(k * 5.1) * 150;
-  const u = cu + (random(k * 2.9) - 0.5) * spread * 2;
-  const y = Math.min(
-    Math.max(cy + (random(k * 4.7) - 0.5) * spread * 1.4, 360),
-    870,
-  );
-  if (scrawlBlocked(wall, u, y)) return;
-  const lift = 0.9 + (k % 7) * 0.05;
-  const place: Mat4 =
-    wall === 0
-      ? translation([u, y, -D + lift])
-      : wall === 1
-        ? multiply(translation([-W + lift, y, u]), rotationY(Math.PI / 2))
-        : wall === 2
-          ? multiply(translation([W - lift, y, -u]), rotationY(-Math.PI / 2))
-          : multiply(translation([-u, y, D - lift]), rotationY(Math.PI));
-  const size = 0.7 + random(k * 6.2) * 0.9;
-  const tilt = (random(k * 8.4) - 0.5) * 1.1;
+/** A point on a wall's face, turned to face into the room. */
+function onWall(wall: number, u: number, y: number, lift: number): Mat4 {
+  return wall === 0
+    ? translation([u, y, -D + lift])
+    : wall === 1
+      ? multiply(translation([-W + lift, y, u]), rotationY(Math.PI / 2))
+      : wall === 2
+        ? multiply(translation([W - lift, y, -u]), rotationY(-Math.PI / 2))
+        : multiply(translation([-u, y, D - lift]), rotationY(Math.PI));
+}
+
+/** One tally group, scratched in stroke by stroke: one stroke for each
+    reel you pulled, four upright and the fifth across. The first groups
+    are neat; later ones get slowly bigger and more crooked, like a
+    madman keeping count. */
+function addTallyGroup(
+  mesh: Mesh,
+  g: number,
+  strokes: number,
+  paint: Paint,
+): void {
+  const spot = tallySpot(g);
+  // How far gone the counting is: nothing for the first row, all the way
+  // only after about thirty groups.
+  const mess = smoothstep(TALLY.row, 32, g);
+  const size = 1 + 0.55 * mess;
+  const tilt = (random(g * 8.4) - 0.5) * (0.08 + 0.9 * mess);
+  const jitter = (TALLY_CELL[0] - 64 * size) * 0.5 * mess;
   const group = multiply(
-    place,
+    onWall(
+      spot.wall,
+      spot.u + (random(g * 2.9) - 0.5) * jitter,
+      spot.y + (random(g * 4.7) - 0.5) * jitter,
+      0.8 + (g % 5) * 0.08,
+    ),
     multiply(rotationZ(tilt), scaling(size, size, 1)),
   );
-  const stroke = (
-    x: number,
-    y0: number,
-    half: number,
-    wide: number,
-    lean: number,
-  ) =>
+  for (let i = 0; i < strokes; i++) {
+    const across = i === 4;
+    const r = g * 5 + i;
+    const wobble = 2 + mess * 14;
+    const lean = across
+      ? radians(-58 + (random(r + 0.2) - 0.5) * wobble * 3)
+      : radians((random(r) - 0.5) * (6 + wobble * 2));
+    const half = across ? 33 : 21 + random(r + 0.5) * (3.5 + wobble * 0.6);
+    const wide = 3.5 * (1 + (random(r + 0.9) - 0.5) * mess * 0.6);
+    const sag = (random(r + 0.4) - 0.5) * wobble;
+    const middle: Vec3 = across ? [23, -24, 0.4] : [4 + i * 13, -24 + sag, 0];
     withTransform(
       mesh,
-      multiply(group, multiply(translation([x, y0, 0]), rotationZ(lean))),
+      multiply(group, multiply(translation(middle), rotationZ(lean))),
       () =>
         addQuad(
           mesh,
           [-wide, -half, 0],
           [wide, -half, 0],
-          [wide * 0.7, half, 0],
-          [-wide * 0.7, half, 0],
+          [wide * (1 - 0.3 * mess), half, 0],
+          [-wide * (1 - 0.3 * mess), half, 0],
           paint,
         ),
-    );
-
-  if (random(k * 9.7) < 0.14) {
-    // A frantic zigzag, scratched hard.
-    let x = -40;
-    let up = 1;
-    const legs = 3 + Math.floor(random(k * 2.2) * 4);
-    for (let leg = 0; leg < legs; leg++) {
-      const step = 14 + random(k + leg * 0.37) * 16;
-      stroke(x + step / 2, 0, 22, 2.4, up * 0.55);
-      x += step;
-      up = -up;
-    }
-    return;
-  }
-
-  const count = 1 + Math.floor(random(k * 1.11) * 5);
-  const gap = 9 + random(k * 3.7) * 9;
-  const wide = 2.2 + random(k * 4.4) * 3.2;
-  for (let i = 0; i < count; i++) {
-    const half = 17 + random(k * 11 + i) * 16;
-    const lean = (random(k * 13 + i) - 0.5) * 0.45;
-    const sag = (random(k * 17 + i) - 0.5) * 8;
-    stroke(i * gap, sag, half, wide * (0.75 + random(k + i) * 0.5), lean);
-  }
-  // Four strokes and one through them, or a slash through fewer.
-  if (count >= 4 || random(k * 5.5) < 0.2) {
-    const middle = ((count - 1) * gap) / 2;
-    stroke(
-      middle,
-      0,
-      (count * gap) / 2 + 12,
-      wide,
-      radians(-55 - random(k) * 20),
     );
   }
 }
@@ -2856,44 +2861,14 @@ export function buildProps(
 ): void {
   const { decay, hour, tally, leaflets } = state;
 
-  // The tally scratched in the front plaster wall: four strokes and one
-  // across, all in the same dark scratch.
+  // The tally: one stroke scratched into the wall for every reel you
+  // pulled, in groups of five, beside the clock first and then round the
+  // room (see tallySpot).
   const scratch = mark([0.2, 0.16, 0.13]);
   const videos = tally.length;
-  const marks = Math.min(videos, TALLY.perRow * TALLY.rows);
-  for (let i = 0; i < marks; i++) {
-    const group = Math.floor(i / 5);
-    const stroke = i % 5;
-    const left = TALLY.x + (group % (TALLY.perRow / 5)) * 72;
-    const top = TALLY.y - Math.floor(group / (TALLY.perRow / 5)) * 68;
-    const across = stroke === 4;
-    // Each new group is a little more crooked than the last.
-    const wobble = 2 + group * 2.2;
-    const dx = (random(group + 0.31) - 0.5) * wobble * 2;
-    const dy = (random(group + 0.77) - 0.5) * wobble * 2;
-    const middle: Vec3 = across
-      ? [left + 23 + dx, top - 24 + dy, -D + 1.2]
-      : [left + 4 + stroke * 13 + dx, top - 24 + dy, -D + 0.8];
-    const lean = across
-      ? radians(-58 + (random(i + 0.2) - 0.5) * wobble * 3)
-      : radians((random(i) - 0.5) * (6 + wobble * 2));
-    const half = across ? 33 : 21 + random(i + 0.5) * (3.5 + wobble);
-    withTransform(mesh, multiply(translation(middle), rotationZ(lean)), () =>
-      addQuad(
-        mesh,
-        [-3.5, -half, 0],
-        [3.5, -half, 0],
-        [3.5, half, 0],
-        [-3.5, half, 0],
-        scratch,
-      ),
-    );
+  for (let g = 0; g * 5 < videos; g++) {
+    addTallyGroup(mesh, g, Math.min(videos - g * 5, 5), scratch);
   }
-
-  // As you sink in, the counting spreads over every wall: crooked groups
-  // of strokes, scrawled in clumps, like a madman keeping count.
-  const scrawls = Math.floor(smoothstep(0.22, 1, decay) * SCRAWLS);
-  for (let k = 0; k < scrawls; k++) addScrawl(mesh, k, scratch);
 
   // The hands of the clock.
   const hand = mark([0.1, 0.09, 0.08]);
