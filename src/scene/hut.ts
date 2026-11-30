@@ -2894,10 +2894,7 @@ export function buildProps(
   // As you sink in, the counting spreads over every wall: crooked groups
   // of strokes, scrawled in clumps, like a madman keeping count.
   const scrawls = Math.floor(smoothstep(0.22, 1, decay) * SCRAWLS);
-  for (let k = 0; k < scrawls; k++) {
-    const red = decay > 0.55 && random(k * 7.13 + 2) < 0.4;
-    addScrawl(mesh, k, red ? blood : scratch);
-  }
+  for (let k = 0; k < scrawls; k++) addScrawl(mesh, k, scratch);
 
   // The hands of the clock.
   const hand = mark([0.1, 0.09, 0.08]);

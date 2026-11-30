@@ -14,8 +14,10 @@ const ALL_ANCHORS: readonly Anchor[] = [
 
 /** Keeps a box this far inside the page's edges. */
 const EDGE = 16;
-/** The columns beside the phone sit this far from its edges. */
+/** The groups beside the phone sit this far from its edges. */
 const GAP = 28;
+/** The chips above and below the phone sit this far from it. */
+const NEAR = 10;
 /** A tag that goes folds away for this long, so the boxes under it slide
     up instead of jumping. */
 const LEAVE_MS = 360;
@@ -78,20 +80,29 @@ type ScanLayerProps = {
   booting?: boolean;
   /** Tags snap in one after the other, this far apart (ms). */
   stagger?: number;
-  /** Stacked in the column left of the phone, above its tags. */
-  left?: readonly DockItem[];
-  /** Stacked in the column right of the phone, under its tags. */
-  right?: readonly DockItem[];
+  /** Beside the phone, level with its top: who it thinks you are (left)
+      and what comes next (right, under its tags). */
+  topLeft?: readonly DockItem[];
+  topRight?: readonly DockItem[];
+  /** Beside the phone, level with its bottom: you right now (left, under
+      its tags) and the push (right). */
+  bottomLeft?: readonly DockItem[];
+  bottomRight?: readonly DockItem[];
+  /** Centred right above and right below the phone. */
+  above?: readonly DockItem[];
+  below?: readonly DockItem[];
   className?: string;
 };
 
+type Dock = "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
+
 type Leaving = { tag: ScanTagData; batch: number };
 
-/** Which column a tag goes in, or null if it sits next to what it points
+/** Which group a tag joins, or null if it sits next to what it points
     at. */
-function dockOf(tag: ScanTagData): "left" | "right" | null {
-  if (tag.place === "right-top") return "right";
-  if (tag.place === "left-low") return "left";
+function dockOf(tag: ScanTagData): Dock | null {
+  if (tag.place === "right-top") return "topRight";
+  if (tag.place === "left-low") return "bottomLeft";
   return null;
 }
 
@@ -104,16 +115,19 @@ function ScanLayer({
   tags,
   booting = false,
   stagger = 0,
-  left = [],
-  right = [],
+  topLeft = [],
+  topRight = [],
+  bottomLeft = [],
+  bottomRight = [],
+  above = [],
+  below = [],
   className,
 }: ScanLayerProps) {
   const root = useRef<HTMLDivElement>(null);
   const boxes = useRef(new Map<string, HTMLDivElement>());
   const lines = useRef(new Map<string, SVGPathElement>());
   const marks = useRef(new Map<string, SVGPathElement>());
-  const leftDock = useRef<HTMLDivElement>(null);
-  const rightDock = useRef<HTMLDivElement>(null);
+  const docks = useRef(new Map<string, HTMLDivElement>());
   const latest = useRef({ tags, booting });
 
   // Tags that just went: kept a moment, folding away. State, the React way.
@@ -215,30 +229,59 @@ function ScanLayer({
         path.setAttribute("d", target === null ? "" : bracketsOf(target));
       }
 
-      // The columns hug the phone, level with its top.
+      // The groups hug the phone: two level with its top, two with its
+      // bottom (pushed down if the top ones grow into them), and the chips
+      // right above and below it.
       const phone = rectOf("phone");
-      const leftElement = leftDock.current;
-      const rightElement = rightDock.current;
-      if (phone && leftElement && rightElement) {
+      if (phone) {
+        const place = (name: string, x: number, y: number) => {
+          const element = docks.current.get(name);
+          if (!element) return;
+          element.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
+        };
+        const size = (name: string) => {
+          const element = docks.current.get(name);
+          return element
+            ? { w: element.offsetWidth, h: element.offsetHeight }
+            : { w: 0, h: 0 };
+        };
         const top = Math.max(phone.top, EDGE);
-        const leftX = Math.max(
-          phone.left - GAP - leftElement.offsetWidth,
-          EDGE,
+        const columns: [string, string, number][] = [
+          ["topLeft", "bottomLeft", -1],
+          ["topRight", "bottomRight", 1],
+        ];
+        for (const [upper, lower, side] of columns) {
+          const a = size(upper);
+          const b = size(lower);
+          const x = (w: number) =>
+            side < 0
+              ? Math.max(phone.left - GAP - w, EDGE)
+              : Math.min(phone.right + GAP, origin.width - w - EDGE);
+          place(upper, x(a.w), top);
+          const below = a.h > 0 ? top + a.h + NEAR : top;
+          place(lower, x(b.w), Math.max(phone.bottom - b.h, below));
+        }
+        const middle = (phone.left + phone.right) / 2;
+        const up = size("above");
+        place(
+          "above",
+          middle - up.w / 2,
+          Math.max(phone.top - up.h - NEAR, EDGE),
         );
-        const rightX = Math.min(
-          phone.right + GAP,
-          origin.width - rightElement.offsetWidth - EDGE,
+        const down = size("below");
+        place(
+          "below",
+          middle - down.w / 2,
+          Math.min(phone.bottom + NEAR, origin.height - down.h - EDGE),
         );
-        leftElement.style.transform = `translate(${leftX.toFixed(0)}px, ${top.toFixed(0)}px)`;
-        rightElement.style.transform = `translate(${rightX.toFixed(0)}px, ${top.toFixed(0)}px)`;
       }
     };
     request = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(request);
   }, []);
 
-  /** The tags in one column, newest on top, and the ones folding away. */
-  const docked = (side: "left" | "right") => [
+  /** The tags in one group, newest on top, and the ones folding away. */
+  const docked = (side: Dock) => [
     ...tags
       .filter((tag) => dockOf(tag) === side)
       .map((tag) => (
@@ -311,22 +354,32 @@ function ScanLayer({
           />
         ) : null,
       )}
-      <div className="scan-dock is-left" ref={leftDock}>
-        {left.map((item) => (
-          <div key={item.key} className="scan-slot">
-            <div>{item.node}</div>
-          </div>
-        ))}
-        {docked("left")}
-      </div>
-      <div className="scan-dock is-right" ref={rightDock}>
-        {docked("right")}
-        {right.map((item) => (
-          <div key={item.key} className="scan-slot">
-            <div>{item.node}</div>
-          </div>
-        ))}
-      </div>
+      {(
+        [
+          ["topLeft", null, topLeft],
+          ["bottomLeft", "bottomLeft", bottomLeft],
+          ["topRight", "topRight", topRight],
+          ["bottomRight", null, bottomRight],
+          ["above", null, above],
+          ["below", null, below],
+        ] as const
+      ).map(([name, tagsHere, items]) => (
+        <div
+          key={name}
+          className={`scan-dock is-${name}`}
+          ref={(element) => {
+            if (element) docks.current.set(name, element);
+            else docks.current.delete(name);
+          }}
+        >
+          {tagsHere && docked(tagsHere)}
+          {items.map((item) => (
+            <div key={item.key} className="scan-slot">
+              <div>{item.node}</div>
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }

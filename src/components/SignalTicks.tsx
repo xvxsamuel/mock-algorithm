@@ -4,14 +4,16 @@ import type { FeedController } from "../hooks/useFeed";
 
 /** A tick stays this long. */
 const TICK_MS = 2600;
-/** At most this many ticks at once. */
-const MAX_TICKS = 4;
+/** Only the newest signal shows; the same one again adds to its count. */
+const MAX_TICKS = 1;
 
 type Tick = {
   id: number;
   label: string;
   /** How much it counts: 1 to 5, or below 0 for a signal against. */
   weight: number;
+  /** How many times in a row it happened. */
+  count: number;
   at: number;
 };
 
@@ -56,8 +58,9 @@ type Seen = {
 type SignalTicksProps = { feed: FeedController; now: number };
 
 /**
- * Every thing you do pops off the phone as a signal, with a meter for how
- * much it counts. The weights are only an example: watching to the end
+ * Every thing you do pops out under the phone as a signal, with a meter
+ * for how much it counts. One at a time: the same signal again adds to
+ * its count instead of stacking. The weights are only an example: watching to the end
  * and rewatching count most, a like counts less than you think, and a
  * fast skip counts against.
  */
@@ -89,15 +92,19 @@ const SignalTicks = forwardRef<HTMLDivElement, SignalTicksProps>(
         fresh.push(...actionTicks(seen.interactions, current.interactions));
       }
       let next = seen.next;
-      const ticks = [
-        ...seen.ticks,
-        ...fresh.map(([label, weight]) => ({
+      const ticks = [...seen.ticks];
+      for (const [label, weight] of fresh) {
+        const last = ticks.at(-1);
+        const again = last?.label === label && now - last.at < TICK_MS * 2;
+        ticks.push({
           id: next++,
           label,
           weight,
+          count: again && last ? last.count + 1 : 1,
           at: now,
-        })),
-      ].slice(-MAX_TICKS);
+        });
+      }
+      ticks.splice(0, Math.max(ticks.length - MAX_TICKS, 0));
       setSeen({
         count: feed.history.length,
         index: current.index,
@@ -118,7 +125,10 @@ const SignalTicks = forwardRef<HTMLDivElement, SignalTicksProps>(
               key={tick.id}
               className={against ? "scan-tick is-red" : "scan-tick"}
             >
-              <span>{tick.label}</span>
+              <span>
+                {tick.label}
+                {tick.count > 1 && <b> x{tick.count}</b>}
+              </span>
               <span className="scan-tick-weight" aria-hidden="true">
                 {Array.from({ length: 5 }, (_, i) => (
                   <i
@@ -127,7 +137,7 @@ const SignalTicks = forwardRef<HTMLDivElement, SignalTicksProps>(
                   />
                 ))}
               </span>
-              <small>{against ? "AGAINST" : "FOR"}</small>
+              <small>{against ? "COUNTS AGAINST IT" : "COUNTS FOR IT"}</small>
             </div>
           );
         })}

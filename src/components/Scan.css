@@ -103,9 +103,10 @@
   --tone: var(--scan-red);
 }
 
-/* --- The columns beside the phone ---
-   Boxes stack in them. A new one grows in and pushes the rest along; one
-   that goes folds away, so nothing jumps. */
+/* --- The groups around the phone ---
+   Four corners beside it, chips above and below. Boxes stack in them. A
+   new one grows in and pushes the rest along; one that goes folds away,
+   so nothing jumps. */
 
 .scan-dock {
   position: absolute;
@@ -116,8 +117,19 @@
   width: 272px;
 }
 
-.scan-dock.is-right {
+.scan-dock.is-topRight,
+.scan-dock.is-bottomRight {
   width: 288px;
+}
+
+.scan-dock.is-above,
+.scan-dock.is-below {
+  width: max-content;
+  justify-items: center;
+}
+
+.scan-dock.is-above .scan-slot > div {
+  padding-bottom: 0;
 }
 
 .scan-dock .scan-panel,
@@ -829,7 +841,330 @@
   background: #f4c992;
 }
 
-/* --- Signal ticks, popping off the phone's left edge --- */
+/* --- The four groups: each its own shape --- */
+
+.scan-group {
+  display: grid;
+  gap: 6px;
+}
+
+/* A small solid tab naming a group, cyan for you, red for what it does. */
+.scan-group-tab {
+  justify-self: start;
+  padding: 3px 7px 2px;
+  background: var(--scan-cyan);
+  color: var(--scan-ink);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  animation: scan-in 240ms steps(3) both;
+}
+
+.scan-group-tab.is-red {
+  background: var(--scan-red);
+  color: #fff;
+}
+
+/* Above the phone: how sure, and what now. */
+.scan-status {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.scan-status-sure,
+.scan-status-now {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 4px;
+}
+
+.scan-status-sure strong {
+  font-weight: 400;
+  font-size: 14px;
+  color: var(--scan-cyan);
+  font-variant-numeric: tabular-nums;
+}
+
+.scan-status-bar {
+  position: relative;
+  width: 46px;
+  height: 6px;
+  background: var(--scan-off);
+}
+
+.scan-status-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--scan-cyan);
+}
+
+.scan-status-now {
+  background: var(--scan-soot);
+  border: 1px solid var(--scan-cyan);
+  animation: scan-in 360ms steps(4) both;
+}
+
+.scan-status-now strong {
+  font-weight: 400;
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  color: var(--scan-cyan);
+}
+
+.scan-status-now.is-red {
+  background: var(--scan-red);
+  border-color: var(--scan-red);
+}
+
+.scan-status-now.is-red strong,
+.scan-status-now.is-red .scan-k {
+  color: #fff;
+}
+
+/* Top left: an ID card with a scanned silhouette. */
+.scan-id-card {
+  display: grid;
+  grid-template-columns: 58px 1fr;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--scan-cyan);
+}
+
+.scan-mug {
+  position: relative;
+  height: 70px;
+  overflow: hidden;
+  background:
+    linear-gradient(rgb(37 244 238 / 0.42), rgb(37 244 238 / 0.42)) 19px 10px /
+      20px 24px no-repeat,
+    linear-gradient(rgb(37 244 238 / 0.42), rgb(37 244 238 / 0.42)) 7px 38px /
+      44px 40px no-repeat,
+    #0b2221;
+  border: 1px solid rgb(37 244 238 / 0.35);
+}
+
+/* The scan line runs down the picture, over and over. */
+.scan-mug i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: var(--scan-cyan);
+  animation: scan-mug 2400ms steps(24) infinite;
+}
+
+@keyframes scan-mug {
+  to {
+    transform: translateY(68px);
+  }
+}
+
+.scan-id-rows {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+
+.scan-id-rows .scan-head {
+  padding: 0 0 4px;
+  margin: 0;
+  border: 0;
+}
+
+.scan-id-row,
+.scan-ladder-row,
+.scan-habit-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.scan-id-row strong,
+.scan-ladder-row strong {
+  font-weight: 400;
+  font-size: 13px;
+  letter-spacing: 0.1em;
+}
+
+.scan-id-row .scan-slot-value,
+.scan-habit .scan-slot-value {
+  font-size: 13px;
+}
+
+.scan-id-row.is-fresh .scan-slot-value,
+.scan-habit.is-fresh .scan-slot-value {
+  color: var(--scan-cyan);
+}
+
+.scan-id-chart {
+  grid-column: 1 / -1;
+  padding-top: 6px;
+  border-top: 1px solid var(--scan-off);
+}
+
+.scan-id-chart .slot-chart {
+  margin: 0;
+}
+
+.scan-next {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+  padding-block: 5px 4px;
+  border-style: dashed;
+  color: var(--scan-dim);
+  font-size: 11px;
+}
+
+.scan-next small {
+  margin-left: auto;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+}
+
+/* Bottom left: you right now. */
+.scan-habits-box {
+  display: grid;
+  gap: 10px;
+}
+
+.scan-habit .slot-chart {
+  margin-top: 4px;
+}
+
+.scan-habit.is-red .scan-slot-value {
+  color: var(--scan-red);
+}
+
+.scan-habit.is-red .slot-line i,
+.scan-habit.is-red .slot-line b,
+.scan-habit.is-red .slot-cols i {
+  background: var(--scan-red);
+}
+
+.scan-habits .scan-explore {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--scan-off);
+}
+
+/* Bottom right: the push, a ladder of five steps. */
+.scan-ladder-box {
+  display: grid;
+  gap: 7px;
+  border-color: rgb(254 44 85 / 0.45);
+  border-left: 3px solid var(--scan-red);
+}
+
+.scan-ladder-side {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.scan-ladder-side strong {
+  font-weight: 400;
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  color: var(--scan-red);
+}
+
+.scan-rungs {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scan-rungs li {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px 2px 3px;
+  border: 1px solid var(--scan-off);
+  color: var(--scan-dim);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  --stripe: #3f8f7a;
+}
+
+.scan-rungs li.is-step-1 {
+  --stripe: #d9a12b;
+}
+
+.scan-rungs li.is-step-2 {
+  --stripe: #d2602a;
+}
+
+.scan-rungs li.is-step-3 {
+  --stripe: #b8322a;
+}
+
+.scan-rungs li.is-step-4 {
+  --stripe: #7a0f14;
+}
+
+.scan-rungs li b {
+  display: grid;
+  place-items: center;
+  height: 16px;
+  font-weight: 400;
+  background: var(--scan-off);
+}
+
+.scan-rungs li small {
+  font-size: 9px;
+  letter-spacing: 0.1em;
+}
+
+.scan-rungs li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scan-rungs li.is-done {
+  color: var(--scan-text);
+}
+
+.scan-rungs li.is-done b {
+  background: var(--stripe);
+  color: var(--scan-ink);
+}
+
+.scan-rungs li.is-now {
+  border-color: var(--scan-red);
+  background: rgb(254 44 85 / 0.14);
+  color: var(--scan-text);
+  animation: scan-grow-box 420ms steps(6) backwards;
+}
+
+.scan-rungs li.is-now b {
+  background: var(--stripe);
+  color: #fff;
+}
+
+.scan-rungs li.is-now small {
+  color: var(--scan-red);
+}
+
+.scan-ladder-row strong {
+  color: var(--scan-red);
+}
+
+.scan-ladder-row small {
+  color: var(--scan-dim);
+  font-size: 10px;
+}
+
+/* --- Signal ticks, one at a time under the phone --- */
 
 .scan-tick-box {
   position: absolute;
@@ -839,8 +1174,9 @@
 
 .scan-ticks {
   display: grid;
-  justify-items: end;
+  justify-items: center;
   gap: 6px;
+  min-height: 1px;
 }
 
 .scan-tick {
@@ -866,11 +1202,16 @@
 .scan-tick::after {
   content: "";
   position: absolute;
-  top: 50%;
-  left: 100%;
-  width: 22px;
-  height: 1.5px;
+  bottom: 100%;
+  left: 50%;
+  width: 1.5px;
+  height: 10px;
   background: var(--tone);
+}
+
+.scan-tick b {
+  font-weight: 400;
+  color: var(--scan-text);
 }
 
 .scan-tick small {
@@ -898,7 +1239,7 @@
 @keyframes scan-tick {
   0% {
     opacity: 0;
-    transform: translateX(16px);
+    transform: translateY(-10px);
   }
   8%,
   80% {
@@ -907,7 +1248,7 @@
   }
   100% {
     opacity: 0;
-    transform: translate(-24px, -10px);
+    transform: translateY(8px);
   }
 }
 
@@ -926,7 +1267,11 @@
   .scan-panel,
   .scan-box,
   .scan-slot,
-  .scan-slots li.is-fresh {
+  .scan-slots li.is-fresh,
+  .scan-mug i,
+  .scan-rungs li.is-now,
+  .scan-group-tab,
+  .scan-status-now {
     animation: none;
   }
 }

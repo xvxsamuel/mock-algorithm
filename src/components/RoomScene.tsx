@@ -17,6 +17,9 @@ import PhoneFeed from "./PhoneFeed";
 import ReflectionFace from "./ReflectionFace";
 import ScanLayer from "./ScanLayer";
 import ScanProfile from "./ScanProfile";
+import ScanStatus from "./ScanStatus";
+import ScanHabits from "./ScanHabits";
+import PushLadder from "./PushLadder";
 import SignalTicks from "./SignalTicks";
 import UpNext from "./UpNext";
 import VerdictStamp from "./VerdictStamp";
@@ -179,6 +182,9 @@ function RoomScene() {
   // first, and how it picks the next video once it has learned something.
   const watching = story.tagsFired > 0;
   const learned = story.profile.slots.some((slot) => slot.open);
+  const habits = story.profile.slots.some(
+    (slot) => (slot.key === "attention" || slot.key === "mood") && slot.open,
+  );
 
   const classes = ["room"];
   if (!ready) classes.push("is-loading");
@@ -267,23 +273,59 @@ function RoomScene() {
           <ScanLayer
             tags={story.showing}
             booting={story.booting}
-            left={
+            above={
+              watching
+                ? [
+                    {
+                      key: "status",
+                      node: <ScanStatus profile={story.profile} />,
+                    },
+                  ]
+                : []
+            }
+            topLeft={
               watching
                 ? [
                     {
                       key: "profile",
                       node: <ScanProfile profile={story.profile} />,
                     },
+                  ]
+                : []
+            }
+            bottomLeft={
+              habits
+                ? [
+                    {
+                      key: "habits",
+                      node: <ScanHabits profile={story.profile} />,
+                    },
+                  ]
+                : []
+            }
+            topRight={
+              story.rail && learned
+                ? [{ key: "rail", node: <UpNext rail={story.rail} /> }]
+                : []
+            }
+            bottomRight={
+              story.profile.push
+                ? [
+                    {
+                      key: "push",
+                      node: <PushLadder profile={story.profile} />,
+                    },
+                  ]
+                : []
+            }
+            below={
+              watching
+                ? [
                     {
                       key: "ticks",
                       node: <SignalTicks feed={feed} now={story.now} />,
                     },
                   ]
-                : []
-            }
-            right={
-              story.rail && learned
-                ? [{ key: "rail", node: <UpNext rail={story.rail} /> }]
                 : []
             }
           />

@@ -142,6 +142,42 @@
   outline-offset: 1px;
 }
 
+/* The empty slot for the next step: an outline, waiting. */
+.tape.is-empty {
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  background: transparent;
+  border: 2px dashed rgb(231 220 192 / 0.55);
+  box-shadow: none;
+  color: rgb(231 220 192 / 0.75);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+}
+
+.tape.is-empty small {
+  font-size: 9px;
+  opacity: 0.8;
+}
+
+/* A burnt wooden plate nailed over the stack. */
+.tape-plate {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  padding: 6px 12px 5px;
+  background: #2a1d14;
+  border: 2px solid #120c08;
+  box-shadow: 4px 4px 0 rgb(0 0 0 / 0.5);
+  color: #e8cf98;
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+  animation: plaque-nail 300ms steps(3) both;
+}
+
 @keyframes plaque-nail {
   from {
     opacity: 0;
@@ -157,8 +193,8 @@
   visibility: hidden;
   display: grid;
   gap: 3px;
-  width: 108px;
-  padding: 12px 8px 8px;
+  width: 160px;
+  padding: 16px 12px 11px;
   box-sizing: border-box;
   background: #efe2c4;
   border: 2px solid #5a2a1c;
@@ -184,15 +220,20 @@
 }
 
 .evidence-pin small {
-  font-size: 8px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   color: #5a2a1c;
 }
 
+.evidence-pin small:first-of-type {
+  font-size: 13px;
+  color: #a11d1d;
+}
+
 .evidence-pin strong {
   font-weight: 400;
-  font-size: 11px;
-  line-height: 1.1;
+  font-size: 17px;
+  line-height: 1.15;
 }
 
 /* What a scan tag points at: an empty box the layer measures. */

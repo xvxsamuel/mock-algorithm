@@ -126,6 +126,9 @@ export type ProfileState = {
   explore: number;
   slots: ProfileSlot[];
   fakes: { seen: number; total: number } | null;
+  /** The push ladder, once it knows your side: which side, and the
+      highest step you have been shown (0 to 4, -1 none yet). */
+  push: { side: Side; level: number } | null;
 };
 
 export type RailItem = {
@@ -467,6 +470,10 @@ function profileOf(
     explore: Math.max(1 - confidence * 1.05, 0.04),
     slots,
     fakes,
+    push:
+      side !== null && slots.some((slot) => slot.key === "side" && slot.open)
+        ? { side, level: ctx.push }
+        : null,
   };
 }
 
@@ -724,9 +731,9 @@ function tagOf(
         key: beat,
         anchor: "plaques",
         tone: "red",
-        verb: "PUSHING",
+        verb: "PUSHED YOU",
         when,
-        label: `STEP ${level} TO STEP ${level + 1}`,
+        label: `NEW TAPE ON THE WALL: STEP ${level + 1} OF 5`,
         value: ladder.rungs[level].title,
         rows: [{ label: "STARTED AT", value: ladder.rungs[0].title }],
         why: `step ${level} kept you watching`,
