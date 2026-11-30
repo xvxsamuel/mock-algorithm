@@ -1394,9 +1394,17 @@ function drawCaseFile(
     ctx.fillStyle = i < pip[0] ? NEWS_WHITE : "rgba(243,243,246,0.25)";
     ctx.fill();
   }
+  // Where, then the year in its own red box.
   ctx.fillStyle = NEWS_WHITE;
   ctx.font = `bold 30px ${FONT_NEWS}`;
-  ctx.fillText(card.header, 24, 92);
+  ctx.fillText(card.place, 24, 92);
+  const yearX = 24 + ctx.measureText(card.place).width + 16;
+  ctx.font = `bold 24px ${FONT_NEWS}`;
+  const yearW = ctx.measureText(card.year).width + 16;
+  ctx.fillStyle = NEWS_RED;
+  ctx.fillRect(yearX, 76, yearW, 32);
+  ctx.fillStyle = "#fff";
+  ctx.fillText(card.year, yearX + 8, 93);
 
   // Big number in a white box, with its label under it.
   ctx.fillStyle = NEWS_WHITE;
@@ -1439,19 +1447,39 @@ function drawCaseFile(
     chipX += w + 12;
   }
 
-  // Ticker and source.
+  // Ticker, one fact at a time with a red bar between, and the source.
   ctx.fillStyle = NEWS_WHITE;
   ctx.fillRect(0, 368, W, 44);
-  ctx.fillStyle = NAVY;
   ctx.font = `bold 20px ${FONT_NEWS}`;
-  const tickerWidth = ctx.measureText(card.ticker).width;
-  const run = tickerWidth + 120;
-  const offset = tickerWidth > W - 40 ? (time * 90) % run : 0;
-  ctx.fillText(card.ticker, 20 - offset, 391);
-  if (offset > 0) ctx.fillText(card.ticker, 20 - offset + run, 391);
-  ctx.fillStyle = "rgba(243,243,246,0.7)";
-  ctx.font = `16px ${FONT_NEWS}`;
-  ctx.fillText(`SRC · ${card.source}`, 24, 440);
+  const GAP = 40;
+  const tickerWidth = card.ticker.reduce(
+    (sum, fact) => sum + ctx.measureText(fact).width + GAP,
+    0,
+  );
+  const offset = tickerWidth > W - 20 ? (time * 90) % tickerWidth : 0;
+  const drawCrawl = (startX: number): void => {
+    let x = startX;
+    card.ticker.forEach((fact, i) => {
+      ctx.fillStyle = NAVY;
+      ctx.fillText(fact, x, 391);
+      x += ctx.measureText(fact).width + GAP / 2;
+      // Between facts, and between the last and the first again when it crawls.
+      if (offset > 0 || i < card.ticker.length - 1) {
+        ctx.fillStyle = NEWS_RED;
+        ctx.fillRect(x - 3, 378, 6, 24);
+      }
+      x += GAP / 2;
+    });
+  };
+  drawCrawl(20 - offset);
+  if (offset > 0) drawCrawl(20 - offset + tickerWidth);
+  ctx.font = `bold 14px ${FONT_NEWS}`;
+  ctx.fillStyle = "rgba(243,243,246,0.55)";
+  ctx.fillText("SOURCE", 24, 440);
+  const sourceX = 24 + ctx.measureText("SOURCE").width + 12;
+  ctx.font = `bold 18px ${FONT_NEWS}`;
+  ctx.fillStyle = NEWS_WHITE;
+  ctx.fillText(card.source, sourceX, 440);
 
   // Optional stamp.
   if (card.stamp !== null) {

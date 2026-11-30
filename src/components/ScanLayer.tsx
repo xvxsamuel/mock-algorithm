@@ -9,7 +9,6 @@ const ALL_ANCHORS: readonly Anchor[] = [
   "tv",
   "window",
   "fire",
-  "plaques",
 ];
 
 /** Keeps a box this far inside the page's edges. */

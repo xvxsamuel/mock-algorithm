@@ -473,7 +473,7 @@ export function useHutScene(
         push: want.push,
       });
 
-      // Paper labels pinned in the room (the push plaques): put where the
+      // The scan tags' marks on things in the room: put where the
       // hut has them, at the size they are at that distance.
       const layer = anchors?.current;
       if (layer) {

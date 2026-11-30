@@ -605,7 +605,7 @@ function createRendererHandle(
       if (!pushCard) reportChangedAt = frame.time;
       pushCardShown = pushCard;
     }
-    const caseKey = frame.caseFile?.header ?? "";
+    const caseKey = frame.caseFile?.place ?? "";
     if (caseKey !== lastCase) {
       lastCase = caseKey;
       reportChangedAt = frame.time;
