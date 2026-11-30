@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Persona } from "../algorithm/reflection";
-import { EXHIBITS } from "../data/politics";
+import { CASE_FILES } from "../data/politics";
 import type { ScanTag } from "../hooks/useStory";
 import ScanLayer from "./ScanLayer";
 import "./MirrorEnd.css";
@@ -11,7 +11,6 @@ type MirrorEndProps = {
   persona: Persona;
   minutes: number;
   co2: number;
-  fakes: readonly [number, number];
   onRestart: () => void;
 };
 
@@ -19,14 +18,7 @@ type MirrorEndProps = {
  * The end: the phone is dead and shows only who you became. The scan
  * tags come back one by one on everything in the hut it changed.
  */
-function MirrorEnd({
-  tags,
-  persona,
-  minutes,
-  co2,
-  fakes,
-  onRestart,
-}: MirrorEndProps) {
+function MirrorEnd({ tags, persona, minutes, co2, onRestart }: MirrorEndProps) {
   const [sources, setSources] = useState(false);
   const became: ScanTag = {
     key: "became",
@@ -54,13 +46,6 @@ function MirrorEnd({
             <small>g</small>
           </dd>
         </div>
-        <div>
-          <dt>REAL FAKES</dt>
-          <dd>
-            {fakes[0]}
-            <small>of {fakes[1]}</small>
-          </dd>
-        </div>
       </dl>
       <div className="mirror-actions">
         <button type="button" onClick={onRestart}>
@@ -76,15 +61,15 @@ function MirrorEnd({
       </div>
       {sources && (
         <ul className="mirror-sources">
-          {EXHIBITS.map((exhibit) => (
-            <li key={exhibit.id}>
-              <a href={exhibit.source.url} target="_blank" rel="noreferrer">
-                <strong>{exhibit.source.name}</strong>
-                <span>
-                  {exhibit.verdict}
-                  <small>{exhibit.source.date}</small>
-                </span>
-              </a>
+          {CASE_FILES.map((file) => (
+            <li key={file.header}>
+              <strong>{file.source}</strong>
+              <span>
+                {file.header}
+                <small>
+                  {file.big} {file.label}
+                </small>
+              </span>
             </li>
           ))}
           <li>

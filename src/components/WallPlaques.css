@@ -184,58 +184,6 @@
   }
 }
 
-/* A real fake, pinned up as evidence once it was stamped. Parchment,
-   because it is a thing from the real world. */
-.evidence-pin {
-  position: absolute;
-  top: 0;
-  left: 0;
-  visibility: hidden;
-  display: grid;
-  gap: 3px;
-  width: 160px;
-  padding: 16px 12px 11px;
-  box-sizing: border-box;
-  background: #efe2c4;
-  border: 2px solid #5a2a1c;
-  box-shadow: 3px 3px 0 rgb(0 0 0 / 0.5);
-  color: #2a1a12;
-  font-family: var(--font-pixel);
-  rotate: -2deg;
-  animation: plaque-nail 300ms steps(3) both;
-}
-
-.evidence-pin.is-tilted {
-  rotate: 3deg;
-}
-
-.evidence-pin i {
-  position: absolute;
-  top: -5px;
-  left: 50%;
-  width: 10px;
-  height: 10px;
-  margin-left: -5px;
-  background: #fe2c55;
-}
-
-.evidence-pin small {
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  color: #5a2a1c;
-}
-
-.evidence-pin small:first-of-type {
-  font-size: 13px;
-  color: #a11d1d;
-}
-
-.evidence-pin strong {
-  font-weight: 400;
-  font-size: 17px;
-  line-height: 1.15;
-}
-
 /* What a scan tag points at: an empty box the layer measures. */
 .room-mark {
   position: absolute;

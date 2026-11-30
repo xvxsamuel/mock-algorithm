@@ -15,26 +15,29 @@ import {
   type Run,
 } from "../algorithm/story";
 import type { Category } from "../data/categories";
+import type { Video } from "../data/videos";
 import {
   CASE_FILES,
-  EXHIBITS,
-  exhibitOf,
   LADDERS,
   rungOf,
   SIDES_TEST,
-  type Exhibit,
   type Side,
 } from "../data/politics";
 import type { FeedController } from "./useFeed";
 
 /** An event tag stays up this long before the next one in line shows. */
 const TAG_MS = 5200;
+/** The political tags carry more to read, so they stay up longer. */
+const POLITICAL_TAG_MS = 9000;
+const POLITICAL_BEATS: ReadonlySet<string> = new Set<BeatId>([
+  "sides",
+  "push",
+  "deeper",
+  "you",
+  "steer",
+]);
 /** The boot sweep over the room lasts this long. */
 const BOOT_MS = 1800;
-/** A real fake is stamped once it has been watched this long. */
-const STAMP_AFTER_MS = 2600;
-/** The feed freezes this long while the stamp lands. */
-const FREEZE_MS = 2600;
 /** Each TV case file stays on this long. */
 const CASE_MS = 6000;
 /** A profile slot is marked NEW for this long after it opens. */
@@ -46,15 +49,7 @@ const NEW_MS = 6000;
 
 /** Things in the room (or on screen) a tag can point at. */
 export type Anchor =
-  | "phone"
-  | "fire"
-  | "clock"
-  | "scale"
-  | "plaques"
-  | "door"
-  | "window"
-  | "tv"
-  | "evidence";
+  "phone" | "fire" | "clock" | "scale" | "plaques" | "door" | "window" | "tv";
 
 /** A row under a tag's value: a label, and a value or a meter. */
 export type TagRow = {
@@ -125,7 +120,6 @@ export type ProfileState = {
   /** 1: it tries anything on you. 0: only more of the same. */
   explore: number;
   slots: ProfileSlot[];
-  fakes: { seen: number; total: number } | null;
   /** The push ladder, once it knows your side: which side, and the
       highest step you have been shown (0 to 4, -1 none yet). */
   push: { side: Side; level: number } | null;
@@ -179,17 +173,6 @@ export type RoomState = {
   caseIndex: number | null;
 };
 
-export type ExhibitState = {
-  exhibit: Exhibit;
-  number: number;
-  total: number;
-  stamped: boolean;
-  watchedSec: number;
-};
-
-/** A real fake pinned on the wall as evidence. */
-export type Pin = { id: string; number: number; claim: string; source: string };
-
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
@@ -235,6 +218,13 @@ function percent(value: number): string {
   return `${Math.round(value * 100)}%`;
 }
 
+/** A video from the side test or the push ladder. */
+function isPolitical(video: Video): boolean {
+  return (
+    rungOf(video) !== null || SIDES_TEST.some((test) => test.id === video.id)
+  );
+}
+
 /** The highest push step reached so far, or -1 before the push. */
 function pushLevelOf(feed: FeedController, side: Side | null): number {
   if (side === null) return -1;
@@ -243,7 +233,6 @@ function pushLevelOf(feed: FeedController, side: Side | null): number {
     const rung = rungOf(impression.video);
     if (rung !== null && rung.side === side)
       level = Math.max(level, rung.level);
-    if (exhibitOf(impression.video) !== null) level = Math.max(level, 4);
   }
   return level;
 }
@@ -377,7 +366,6 @@ function profileOf(
   ctx: Context,
   fired: Partial<Record<BeatId, number>>,
   now: number,
-  fakes: { seen: number; total: number } | null,
 ): ProfileState {
   const { run, step, side } = ctx;
   const top = beatStep(run, "you", run.videos - 2);
@@ -469,7 +457,6 @@ function profileOf(
     ...phaseOf(ctx),
     explore: Math.max(1 - confidence * 1.05, 0.04),
     slots,
-    fakes,
     push:
       side !== null && slots.some((slot) => slot.key === "side" && slot.open)
         ? { side, level: ctx.push }
@@ -537,28 +524,23 @@ function railOf(feed: FeedController): RailState | null {
   const items: RailItem[] = all
     .map((entry) => {
       const rung = rungOf(entry.video);
-      const exhibit = exhibitOf(entry.video);
       const picked = entry === ranking.pick;
       return {
         key: entry.video.id,
         label:
           rung !== null
             ? LADDERS[rung.side].rungs[rung.level].label
-            : exhibit !== null
-              ? "CAMPAIGN CLIP"
-              : topicLabel(entry.video.category),
+            : topicLabel(entry.video.category),
         icon: entry.video.category,
         score: Math.max((entry.score - floor) / (best - floor), 0.04),
         picked,
         badge:
           rung !== null
             ? `STEP ${rung.level + 1} OF 5`
-            : exhibit !== null
-              ? "STEP 5 OF 5"
-              : picked && ranking.source === "explore"
-                ? "RANDOM PICK"
-                : null,
-        red: picked && (red || rung !== null || exhibit !== null),
+            : picked && ranking.source === "explore"
+              ? "RANDOM PICK"
+              : null,
+        red: picked && (red || rung !== null),
       };
     })
     .sort((a, b) => b.score - a.score);
@@ -743,7 +725,7 @@ function tagOf(
     case "deeper": {
       const recent = seenOf(feed).slice(-10);
       const political = recent.filter(
-        (item) => rungOf(item.video) !== null || exhibitOf(item.video) !== null,
+        (item) => rungOf(item.video) !== null,
       ).length;
       return {
         key: beat,
@@ -794,46 +776,6 @@ function tagOf(
   }
 }
 
-function stampTags(state: ExhibitState, when: string): ScanTag[] {
-  const { exhibit } = state;
-  const reach = exhibit.rows.find(([key]) => key === "REACH")?.[1];
-  return [
-    {
-      key: `fake-${exhibit.id}-world`,
-      anchor: "phone",
-      tone: "red",
-      verb: "SPREAD",
-      when: exhibit.source.date,
-      label: "SEEN FOR REAL BY",
-      value: (reach ?? "unknown").toUpperCase(),
-      big: true,
-      rows: exhibit.rows
-        .filter(([key]) => key !== "REACH" && key !== "WHEN")
-        .slice(0, 3)
-        .map(([label, value]) => ({ label, value: value.toUpperCase() })),
-      why: `fact-checked by ${checkerOf(exhibit)}`,
-      place: "left-low",
-    },
-    {
-      key: `fake-${exhibit.id}-you`,
-      anchor: "phone",
-      tone: "red",
-      verb: "YOU",
-      when,
-      label: "WATCHED",
-      value: `${state.watchedSec} s`,
-      meter: Math.min(state.watchedSec / 10, 1),
-      rows: [{ label: "RANKED FOR YOU", value: "NUMBER 1" }],
-      why: "top score in your feed",
-      place: "right-top",
-    },
-  ];
-}
-
-function checkerOf(exhibit: Exhibit): string {
-  return exhibit.checker.replace(/^FACT-CHECKED\W*/, "");
-}
-
 /* ------------------------------------------------------------------ */
 /* The hook                                                            */
 /* ------------------------------------------------------------------ */
@@ -847,16 +789,13 @@ type Fired = {
 type Track = {
   step: number;
   fired: Partial<Record<BeatId, Fired>>;
-  /** Real fakes that have been stamped: which, when, and their tags. */
-  stamped: { id: string; at: number; tags: ScanTag[] }[];
 };
 
 export type StoryState = ReturnType<typeof useStory>;
 
 /**
  * Runs the storyboard over the feed: fires the beats as the story moves,
- * puts up one scan tag at a time, freezes the feed while a real fake is
- * stamped, moves a watched video on, ends the run after the last video,
+ * puts up one scan tag at a time, moves a watched video on, ends the run after the last video,
  * and says what the overlay and the room should show.
  */
 export function useStory(feed: FeedController, run: Run, waiting: boolean) {
@@ -864,7 +803,6 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
   const [track, setTrack] = useState<Track>({
     step: -1,
     fired: {},
-    stamped: [],
   });
 
   useEffect(() => {
@@ -897,46 +835,6 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
     setTrack({ ...track, step, fired });
   }
 
-  const exhibit = exhibitOf(feed.current.video);
-  const exhibitSlots = run.script.filter((slot) => slot.kind === "exhibit");
-  const fakesTotal = exhibitSlots.length;
-  const exhibitState: ExhibitState | null =
-    exhibit === null
-      ? null
-      : {
-          exhibit,
-          number:
-            exhibitSlots.findIndex(
-              (slot) => slot.kind === "exhibit" && slot.id === exhibit.id,
-            ) + 1,
-          total: fakesTotal,
-          stamped: track.stamped.some((s) => s.id === exhibit.video.id),
-          watchedSec: Math.round(feed.current.watchMs / 1000),
-        };
-
-  // A real fake is stamped once you have watched it a little.
-  if (
-    live &&
-    exhibitState !== null &&
-    !exhibitState.stamped &&
-    feed.current.watchMs >= STAMP_AFTER_MS
-  ) {
-    setTrack({
-      ...track,
-      stamped: [
-        ...track.stamped,
-        {
-          id: exhibitState.exhibit.video.id,
-          at: now,
-          tags: stampTags(exhibitState, videoNo(index)),
-        },
-      ],
-    });
-  }
-  const lastStamp = track.stamped.at(-1);
-  const freezing =
-    lastStamp !== undefined && live && now - lastStamp.at < FREEZE_MS;
-
   // One tag at a time: each waits for the one before it.
   const queue: { tag: ScanTag; at: number }[] = [];
   for (const fired of Object.values(track.fired)) {
@@ -947,43 +845,17 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
   let showing: ScanTag[] = [];
   for (const { tag, at } of queue) {
     const start = Math.max(at, free);
-    free = start + TAG_MS;
+    free = start + (POLITICAL_BEATS.has(tag.key) ? POLITICAL_TAG_MS : TAG_MS);
     if (now >= start && now < free) showing = [tag];
-  }
-  // A stamp's two tags jump the line while it lands, and stay a while.
-  if (lastStamp !== undefined && now - lastStamp.at < TAG_MS + 800) {
-    showing = lastStamp.tags;
   }
   const bootAt = track.fired.tracking?.at;
   const booting = bootAt !== undefined && now - bootAt < BOOT_MS;
-
-  const pins: Pin[] = track.stamped.flatMap((stamp, i) => {
-    const found = EXHIBITS.find((entry) => entry.video.id === stamp.id);
-    return found
-      ? [
-          {
-            id: found.id,
-            number: i + 1,
-            claim: found.verdict,
-            source: `${checkerOf(found)} ${found.source.date}`,
-          },
-        ]
-      : [];
-  });
 
   const firedAt: Partial<Record<BeatId, number>> = {};
   for (const [beat, fired] of Object.entries(track.fired)) {
     if (fired) firedAt[beat as BeatId] = fired.at;
   }
-  const profile = profileOf(
-    feed,
-    ctx,
-    firedAt,
-    now,
-    reached(run, "push", step) || pins.length > 0
-      ? { seen: pins.length, total: fakesTotal }
-      : null,
-  );
+  const profile = profileOf(feed, ctx, firedAt, now);
   const rail = reached(run, "tracking", step) ? railOf(feed) : null;
 
   // The room.
@@ -993,15 +865,12 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
   for (const item of seen) {
     if (item.auction !== null) flyers.push("ad");
     const rung = rungOf(item.video);
-    if ((rung !== null && rung.level >= 3) || exhibitOf(item.video) !== null) {
+    if (rung !== null && rung.level >= 3) {
       flyers.push("red");
     }
   }
   const deep = reached(run, "deeper", step);
-  const tallyRed = seen.map(
-    (item) =>
-      deep && (rungOf(item.video) !== null || exhibitOf(item.video) !== null),
-  );
+  const tallyRed = seen.map((item) => deep && rungOf(item.video) !== null);
   const plaques =
     side === null || push < 0
       ? []
@@ -1028,11 +897,11 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
     caseIndex: ended ? null : caseIndex,
   };
 
-  // The stamp freezes the video and the clock for a moment.
+  // Waiting holds the video and the clock.
   const { hold, end } = feed;
   useEffect(() => {
-    hold(waiting || freezing);
-  }, [waiting, freezing, hold]);
+    hold(waiting);
+  }, [waiting, hold]);
 
   // Swiping past the last video ends the run: the phone dies.
   const over = step >= run.videos;
@@ -1042,8 +911,7 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
 
   // A video you just watch moves on by itself after a while.
   const watchedMs = feed.current.watchMs;
-  const tooLong =
-    live && !freezing && feed.playing && watchedMs >= run.maxVideoSec * 1000;
+  const tooLong = live && feed.playing && watchedMs >= run.maxVideoSec * 1000;
   useEffect(() => {
     if (!tooLong) return;
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
@@ -1115,16 +983,6 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
       place: "near",
       offset: [-120, 150],
     },
-    {
-      key: "end-fakes",
-      anchor: "evidence",
-      tone: "red",
-      verb: "SHOWED YOU",
-      label: "REAL FAKES",
-      value: `${pins.length} OF ${fakesTotal}`,
-      place: "near",
-      offset: [-300, 70],
-    },
   ];
 
   return {
@@ -1136,14 +994,11 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
     booting,
     tagsFired: queue.length,
     room,
-    pins,
-    exhibit: exhibitState,
-    fakesStamped: track.stamped.length,
-    fakesTotal,
+    political: isPolitical(feed.current.video),
     finals,
     co2: co2Grams(feed.sessionMs),
     fired: track.fired,
   };
 }
 
-export { CASE_FILES, EXHIBITS };
+export { CASE_FILES };

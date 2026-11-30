@@ -316,7 +316,7 @@ function ScanLayer({
       ref={root}
     >
       <svg className="scan-lines" aria-hidden="true">
-        {ALL_ANCHORS.concat(["scale", "door", "evidence"]).map((anchor) => (
+        {ALL_ANCHORS.concat(["scale", "door"]).map((anchor) => (
           <path
             key={anchor}
             className={red.has(anchor) ? "scan-mark is-red" : "scan-mark"}

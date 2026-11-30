@@ -22,7 +22,6 @@ import ScanHabits from "./ScanHabits";
 import PushLadder from "./PushLadder";
 import SignalTicks from "./SignalTicks";
 import UpNext from "./UpNext";
-import VerdictStamp from "./VerdictStamp";
 import WallPlaques from "./WallPlaques";
 import "./RoomScene.css";
 import "./Scan.css";
@@ -174,8 +173,6 @@ function RoomScene() {
     sessionMs: feed.sessionMs,
     persuadable: feed.influence.persuadable.score,
     topTopic: feed.topicScores[0]?.name ?? null,
-    fakesWatched: story.fakesStamped,
-    fakesTotal: story.fakesTotal,
   });
   const minutes = Math.max(1, Math.round(feed.sessionMs / 60_000));
   // Nothing on screen until it starts watching you; the profile comes
@@ -228,9 +225,7 @@ function RoomScene() {
               onScrolled={(videos) => {
                 scrolled.current = videos;
               }}
-            >
-              {story.exhibit && <VerdictStamp state={story.exhibit} />}
-            </PhoneFeed>
+            />
             {/* The dots: laid over the screen this faintly, they push each
                 colour up by less than one shade, and the filter below then
                 rounds it down to a whole one. */}
@@ -244,7 +239,7 @@ function RoomScene() {
         {/* The hut and your hand, drawn over the phone with a hole in the
             picture where its screen is. */}
         <canvas className="room-canvas" ref={canvas} aria-hidden="true" />
-        <WallPlaques ref={anchors} plaques={room.plaques} pins={story.pins} />
+        <WallPlaques ref={anchors} plaques={room.plaques} />
       </div>
 
       {/* Rounds every colour on the phone down to one of a few shades. */}
@@ -309,7 +304,7 @@ function RoomScene() {
                 : []
             }
             bottomRight={
-              story.profile.push
+              story.profile.push && story.political
                 ? [
                     {
                       key: "push",
@@ -337,7 +332,6 @@ function RoomScene() {
           persona={personaOf(reflection)}
           minutes={minutes}
           co2={story.co2}
-          fakes={[story.fakesStamped, story.fakesTotal]}
           onRestart={() => window.location.reload()}
         />
       )}

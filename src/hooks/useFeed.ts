@@ -405,7 +405,7 @@ function queueNextVideo(state: State, seed: number): State {
       ? true
       : rescueDue(state, risk.value);
   // The storyboard puts some videos in on purpose: the side test, the
-  // push ladder, the real fakes. They wait for the story, not the swipe.
+  // push ladder. They wait for the story, not the swipe.
   const placed = new Set(seen.map((item) => item.video.id));
   const scripted =
     run === null || !state.started

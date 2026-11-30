@@ -13,8 +13,6 @@ export type ReflectionState = {
   persuadability: number;
   /** The topic the feed narrowed you into, or null. */
   bubble: string | null;
-  /** 0 to 1: share of the real fakes you watched for a while. */
-  realFakesBelieved: number;
 };
 
 export type ReflectionInput = {
@@ -23,8 +21,6 @@ export type ReflectionInput = {
   sessionMs: number;
   persuadable: number;
   topTopic: string | null;
-  fakesWatched: number;
-  fakesTotal: number;
 };
 
 export function getReflectionState(input: ReflectionInput): ReflectionState {
@@ -34,8 +30,6 @@ export function getReflectionState(input: ReflectionInput): ReflectionState {
     sleepiness: clamp(input.sessionMs / 600_000),
     persuadability: clamp(input.persuadable),
     bubble: input.topTopic,
-    realFakesBelieved:
-      input.fakesTotal === 0 ? 0 : clamp(input.fakesWatched / input.fakesTotal),
   };
 }
 
@@ -64,7 +58,7 @@ export function personaOf(state: ReflectionState): Persona {
     why: [
       ["SCROLLED PAST TIRED", percent(state.sleepiness)],
       ["HELD BY ANGER", percent(state.rage)],
-      ["FAKES YOU STAYED ON", percent(state.realFakesBelieved)],
+      ["EASY TO MOVE", percent(state.persuadability)],
     ],
   };
 }
