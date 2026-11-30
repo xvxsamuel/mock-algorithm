@@ -861,7 +861,7 @@ vec3 skyColor(vec2 uv) {
     float mast = step(abs(uv.x - 0.27), 0.004) * step(0.27, uv.y) * step(uv.y, 0.47);
     color = mix(color, vec3(0.05, 0.06, 0.09), mast * 0.85);
     float beacon = 1.0 - smoothstep(0.008, 0.017, length(uv - vec2(0.27, 0.475)));
-    float blink = mix(0.2, 1.0, step(0.55, fract(uTime * 0.55 + 0.3)));
+    float blink = mix(0.45, 1.0, 0.5 + 0.5 * sin(uTime * 1.2));
     color += vec3(1.5, 0.14, 0.12) * beacon * blink * smoothstep(0.28, 0.65, uDecay);
   }
   return color;
@@ -1145,7 +1145,7 @@ vec4 surface() {
   }
   if (vMaterial == M_LED) {
     float pulse = vExtra.x > 0.5
-      ? mix(0.18, 1.0, step(0.45, fract(uTime * 0.85)))
+      ? mix(0.5, 1.0, 0.5 + 0.5 * sin(uTime * 1.5))
       : 0.9;
     return vec4(vColor * pulse, 1.0);
   }

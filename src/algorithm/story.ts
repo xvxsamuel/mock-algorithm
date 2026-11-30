@@ -13,7 +13,10 @@ import {
  * ("beats") fire at certain videos. Two runs share one script: the full
  * experience (about 10 minutes) and a 3 minute demo (`?demo`).
  *
- * Every number here is an index into the feed: 0 is the first video.
+ * Every number here is a story step. A step is one new video, but the
+ * story never moves faster than one step per `stepMs` of watching: skip
+ * through quickly and the feed keeps going while the story waits. So the
+ * 10 and 3 minutes are roughly how long the whole arc takes, not caps.
  */
 
 /** The seven cards the hand deals, in order. */
@@ -54,6 +57,8 @@ export type Run = {
   videos: number;
   /** A video that is just watched moves on by itself after this long. */
   maxVideoSec: number;
+  /** The story moves at most one step per this much watching. */
+  stepMs: number;
   /** The cards dealt in this run. */
   cards: readonly CardId[];
   /** The video each beat fires on, or null if the run leaves it out. */
@@ -67,6 +72,7 @@ export const FULL: Run = {
   name: "full",
   videos: 40,
   maxVideoSec: 20,
+  stepMs: 15_000,
   cards: CARD_IDS,
   beats: {
     tracking: 3,
@@ -104,31 +110,31 @@ export const FULL: Run = {
 
 export const DEMO: Run = {
   name: "demo",
-  videos: 13,
-  maxVideoSec: 10,
+  videos: 14,
+  maxVideoSec: 14,
+  stepMs: 12_500,
   cards: ["why", "leave", "sides", "push", "you"],
   beats: {
     tracking: 1,
-    why: 2,
+    why: 3,
     test: null,
-    named: 2,
-    leave: 3,
+    named: 4,
+    leave: 5,
     sold: null,
-    sides: 6,
-    push: 7,
-    deeper: 9,
-    you: 10,
-    steer: 11,
+    sides: 8,
+    push: 9,
+    deeper: 10,
+    you: 12,
+    steer: 13,
   },
   script: [
-    { at: 4, kind: "sideA" },
-    { at: 5, kind: "sideB" },
-    { at: 7, kind: "rung", level: 1, variant: 0 },
-    { at: 8, kind: "rung", level: 2, variant: 0 },
-    { at: 9, kind: "rung", level: 2, variant: 1 },
-    { at: 10, kind: "rung", level: 3, variant: 0 },
-    { at: 11, kind: "exhibit", id: "musk" },
-    { at: 12, kind: "rung", level: 4, variant: 0 },
+    { at: 6, kind: "sideA" },
+    { at: 7, kind: "sideB" },
+    { at: 9, kind: "rung", level: 1, variant: 0 },
+    { at: 10, kind: "rung", level: 2, variant: 0 },
+    { at: 11, kind: "rung", level: 3, variant: 0 },
+    { at: 12, kind: "exhibit", id: "musk" },
+    { at: 13, kind: "rung", level: 4, variant: 0 },
   ],
   cases: [0],
 };
@@ -152,14 +158,19 @@ export function sideOf(watch: WatchOf): Side | null {
   return a > b ? "left" : "right";
 }
 
-/** The video the script puts at this place in the feed, if any. */
-export function scriptedAt(
+/**
+ * How far the story has got: one step per new video you reach, but never
+ * more than one step per `run.stepMs` of watching.
+ */
+export function storyStep(
   run: Run,
-  index: number,
-  side: Side | null,
-): Video | null {
-  const slot = run.script.find((entry) => entry.at === index);
-  if (slot === undefined) return null;
+  newVideos: number,
+  watchedMs: number,
+): number {
+  return Math.max(Math.min(newVideos, Math.floor(watchedMs / run.stepMs)), 0);
+}
+
+function slotVideo(slot: Slot, side: Side | null): Video | null {
   switch (slot.kind) {
     case "sideA":
       return SIDES_TEST[0];
@@ -174,23 +185,41 @@ export function scriptedAt(
   }
 }
 
-/** The beat that fires on this video, if any. */
-export function beatsAt(run: Run, index: number): BeatId[] {
-  return (Object.keys(run.beats) as BeatId[]).filter(
-    (beat) => run.beats[beat] === index,
+/**
+ * The scripted video to put in next, if one is due: the first slot the
+ * story has reached whose video is not in the feed yet. If the story is
+ * waiting, so is the script.
+ */
+export function scriptedNext(
+  run: Run,
+  step: number,
+  side: Side | null,
+  placed: (videoId: string) => boolean,
+): Video | null {
+  for (const slot of run.script) {
+    if (slot.at > step + 1) return null;
+    const video = slotVideo(slot, side);
+    if (video !== null && !placed(video.id)) return video;
+  }
+  return null;
+}
+
+/** The beats that have fired by this step. */
+export function beatsBy(run: Run, step: number): BeatId[] {
+  return (Object.keys(run.beats) as BeatId[]).filter((beat) =>
+    reached(run, beat, step),
   );
 }
 
-/** Whether a beat has fired by the time you are on this video. */
-export function reached(run: Run, beat: BeatId, index: number): boolean {
+/** Whether a beat has fired by this step. */
+export function reached(run: Run, beat: BeatId, step: number): boolean {
   const at = run.beats[beat];
-  return at !== null && index >= at;
+  return at !== null && step >= at;
 }
 
-/** The slot after ABOUT TO LEAVE gets the surest hit the engine has. */
-export function rescueSlot(run: Run, index: number): boolean {
-  const at = run.beats.leave;
-  return at !== null && index === at + 1;
+/** Right after ABOUT TO LEAVE comes the surest hit the engine has. */
+export function rescueDueAt(run: Run, step: number): boolean {
+  return run.beats.leave !== null && step === run.beats.leave;
 }
 
 /**
@@ -198,14 +227,26 @@ export function rescueSlot(run: Run, index: number): boolean {
  * Scrolling sets a slow floor, from sunny to dusk. The push adds gloom on
  * top, from dusk to candle. Going back only undoes the push part.
  */
-export function darknessOf(run: Run, maxIndex: number, push: number): number {
-  const floor = 0.42 * Math.min(Math.max(maxIndex / (run.videos - 1), 0), 1);
+export function darknessOf(run: Run, step: number, push: number): number {
+  const floor = 0.42 * Math.min(Math.max(step / (run.videos - 1), 0), 1);
   return Math.min(floor + (Math.max(push, 0) / 4) * 0.5, 1);
 }
 
-/** Door steps, one per guess it is sure of, at most 4. */
-export function doorStepOf(sureGuesses: number): number {
-  return Math.min(Math.max(sureGuesses, 0), 4);
+/** The door opens once the push starts, one step per push level. */
+export function doorStepOf(run: Run, step: number, push: number): number {
+  return reached(run, "push", step) ? Math.min(Math.max(push, 1), 4) : 0;
+}
+
+/** How much of the candle is left: all of it at first, none at the end. */
+export function candleOf(run: Run, step: number, ended: boolean): number {
+  if (ended) return 0;
+  return Math.min(Math.max(1 - step / run.videos, 0.04), 1);
+}
+
+/** How sure it is about you during discovery: 1 when it names you. */
+export function confidenceOf(run: Run, pace: number): number {
+  const named = run.beats.named ?? run.beats.why ?? 1;
+  return Math.min(Math.max(pace / Math.max(named, 1), 0), 1);
 }
 
 /** "3:05", for the HUD clock. */

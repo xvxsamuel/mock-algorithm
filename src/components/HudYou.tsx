@@ -31,6 +31,8 @@ function Pips({ count, red }: { count: number; red: boolean }) {
 /** The left HUD panel: what it has mapped about you. */
 function HudYou({ hud }: { hud: HudState }) {
   const count = hud.radar.length;
+  const sure = hud.confidence >= 1;
+  const percent = Math.round(hud.confidence * 100);
   const pushAt = hud.radar.findIndex((entry) => entry.name === hud.pushTopic);
   return (
     <section
@@ -43,71 +45,84 @@ function HudYou({ hud }: { hud: HudState }) {
         </h2>
         <span className="hud-dim">{hud.signals} SIGNALS</span>
       </header>
-      <svg
-        className="hud-radar"
-        viewBox={`0 0 ${SIZE} ${SIZE}`}
-        role="img"
-        aria-label="Interest radar"
-      >
-        <polygon
-          className="hud-radar-ring"
-          points={ring(count, () => RADIUS)}
-        />
-        <polygon
-          className="hud-radar-ring is-inner"
-          points={ring(count, () => RADIUS / 2)}
-        />
-        <polygon
-          className="hud-radar-shape"
-          points={ring(
-            count,
-            (i) => RADIUS * Math.max(hud.radar[i].value, 0.05),
-          )}
-        />
-        {pushAt >= 0 &&
-          (() => {
-            const [x, y] = point(
-              pushAt,
+      <div className={sure ? "hud-learn is-sure" : "hud-learn"}>
+        <p>
+          <span className="hud-dim">
+            {sure ? "PROFILE LOCKED" : "LEARNING YOU"}
+          </span>
+          <span>{percent}% SURE</span>
+        </p>
+        <div className="hud-bar" aria-hidden="true">
+          <i style={{ width: `${percent}%` }} />
+        </div>
+      </div>
+      {hud.radarShown && (
+        <svg
+          className="hud-radar"
+          viewBox={`0 0 ${SIZE} ${SIZE}`}
+          role="img"
+          aria-label="Interest radar"
+        >
+          <polygon
+            className="hud-radar-ring"
+            points={ring(count, () => RADIUS)}
+          />
+          <polygon
+            className="hud-radar-ring is-inner"
+            points={ring(count, () => RADIUS / 2)}
+          />
+          <polygon
+            className="hud-radar-shape"
+            points={ring(
               count,
-              RADIUS * Math.max(hud.radar[pushAt].value, 0.05),
-            );
+              (i) => RADIUS * Math.max(hud.radar[i].value, 0.05),
+            )}
+          />
+          {pushAt >= 0 &&
+            (() => {
+              const [x, y] = point(
+                pushAt,
+                count,
+                RADIUS * Math.max(hud.radar[pushAt].value, 0.05),
+              );
+              return (
+                <rect
+                  className="hud-radar-push"
+                  x={x - 6}
+                  y={y - 6}
+                  width={12}
+                  height={12}
+                />
+              );
+            })()}
+          {hud.radar.map((entry, i) => {
+            const [x, y] = point(i, count, RADIUS + 18);
+            const anchor =
+              Math.abs(x - MID) < 4 ? "middle" : x > MID ? "start" : "end";
+            const hit = hud.hit?.name === entry.name;
             return (
-              <rect
-                className="hud-radar-push"
-                x={x - 6}
-                y={y - 6}
-                width={12}
-                height={12}
-              />
+              <text
+                key={entry.name}
+                x={x}
+                y={y + 4}
+                textAnchor={anchor}
+                className={
+                  entry.name === hud.pushTopic
+                    ? "is-push"
+                    : hit
+                      ? "is-hit"
+                      : undefined
+                }
+              >
+                {topicLabel(entry.name)}
+                {hit && hud.hit !== null
+                  ? ` ${hud.hit.delta > 0 ? "+" : ""}${hud.hit.delta}`
+                  : ""}
+              </text>
             );
-          })()}
-        {hud.radar.map((entry, i) => {
-          const [x, y] = point(i, count, RADIUS + 18);
-          const anchor =
-            Math.abs(x - MID) < 4 ? "middle" : x > MID ? "start" : "end";
-          const hit = hud.hit?.name === entry.name;
-          return (
-            <text
-              key={entry.name}
-              x={x}
-              y={y + 4}
-              textAnchor={anchor}
-              className={
-                entry.name === hud.pushTopic
-                  ? "is-push"
-                  : hit
-                    ? "is-hit"
-                    : undefined
-              }
-            >
-              {topicLabel(entry.name)}
-              {hit && hud.hit !== null
-                ? ` ${hud.hit.delta > 0 ? "+" : ""}${hud.hit.delta}`
-                : ""}
-            </text>
-          );
-        })}
-      </svg>
+          })}
+        </svg>
+      )}
       {hud.guesses && (
         <dl className="hud-guesses">
           {hud.guesses.map((guess) => (

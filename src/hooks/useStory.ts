@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { watchRatio, type Impression } from "../algorithm/impression";
 import {
-  beatsAt,
+  beatsBy,
+  candleOf,
   clockText,
   co2Grams,
+  confidenceOf,
   darknessOf,
   doorStepOf,
   reached,
   sideOf,
+  storyStep,
   type BeatId,
   type CardId,
   type Run,
@@ -34,8 +37,6 @@ const TAG_MS = 4500;
 const STAMP_AFTER_MS = 2600;
 /** Each TV case file stays on this long. */
 const CASE_MS = 6000;
-/** A guess this sure is "locked in": the door creaks one step further. */
-const SURE = 0.6;
 
 export type FaceLine = {
   text: string;
@@ -77,11 +78,13 @@ export type HudState = {
   pushTopic: Category | null;
   guesses: Guess[] | null;
   grip: { value: number; word: string; red: boolean };
+  /** How sure it is about you, 0 to 1: fills during discovery. */
+  confidence: number;
+  /** The interest radar shows once tracking is on. */
+  radarShown: boolean;
   time: string;
   push: PushState | null;
 };
-
-export type FireKind = "normal" | "flare" | "ember" | "roar";
 
 export type RoomState = {
   /** 0 (sunny) to 1 (dead). */
@@ -98,11 +101,8 @@ export type RoomState = {
   eyes: boolean;
   figures: number;
   locks: number;
-  candle: boolean;
-  fire: { kind: FireKind; since: number };
-  /** When the cold, flickering about-to-leave light began; 0 for never. */
-  coldSince: number;
-  cold: boolean;
+  /** How much of the candle is left, 1 to 0. */
+  candle: number;
   /** CASE FILES card on the TV, or null for the anchor. */
   caseIndex: number | null;
 };
@@ -213,18 +213,21 @@ function ageOf(feed: FeedController) {
 
 type Context = {
   run: Run;
-  index: number;
+  /** How far the story has got (see storyStep). */
+  step: number;
+  /** The same, without rounding down: it moves smoothly. */
+  pace: number;
   side: Side | null;
   push: number;
 };
 
 function guessesOf(feed: FeedController, ctx: Context): Guess[] {
-  const { run, index, side } = ctx;
+  const { run, step, side } = ctx;
   const age = ageOf(feed);
-  const angry = reached(run, "deeper", index);
-  const easy = reached(run, "you", index);
+  const angry = reached(run, "deeper", step);
+  const easy = reached(run, "you", step);
   const politics =
-    side === null || !reached(run, "sides", index)
+    side === null || !reached(run, "sides", step)
       ? { value: "???", pips: 0 }
       : easy
         ? { value: "EASY TO MOVE", pips: 3 }
@@ -245,7 +248,7 @@ function guessesOf(feed: FeedController, ctx: Context): Guess[] {
     },
     {
       label: "ATTENTION",
-      value: attentionOf(feed, reached(run, "push", index)),
+      value: attentionOf(feed, reached(run, "push", step)),
       pips: Math.min(3, 1 + Math.floor(feed.history.length / 6)),
       red: false,
     },
@@ -260,11 +263,14 @@ function guessesOf(feed: FeedController, ctx: Context): Guess[] {
 
 function gripOf(feed: FeedController, ctx: Context): HudState["grip"] {
   const leave = ctx.run.beats.leave;
-  if (leave !== null && ctx.index === leave) {
+  if (leave !== null && ctx.step === leave) {
     return { value: 0.18, word: "LEAVING", red: true };
   }
-  if (leave !== null && ctx.index === leave + 1) {
-    return { value: 1, word: "PULLED BACK", red: true };
+  const last = feed.history.at(-1)?.impression;
+  if (feed.current.source === "rescue" || last?.source === "rescue") {
+    if (leave !== null && ctx.step >= leave && ctx.step <= leave + 1) {
+      return { value: 1, word: "PULLED BACK", red: true };
+    }
   }
   const value = 1 - feed.exitRisk.value;
   if (value >= 0.6) return { value, word: "HOOKED", red: false };
@@ -273,8 +279,8 @@ function gripOf(feed: FeedController, ctx: Context): HudState["grip"] {
 }
 
 function pushOf(feed: FeedController, ctx: Context): PushState | null {
-  const { side, push, run, index } = ctx;
-  if (side === null || !reached(run, "sides", index)) return null;
+  const { side, push, run, step } = ctx;
+  if (side === null || !reached(run, "sides", step)) return null;
   const ladder = LADDERS[side];
   const level = Math.max(push, 0);
   const videos = politicalCount(feed);
@@ -315,14 +321,16 @@ function hudOf(
           ),
         };
   return {
-    shown: reached(ctx.run, "tracking", ctx.index),
+    shown: ctx.step >= 0,
     tracking: trackingAt > 0 && now - trackingAt < TRACKING_MS,
     signals: feed.counters.dataPoints,
     radar,
     hit,
-    pushTopic: reached(ctx.run, "sides", ctx.index) ? "news" : null,
-    guesses: reached(ctx.run, "named", ctx.index) ? guessesOf(feed, ctx) : null,
+    pushTopic: reached(ctx.run, "sides", ctx.step) ? "news" : null,
+    guesses: reached(ctx.run, "named", ctx.step) ? guessesOf(feed, ctx) : null,
     grip: gripOf(feed, ctx),
+    confidence: confidenceOf(ctx.run, ctx.pace),
+    radarShown: reached(ctx.run, "tracking", ctx.step),
     time: clockText(feed.sessionMs),
     push: pushOf(feed, ctx),
   };
@@ -586,10 +594,8 @@ type Fired = {
 };
 
 type Track = {
-  index: number;
+  step: number;
   fired: Partial<Record<BeatId, Fired>>;
-  /** When you first reached each video. */
-  arrivals: Record<number, number>;
   /** Real fakes that have been stamped, by video id. */
   stamped: string[];
   /** Cards put away by a click before their time was up. */
@@ -616,9 +622,8 @@ export type StoryState = ReturnType<typeof useStory>;
 export function useStory(feed: FeedController, run: Run, waiting: boolean) {
   const [now, setNow] = useState(() => Date.now());
   const [track, setTrack] = useState<Track>({
-    index: -1,
+    step: -1,
     fired: {},
-    arrivals: {},
     stamped: [],
     dismissed: [],
   });
@@ -630,18 +635,24 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
 
   const index = feed.activeIndex;
   const maxIndex = feed.items.length - 2;
-  const side = reached(run, "sides", index) ? sideOf(watchOf(feed)) : null;
+  const watched = allImpressions(feed).reduce(
+    (sum, impression) => sum + impression.watchMs,
+    0,
+  );
+  const step = storyStep(run, maxIndex, watched);
+  const side = reached(run, "sides", step) ? sideOf(watchOf(feed)) : null;
   const push = pushLevelOf(feed, side);
-  const ctx: Context = { run, index, side, push };
+  const pace = Math.min(maxIndex, watched / run.stepMs);
+  const ctx: Context = { run, step, pace, side, push };
   const ended = feed.ended;
   const live = !waiting && !ended;
 
-  // Reaching a video for the first time fires its beats. Kept as state
-  // from the last render, the way React suggests, not in an effect.
-  if (live && index !== track.index) {
+  // Each new story step fires its beats. Kept as state from the last
+  // render, the way React suggests, not in an effect.
+  if (live && step !== track.step) {
     const fired = { ...track.fired };
     const liveHud = hudOf(feed, ctx, fired.tracking?.at ?? 0, now);
-    for (const beat of beatsAt(run, index)) {
+    for (const beat of beatsBy(run, step)) {
       if (fired[beat] !== undefined) continue;
       const card = run.cards.find((id) => CARD_BEATS[id] === beat) ?? null;
       const n =
@@ -654,12 +665,7 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
         hud: liveHud,
       };
     }
-    setTrack({
-      ...track,
-      index,
-      fired,
-      arrivals: { ...track.arrivals, [index]: track.arrivals[index] ?? now },
-    });
+    setTrack({ ...track, step, fired });
   }
 
   // A real fake is stamped once you have watched it a little.
@@ -713,8 +719,7 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
 
   // The room.
   const seen = seenOf(feed);
-  const darkness = ended ? 1 : darknessOf(run, Math.max(maxIndex, index), push);
-  const sure = feed.traits.filter((trait) => trait.confidence >= SURE).length;
+  const darkness = ended ? 1 : darknessOf(run, step, push);
   const flyers: RoomState["flyers"] = [];
   for (const { item } of seen) {
     if (item.auction !== null) flyers.push("ad");
@@ -723,7 +728,7 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
       flyers.push("red");
     }
   }
-  const deep = reached(run, "deeper", index);
+  const deep = reached(run, "deeper", step);
   const tallyRed = seen.map(
     ({ item }) =>
       deep && (rungOf(item.video) !== null || exhibitOf(item.video) !== null),
@@ -732,20 +737,8 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
     side === null || push < 0
       ? []
       : LADDERS[side].rungs.slice(0, push + 1).map((rung) => rung.label);
-  const leave = run.beats.leave;
-  const leaveAt = leave === null ? undefined : track.arrivals[leave];
-  const rescueAt = leave === null ? undefined : track.arrivals[leave + 1];
-  const testAt = track.fired.test?.at;
-  let fire: RoomState["fire"] = { kind: "normal", since: 0 };
-  if (leave !== null && index === leave && leaveAt !== undefined) {
-    fire = { kind: "ember", since: leaveAt };
-  } else if (rescueAt !== undefined && now - rescueAt < 3000) {
-    fire = { kind: "roar", since: rescueAt };
-  } else if (testAt !== undefined && now - testAt < 2500) {
-    fire = { kind: "flare", since: testAt };
-  }
   const steerAt = run.beats.steer;
-  const steering = steerAt !== null && index >= steerAt;
+  const steering = steerAt !== null && step >= steerAt;
   const steerSince = steerAt === null ? undefined : track.fired.steer?.at;
   const caseCount = run.cases.length;
   const caseIndex =
@@ -754,18 +747,15 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
       : null;
   const room: RoomState = {
     darkness,
-    doorStep: reached(run, "named", index) ? Math.max(1, doorStepOf(sure)) : 0,
+    doorStep: doorStepOf(run, step, push),
     flyers,
     tallyRed,
     plaques,
     scale: side === null ? null : side === "right" ? 1 : -1,
-    eyes: reached(run, "you", index) || ended,
-    figures: steering ? Math.min(7, 2 + index - (steerAt ?? 0)) : 0,
-    locks: steering ? Math.min(7, 2 + index - (steerAt ?? 0)) : 0,
-    candle: reached(run, "you", index) || ended,
-    fire,
-    coldSince: leaveAt ?? 0,
-    cold: leave !== null && index === leave,
+    eyes: reached(run, "you", step) || ended,
+    figures: steering ? Math.min(7, 2 + step - (steerAt ?? 0)) : 0,
+    locks: steering ? Math.min(7, 2 + step - (steerAt ?? 0)) : 0,
+    candle: candleOf(run, step, ended),
     caseIndex: ended ? null : caseIndex,
   };
 
@@ -793,7 +783,7 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
   }, [waiting, holding, hold]);
 
   // Swiping past the last video ends the run: the phone dies.
-  const over = index >= run.videos;
+  const over = step >= run.videos;
   useEffect(() => {
     if (over && !ended) end();
   }, [over, ended, end]);

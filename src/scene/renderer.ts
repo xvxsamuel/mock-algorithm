@@ -121,12 +121,8 @@ export type HutFrame = {
   reportIndex: number;
   /** The colour of the light from the phone's screen. */
   glow: Vec3;
-  /** How the fire burns: 1 normal, 0 out, up to 2 roaring. */
+  /** How the fire burns: 1 normal, 0 out. */
   fire: number;
-  /** 0 to 1: the light goes cold and blue (about to leave). */
-  cold: number;
-  /** The lights cut out for a moment: 0 on, 1 off. */
-  blackout: number;
   /** A CASE FILES card on the TV instead of the anchor, or null. */
   caseFile: CaseFile | null;
   casePip: readonly [number, number];
@@ -511,11 +507,11 @@ function createRendererHandle(
       Math.floor(hour * 60),
       Math.round(decay * 250),
       p.doorStep,
+      Math.round(p.candle * 60),
       p.scale,
       p.eyes,
       p.figures,
       p.locks,
-      p.candle,
       leaflets.join(),
       flights.map((flight) => Math.round(flight * 120)).join(),
     ].join(" ");
@@ -579,27 +575,7 @@ function createRendererHandle(
     gl.disable(gl.BLEND);
 
     const day = daylightAt(frame.dayHour);
-    // About to leave: the light goes cold and blue. A blackout cuts it.
-    const coldTint: Vec3 = [0.55, 0.75, 1.35];
-    const tint = (color: Vec3): Vec3 =>
-      scale(
-        mix(
-          color,
-          [
-            color[0] * coldTint[0],
-            color[1] * coldTint[1],
-            color[2] * coldTint[2],
-          ],
-          frame.cold,
-        ),
-        1 - frame.blackout * 0.85,
-      );
-    const light = {
-      ...day,
-      ambient: tint(day.ambient),
-      skyLight: tint(day.skyLight),
-      beam: tint(day.beam),
-    };
+    const light = day;
     const dt =
       lastFrameTime < 0 ? 0 : clamp(frame.time - lastFrameTime, 0, 0.1);
     lastFrameTime = frame.time;
@@ -667,15 +643,13 @@ function createRendererHandle(
       "uGloom",
       smoothstep(0.2, 1, decay) * (0.35 + 0.65 * light.night),
     );
-    // The fire burns down as the hut goes, and flickers while it lasts.
-    const flame = clamp(frame.fire * (1 - frame.blackout), 0, 2.2);
-    const flicker =
-      1 +
-      0.07 * Math.sin(frame.time * 11) +
-      0.05 * Math.sin(frame.time * 17.3 + 1);
+    // The fire burns down as the hut goes. Its light only breathes, slowly:
+    // no flicker across the walls.
+    const flame = clamp(frame.fire, 0, 1);
+    const flicker = 1 + 0.02 * Math.sin(frame.time * 1.3);
     hutInputs.vector("uFireAt", FIRE_AT);
     hutInputs.vector("uFire", scale(FIRE, flame * flicker));
-    hutInputs.number("uFlame", Math.min(flame, 1.2));
+    hutInputs.number("uFlame", flame);
     // More dust hangs in the air as the hut goes. Moonlight shows less of it.
     hutInputs.number(
       "uHaze",

@@ -42,7 +42,13 @@ import {
 } from "../algorithm/retention";
 import { readSignals } from "../algorithm/signals";
 import { summarizeSession } from "../algorithm/session";
-import { rescueSlot, scriptedAt, sideOf, type Run } from "../algorithm/story";
+import {
+  rescueDueAt,
+  scriptedNext,
+  sideOf,
+  storyStep,
+  type Run,
+} from "../algorithm/story";
 import { paidPostOf } from "../data/ads";
 import { campaignVideo } from "../data/campaign";
 import { CATEGORIES } from "../data/categories";
@@ -390,18 +396,21 @@ function queueNextVideo(state: State, seed: number): State {
   const impressions = [...state.history, liveImpression(state, state.now)];
   const session = summarizeSession(impressions, clockOf(state), state.now);
   const risk = riskOf(state);
-  const index = seen.length;
   const run = state.run;
+  const step =
+    run === null ? 0 : storyStep(run, state.maxSeenIndex, watchedOf(state));
+  const lastSource = seen.at(-1)?.ranking.source;
   const rescue =
-    run !== null && rescueSlot(run, index)
+    run !== null && rescueDueAt(run, step) && lastSource !== "rescue"
       ? true
       : rescueDue(state, risk.value);
   // The storyboard puts some videos in on purpose: the side test, the
-  // push ladder, the real fakes.
+  // push ladder, the real fakes. They wait for the story, not the swipe.
+  const placed = new Set(seen.map((item) => item.video.id));
   const scripted =
     run === null || !state.started
       ? null
-      : scriptedAt(run, index, sideOf(watchOf(state)));
+      : scriptedNext(run, step, sideOf(watchOf(state)), (id) => placed.has(id));
   const profile = buildProfile(impressions);
   const traits = inferTraits(impressions, profile.topics);
   const sources = seen.map((item) => item.ranking.source);
@@ -465,6 +474,14 @@ function queueNextVideo(state: State, seed: number): State {
     ],
     nextKey: state.nextKey + 1,
   };
+}
+
+/** How long all videos have been watched, in all. */
+function watchedOf(state: State): number {
+  return [...state.history, liveImpression(state, state.now)].reduce(
+    (sum, impression) => sum + impression.watchMs,
+    0,
+  );
 }
 
 /** How long each video has been watched in all, by id. */

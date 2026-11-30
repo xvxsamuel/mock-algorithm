@@ -11,9 +11,7 @@ function HudGrip({ hud }: { hud: HudState }) {
         <span className="hud-red">GRIP</span>
         <span className="hud-time">{hud.time}</span>
       </header>
-      <p className={grip.red ? "hud-word is-red" : "hud-word"}>
-        <span className={low ? "is-blink" : ""}>{grip.word}</span>
-      </p>
+      <p className={grip.red ? "hud-word is-red" : "hud-word"}>{grip.word}</p>
       <div className="hud-bar" aria-hidden="true">
         <i
           className={low ? "is-red" : ""}

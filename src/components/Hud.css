@@ -79,7 +79,6 @@
 
 .hud-head h2.is-tracking {
   color: #25f4ee;
-  animation: hud-blink 500ms steps(2) infinite;
 }
 
 .hud-dim {
@@ -207,16 +206,6 @@
   color: #fe2c55;
 }
 
-.is-blink {
-  animation: hud-blink 500ms steps(2) infinite;
-}
-
-@keyframes hud-blink {
-  50% {
-    opacity: 0.2;
-  }
-}
-
 .hud-bar {
   position: relative;
   height: 6px;
@@ -278,9 +267,28 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hud,
-  .is-blink,
-  .hud-head h2.is-tracking {
+  .hud {
     animation: none;
   }
+}
+
+/* Discovery: how sure it is about you, filling up as you scroll. */
+.hud-learn {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.hud-learn p {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+}
+
+.hud-learn .hud-bar i {
+  transition: width 1.2s ease-out;
+}
+
+.hud-learn.is-sure .hud-bar i {
+  background: #fe2c55;
 }

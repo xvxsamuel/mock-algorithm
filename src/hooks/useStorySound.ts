@@ -8,8 +8,6 @@ type Snapshot = {
   flyers: number;
   plaques: number;
   stamped: number;
-  fire: string;
-  cold: boolean;
   locks: number;
   eyes: boolean;
   ended: boolean;
@@ -37,8 +35,6 @@ export function useStorySound(story: StoryState, ended: boolean): void {
     flyers: room.flyers.length,
     plaques: room.plaques.length,
     stamped: story.fakesStamped,
-    fire: room.fire.kind,
-    cold: room.cold,
     locks: room.locks,
     eyes: room.eyes,
     ended,
@@ -55,13 +51,6 @@ export function useStorySound(story: StoryState, ended: boolean): void {
     if (next.flyers > last.flyers) play("paper");
     if (next.plaques > last.plaques) play("hammer");
     if (next.stamped > last.stamped) play("stamp");
-    if (
-      next.fire !== last.fire &&
-      (next.fire === "flare" || next.fire === "roar")
-    ) {
-      play("whoosh");
-    }
-    if (next.cold && !last.cold) play("flicker");
     if (next.locks > last.locks) play("lock");
     if (next.eyes && !last.eyes) play("thud");
     if (next.ended && !last.ended) play("thud");

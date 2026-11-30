@@ -54,10 +54,8 @@ export type HutRoom = {
   eyes: boolean;
   figures: number;
   locks: number;
-  candle: boolean;
-  fire: { kind: "normal" | "flare" | "ember" | "roar"; since: number };
-  cold: boolean;
-  coldSince: number;
+  /** How much of the candle is left, 1 to 0. */
+  candle: number;
   /** The phone has died: the room goes nearly dark. */
   ended: boolean;
 };
@@ -225,7 +223,6 @@ export function useHutScene(
     let shift: number | null = null;
     /** How dark the room is, eased so it never jumps. */
     let darkness = latest.current.room.darkness;
-    let cold = 0;
     /** 0: phone held up, 1: hand dropped out of the way. */
     let handDrop = latest.current.lowerHand ? 1 : 0;
     let glow = colorOf(latest.current.glow);
@@ -320,28 +317,11 @@ export function useHutScene(
         : 1 - Math.exp(-elapsed * (room.ended ? 1.6 : 0.6));
       darkness += (wantDark - darkness) * driftEase;
       const decay = darkness;
-      cold +=
-        ((room.cold ? 1 : 0) - cold) * (calm ? 1 : 1 - Math.exp(-elapsed * 3));
-      // The fire burns down as the push climbs, flares when a topic is
-      // burned, dies to embers when you are about to leave and roars back
-      // when the feed pulls you back.
-      const wall = Date.now();
-      const since = (wall - room.fire.since) / 1000;
-      let fire = 1 - 0.85 * smoothstep(0.3, 0.95, darkness);
-      if (room.fire.kind === "flare")
-        fire += 1.1 * Math.max(0, 1 - since / 2.2);
-      if (room.fire.kind === "ember") fire = Math.min(fire, 0.12);
-      if (room.fire.kind === "roar")
-        fire = fire + 1.2 * Math.max(0, 1 - since / 3);
-      if (room.ended) fire = 0.04;
-      // Two quick blackouts as the light goes cold.
-      const coldFor = wall - room.coldSince;
-      const blackout =
-        room.cold &&
-        !calm &&
-        ((coldFor > 80 && coldFor < 220) || (coldFor > 420 && coldFor < 560))
-          ? 1
-          : 0;
+      // The fire burns down with the story and is all but out at the end.
+      // It only ever dies down: nothing makes it flare back.
+      const fire = room.ended
+        ? 0.03
+        : 1 - 0.95 * smoothstep(0.08, 0.9, darkness);
 
       // Look up or switch to the TV and your hand drops, out of the way.
       const wantDrop = want.lowerHand
@@ -450,8 +430,6 @@ export function useHutScene(
         reportIndex: want.reportIndex,
         glow: room.ended ? [0, 0, 0] : glow,
         fire,
-        cold,
-        blackout,
         caseFile: want.caseFile,
         casePip: want.casePip,
         time: beat,

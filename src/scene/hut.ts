@@ -1773,11 +1773,11 @@ function buildEntryway(mesh: Mesh): void {
     },
   );
 
-  // Woven coir doormat inside the front door.
+  // Woven coir doormat inside the front door: low, so the door clears it.
   addBox(
     mesh,
-    [W - 148, 0, DOOR.z0 + 22],
-    [W - 8, 7, DOOR.z1 - 22],
+    [W - 236, 0, DOOR.z0 - 6],
+    [W - 20, 3, DOOR.z1 + 6],
     knit([0.64, 0.49, 0.31]),
   );
 }
@@ -2669,8 +2669,8 @@ export type PropsState = {
   figures: number;
   /** Padlocks hung on the window frame. */
   locks: number;
-  /** The candle on the shelf is lit. */
-  candle: boolean;
+  /** How much of the candle on the shelf is left, 1 to 0 (burnt out). */
+  candle: number;
 };
 
 /** The colour of a flyer: cream for an ad, red for propaganda. */
@@ -2918,31 +2918,10 @@ export function buildProps(
     });
   });
 
-  // The panelled timber front door creeps open one step for every guess
-  // about you it is sure of. Warm light from outside spills in over the
-  // floor, further with each step.
+  // The panelled timber front door creeps open one step for each level
+  // the push climbs.
   const doorWidth = DOOR.z1 - DOOR.z0;
   const ajar = radians(9) * state.doorStep;
-  if (state.doorStep > 0) {
-    const reach = 260 + state.doorStep * 150;
-    const glow: Paint = {
-      color: [
-        0.62 * (1 - decay * 0.45),
-        0.48 * (1 - decay * 0.45),
-        0.28 * (1 - decay * 0.45),
-      ],
-      material: MATERIAL.led,
-      extra: [0.6, 0],
-    };
-    addQuad(
-      mesh,
-      [W - 4 - reach * 0.8, 0.6, DOOR.z1 + 10],
-      [W - 4, 0.6, DOOR.z1 - 30],
-      [W - 4, 0.6, DOOR.z1 - 30 - state.doorStep * 70],
-      [W - 4 - reach, 0.6, DOOR.z1 - 60 - state.doorStep * 95],
-      glow,
-    );
-  }
   withTransform(mesh, multiply(translation(HINGE), rotationY(ajar)), () => {
     const panel = wood([0.36, 0.24, 0.15]);
     addBox(mesh, [-14, 0, -doorWidth], [0, DOOR.height, 0], WALNUT);
@@ -3001,7 +2980,7 @@ export function buildProps(
         addBox(mesh, [8, 4, 21.5], [14, 10, 26], {
           color: [1.9, 0.14, 0.1],
           material: MATERIAL.led,
-          extra: [1, 0],
+          extra: [0, 0],
         });
       },
     );
@@ -3049,7 +3028,7 @@ function buildStoryProps(mesh: Mesh, state: PropsState): void {
     const white: Paint = {
       color: [1.6, 1.55, 1.3],
       material: MATERIAL.led,
-      extra: [1, 0],
+      extra: [0, 0],
     };
     const pupil = plain([0, 0, 0]);
     for (const dx of [-34, 34]) {
@@ -3090,14 +3069,25 @@ function buildStoryProps(mesh: Mesh, state: PropsState): void {
     }
   }
 
-  // A candle on the shelf, guttering.
-  if (state.candle) {
+  // A candle on the shelf that burns down as you scroll, and is out when
+  // the run ends. Its flame holds still.
+  {
     const [cx, cy, cz] = CANDLE;
-    addDrum(mesh, [cx, cy, cz], 46, 9, 9, plain([0.9, 0.84, 0.68]));
-    addEllipsoid(mesh, [cx, cy + 56, cz], [4.5, 10, 4.5], {
-      color: [2.2, 1.4, 0.45],
-      material: MATERIAL.led,
-      extra: [1, 0],
-    });
+    const wax = 5 + 41 * state.candle;
+    addDrum(mesh, [cx, cy, cz], wax, 9, 9, plain([0.9, 0.84, 0.68]));
+    if (state.candle > 0) {
+      addEllipsoid(mesh, [cx, cy + wax + 10, cz], [4.5, 10, 4.5], {
+        color: [2.2, 1.4, 0.45],
+        material: MATERIAL.led,
+        extra: [0, 0],
+      });
+    } else {
+      addBox(
+        mesh,
+        [cx - 0.8, cy + wax, cz - 0.8],
+        [cx + 0.8, cy + wax + 5, cz + 0.8],
+        plain([0.05, 0.04, 0.04]),
+      );
+    }
   }
 }
