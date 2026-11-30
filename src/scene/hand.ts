@@ -1,8 +1,10 @@
 import { PHONE, PHONE_CORNER } from "./layout";
+import { buildBody, restingPhone } from "./body";
 import {
   add,
   cross,
   dot,
+  invert,
   mix,
   normalize,
   radians,
@@ -35,7 +37,11 @@ import { MATERIAL } from "./shaders";
    Each finger is a chain of rounded sticks from joint to joint. That is
    what makes it slightly off even at the start; as the hut decays the hand
    stops being yours: the fingers grow out past the phone and thin to the
-   bone, and the nails grow. */
+   bone, and the nails grow.
+
+   It is an old man's hand from the start: thin, bony at the joints, with
+   thick yellowed nails and a moss green cardigan sleeve. The rest of him
+   sits under you (see body.ts). */
 
 const HALF_WIDTH = PHONE.width / 2;
 const HALF_HEIGHT = PHONE.height / 2;
@@ -109,11 +115,12 @@ const THUMB_REACH = 42;
     goes over the edge of the phone and not through it. */
 const THUMB_LIFT = 3;
 
-const SKIN: Vec3 = [0.88, 0.67, 0.55];
-const SKIN_TURNED: Vec3 = [0.6, 0.61, 0.56];
-const NAIL: Vec3 = [0.95, 0.78, 0.73];
-const NAIL_TURNED: Vec3 = [0.42, 0.37, 0.25];
-const SLEEVE: Vec3 = [0.24, 0.38, 0.62];
+const SKIN: Vec3 = [0.8, 0.64, 0.54];
+const SKIN_TURNED: Vec3 = [0.5, 0.55, 0.4];
+const NAIL: Vec3 = [0.84, 0.74, 0.64];
+const NAIL_TURNED: Vec3 = [0.4, 0.36, 0.18];
+const SLEEVE: Vec3 = [0.3, 0.34, 0.2];
+const CUFF: Vec3 = [0.78, 0.74, 0.64];
 
 export type HandState = {
   /** How far the hand has turned: 0 is yours, 1 is not. */
@@ -200,7 +207,7 @@ function addFinger(
     points[3],
     scale([Math.min(reachX, 0), reachY, reachZ], 0.7 * turned),
   );
-  const thin = 1 - 0.3 * turned;
+  const thin = 0.94 - 0.28 * turned;
   for (let i = 0; i < 3; i++) {
     addRoundCone(
       mesh,
@@ -211,12 +218,11 @@ function addFinger(
       skin,
     );
   }
-  // The joints do not thin with the rest, so they start to stand out.
-  if (turned > 0.05) {
-    for (const i of [1, 2]) {
-      const knuckle = radii[i] * (1 - 0.12 * turned);
-      addEllipsoid(mesh, points[i], [knuckle, knuckle, knuckle], skin);
-    }
+  // The joints do not thin with the rest: bony from the start, and more
+  // so as the hand turns.
+  for (const i of [1, 2]) {
+    const knuckle = radii[i] * (0.98 - 0.08 * turned);
+    addEllipsoid(mesh, points[i], [knuckle, knuckle, knuckle], skin);
   }
 
   // The nail lies on the back of the last bone, and grows past its end.
@@ -232,7 +238,7 @@ function addFinger(
   );
   const frame: Mat4 = [...across, 0, ...up, 0, ...along, 0, ...middle, 1];
   withTransform(mesh, frame, () =>
-    addEllipsoid(mesh, [0, 0, 0], [tip * 0.66, tip * 0.2, long], nail),
+    addEllipsoid(mesh, [0, 0, 0], [tip * 0.7, tip * 0.28, long], nail),
   );
 }
 
@@ -291,7 +297,18 @@ export function buildHand(mesh: Mesh, { turned, press, tip }: HandState): void {
   const wrist: Vec3 = [10.5, -37, -9];
   const forearm: Vec3 = [22, -75, 10];
   const elbow: Vec3 = [40, -135, 44];
-  addRoundCone(mesh, wrist, forearm, 8.2, 9.5, skin);
+  addRoundCone(mesh, wrist, forearm, 7.6, 9, skin);
+  // The knob of bone on the outside of the wrist.
+  addEllipsoid(mesh, add(wrist, [5.5, -4, 1]), [3.2, 3.6, 3.2], skin);
+  // A frayed shirt cuff peeks out of the sleeve.
+  addRoundCone(
+    mesh,
+    mix(wrist, forearm, 0.44),
+    mix(wrist, forearm, 0.56),
+    10.4,
+    10.4,
+    { color: CUFF, material: MATERIAL.dusty },
+  );
   const cloth: Paint = { color: SLEEVE, material: MATERIAL.dusty };
   addRoundCone(mesh, mix(wrist, forearm, 0.55), elbow, 11.2, 14, cloth);
   addRoundCone(
@@ -302,4 +319,8 @@ export function buildHand(mesh: Mesh, { turned, press, tip }: HandState): void {
     12,
     cloth,
   );
+
+  // The rest of you, under the phone. It is built where it sits in the hut,
+  // so it is moved back into the phone's space here.
+  withTransform(mesh, invert(restingPhone()), () => buildBody(mesh, skin));
 }

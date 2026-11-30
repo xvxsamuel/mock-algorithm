@@ -856,7 +856,7 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
         buildGlass(glassMesh);
         glass = createLayer(gl, glassMesh, false);
         props = createLayer(gl, createMesh(12000), true);
-        hand = createLayer(gl, createMesh(6000), true);
+        hand = createLayer(gl, createMesh(14000), true);
         if (glass === null || props === null || hand === null) return fail();
         currentProgress = 3 / 9;
         stage = 3;

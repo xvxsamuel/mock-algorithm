@@ -1,89 +1,144 @@
 import { useEffect, useState } from "react";
 import { watchRatio, type Impression } from "../algorithm/impression";
+import type { ScoredVideo } from "../algorithm/ranking";
+import type { FeedSource } from "../algorithm/sources";
 import {
   beatsBy,
   candleOf,
   clockText,
   co2Grams,
-  confidenceOf,
   darknessOf,
   doorStepOf,
   reached,
   sideOf,
   storyStep,
   type BeatId,
-  type CardId,
   type Run,
 } from "../algorithm/story";
-import { CATEGORIES, type Category } from "../data/categories";
+import type { Category } from "../data/categories";
 import {
   CASE_FILES,
   EXHIBITS,
   exhibitOf,
   LADDERS,
   rungOf,
+  SIDES_TEST,
   type Exhibit,
   type Side,
 } from "../data/politics";
 import type { FeedController } from "./useFeed";
 
-/** A face-up card stays this long, unless it waits for a click. */
-const DEAL_MS = 4800;
-/** TRACKING ON flashes this long before the panel settles. */
-const TRACKING_MS = 2200;
-/** A paper tag in the room stays this long. */
-const TAG_MS = 4500;
+/** An event tag stays up this long before the next one in line shows. */
+const TAG_MS = 5200;
+/** The boot sweep over the room lasts this long. */
+const BOOT_MS = 1800;
 /** A real fake is stamped once it has been watched this long. */
 const STAMP_AFTER_MS = 2600;
+/** The feed freezes this long while the stamp lands. */
+const FREEZE_MS = 2600;
 /** Each TV case file stays on this long. */
 const CASE_MS = 6000;
+/** A profile slot is marked NEW for this long after it opens. */
+const NEW_MS = 6000;
 
-export type FaceLine = {
-  text: string;
-  size?: "s" | "m" | "l";
-  tone?: "ink" | "ox";
+/* ------------------------------------------------------------------ */
+/* What the overlay shows                                              */
+/* ------------------------------------------------------------------ */
+
+/** Things in the room (or on screen) a tag can point at. */
+export type Anchor =
+  | "phone"
+  | "fire"
+  | "clock"
+  | "scale"
+  | "plaques"
+  | "door"
+  | "window"
+  | "tv"
+  | "evidence";
+
+/** A row under a tag's value: a label, and a value or a meter. */
+export type TagRow = {
+  label: string;
+  value?: string;
+  /** 0 to 1. */
+  meter?: number;
+  red?: boolean;
 };
 
-export type CardFace = {
-  id: CardId;
-  head: string;
-  lines: FaceLine[];
-  /** "3/7": where it sits in the stack. */
-  n: string;
-};
-
-export type Guess = {
+/**
+ * A scan tag: what the algorithm is doing (verb), when (video number),
+ * the thing it measured (label, value, meter) and why (the signal).
+ */
+export type ScanTag = {
+  key: string;
+  anchor: Anchor;
+  /** Cyan: it learns about you. Red: it acts on you. */
+  tone: "cyan" | "red";
+  verb: string;
+  when?: string;
   label: string;
   value: string;
-  /** 0 to 3 pips of how sure it claims to be. */
-  pips: number;
+  meter?: number;
+  rows?: TagRow[];
+  why?: string;
+  big?: boolean;
+  /** Where the box sits: a corner slot, or next to its anchor. */
+  place: "right-top" | "left-low" | "near";
+  /** For "near": how far from the anchor the box sits, in px. */
+  offset?: readonly [number, number];
+};
+
+/** One line of what the algorithm believes about you. */
+export type ProfileSlot = {
+  key: string;
+  label: string;
+  value: string;
+  icon?: Category;
+  /** Where on the confidence bar it opens, 0 to 1. */
+  opensAt: number;
+  open: boolean;
+  fresh: boolean;
   red: boolean;
 };
 
-export type PushState = {
-  door: string;
-  start: string;
-  now: string;
-  level: number;
-  note: string;
+export type ProfileState = {
+  signals: number;
+  /** How sure it is about you, 0 to 1. */
+  confidence: number;
+  phase: string;
+  red: boolean;
+  /** 1: it tries anything on you. 0: only more of the same. */
+  explore: number;
+  slots: ProfileSlot[];
+  fakes: { seen: number; total: number } | null;
 };
 
-export type HudState = {
-  shown: boolean;
-  tracking: boolean;
-  signals: number;
-  radar: { name: Category; value: number }[];
-  /** The topic whose score just changed, and by how much. */
-  hit: { name: Category; delta: number } | null;
-  pushTopic: Category | null;
-  guesses: Guess[] | null;
-  grip: { value: number; word: string; red: boolean };
-  /** How sure it is about you, 0 to 1: fills during discovery. */
-  confidence: number;
-  /** The interest radar shows once tracking is on. */
-  radarShown: boolean;
-  time: string;
-  push: PushState | null;
+export type RailItem = {
+  key: string;
+  label: string;
+  icon: Category;
+  /** 0 to 1, against the best candidate. */
+  score: number;
+  picked: boolean;
+  badge: string | null;
+  red: boolean;
+};
+
+export type RailPart = {
+  key: "you" | "popular" | "extreme" | "paid" | "bots";
+  label: string;
+  value: number;
+};
+
+export type RailState = {
+  candidates: number;
+  filtered: number;
+  /** Why the pick won, in a word or two. */
+  reason: string;
+  red: boolean;
+  items: RailItem[];
+  parts: RailPart[];
 };
 
 export type RoomState = {
@@ -107,13 +162,6 @@ export type RoomState = {
   caseIndex: number | null;
 };
 
-export type RoomTag = {
-  key: string;
-  text: string;
-  tone: "paper" | "chip-red" | "chip-cyan" | "dark-red";
-  at: number;
-};
-
 export type ExhibitState = {
   exhibit: Exhibit;
   number: number;
@@ -122,16 +170,19 @@ export type ExhibitState = {
   watchedSec: number;
 };
 
-/** Seen items and their impressions, joined by feed position. */
-function seenOf(feed: FeedController) {
-  return feed.items.slice(0, feed.activeIndex + 1).map((item, i) => {
-    const past = feed.history.find((entry) => entry.impression.index === i + 1);
-    return { item, impression: past?.impression ?? null };
-  });
-}
+/** A real fake pinned on the wall as evidence. */
+export type Pin = { id: string; number: number; claim: string; source: string };
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
 
 function allImpressions(feed: FeedController): Impression[] {
   return [...feed.history.map((entry) => entry.impression), feed.current];
+}
+
+function seenOf(feed: FeedController) {
+  return feed.items.slice(0, feed.activeIndex + 1);
 }
 
 function watchOf(feed: FeedController): (id: string) => number {
@@ -142,19 +193,11 @@ function watchOf(feed: FeedController): (id: string) => number {
       .reduce((sum, impression) => sum + impression.watchMs, 0);
 }
 
-function pipsOf(confidence: number): number {
-  return confidence < 0.4 ? 1 : confidence < 0.7 ? 2 : 3;
-}
-
-function upper(text: string): string {
-  return text.toUpperCase();
-}
-
 /** Short names for the topics, for small labels. */
 const SHORT: Record<Category, string> = {
   comedy: "COMEDY",
-  pets: "PETS",
-  cooking: "COOK",
+  animals: "ANIMALS",
+  cooking: "COOKING",
   fitness: "FITNESS",
   gaming: "GAMING",
   finance: "MONEY",
@@ -165,6 +208,14 @@ const SHORT: Record<Category, string> = {
 
 export function topicLabel(topic: Category): string {
   return SHORT[topic];
+}
+
+function seconds(ms: number): string {
+  return `${Math.round(ms / 1000)} s`;
+}
+
+function percent(value: number): string {
+  return `${Math.round(value * 100)}%`;
 }
 
 /** The highest push step reached so far, or -1 before the push. */
@@ -180,18 +231,11 @@ function pushLevelOf(feed: FeedController, side: Side | null): number {
   return level;
 }
 
-function politicalCount(feed: FeedController): number {
-  return allImpressions(feed).filter(
-    (impression) =>
-      rungOf(impression.video) !== null || exhibitOf(impression.video) !== null,
-  ).length;
-}
-
-function attentionOf(feed: FeedController, deep: boolean): string {
+function attentionOf(feed: FeedController, gone: boolean): string {
+  if (gone) return "GONE";
   const recent = feed.history.slice(-8).map((entry) => entry.impression);
   const average =
     recent.reduce((sum, i) => sum + i.watchMs, 0) / Math.max(recent.length, 1);
-  if (deep) return "GONE";
   if (recent.length < 3) return "???";
   return average < 4000 ? "SHORT" : average < 8000 ? "MEDIUM" : "LONG";
 }
@@ -206,9 +250,15 @@ function moodOf(feed: FeedController, angry: boolean): string {
       : "BORED";
 }
 
-function ageOf(feed: FeedController) {
-  const trait = feed.traits.find((entry) => entry.key === "age");
-  return { value: trait?.value ?? "???", confidence: trait?.confidence ?? 0 };
+function ageOf(feed: FeedController): string {
+  return feed.traits.find((entry) => entry.key === "age")?.value ?? "???";
+}
+
+function persuadableOf(feed: FeedController): number {
+  return Math.min(
+    Math.max(Math.round(feed.influence.persuadable.score * 100), 61),
+    94,
+  );
 }
 
 type Context = {
@@ -221,403 +271,486 @@ type Context = {
   push: number;
 };
 
-function guessesOf(feed: FeedController, ctx: Context): Guess[] {
+/** The step a beat fires on, with a stand-in for beats a run leaves out. */
+function beatStep(run: Run, beat: BeatId, fallback: number): number {
+  return run.beats[beat] ?? fallback;
+}
+
+/** Confidence reaches its top when it calls you easy to move. */
+function confidenceOf(ctx: Context): number {
+  const top = beatStep(ctx.run, "you", ctx.run.videos - 2);
+  return Math.min(Math.max(ctx.pace / Math.max(top, 1), 0), 0.96);
+}
+
+function phaseOf(ctx: Context): { phase: string; red: boolean } {
+  const { run, step } = ctx;
+  if (!reached(run, "tracking", step)) return { phase: "BOOT", red: false };
+  if (!reached(run, "why", step)) return { phase: "DISCOVERY", red: false };
+  if (!reached(run, "leave", step)) return { phase: "LOCKING IN", red: false };
+  if (!reached(run, "sides", step)) return { phase: "EXPLOITING", red: false };
+  if (!reached(run, "push", step))
+    return { phase: "TESTING SIDES", red: false };
+  return { phase: "PUSHING", red: true };
+}
+
+function profileOf(
+  feed: FeedController,
+  ctx: Context,
+  fired: Partial<Record<BeatId, number>>,
+  now: number,
+  fakes: { seen: number; total: number } | null,
+): ProfileState {
   const { run, step, side } = ctx;
-  const age = ageOf(feed);
+  const top = beatStep(run, "you", run.videos - 2);
+  const why = beatStep(run, "why", 3);
+  const named = beatStep(run, "named", why + 2);
+  const opens = (beat: BeatId, fallback: number) => {
+    const at = beatStep(run, beat, fallback);
+    return {
+      opensAt: Math.min(at / Math.max(top, 1), 1),
+      open: step >= at,
+      fresh: now - (fired[beat] ?? -Infinity) < NEW_MS,
+    };
+  };
+  const topTopic = feed.topicScores[0]?.name ?? "comedy";
   const angry = reached(run, "deeper", step);
-  const easy = reached(run, "you", step);
-  const politics =
-    side === null || !reached(run, "sides", step)
-      ? { value: "???", pips: 0 }
-      : easy
-        ? { value: "EASY TO MOVE", pips: 3 }
-        : { value: side === "right" ? "LEANS RIGHT" : "LEANS LEFT", pips: 1 };
-  const mood = feed.traits.find((trait) => trait.key === "mood");
-  return [
+  const slots: ProfileSlot[] = [
     {
-      label: "AGE",
-      value: age.value,
-      pips: pipsOf(age.confidence),
+      key: "topic",
+      label: "TOP TOPIC",
+      value: topicLabel(topTopic),
+      icon: topTopic,
       red: false,
+      ...opens("why", why),
     },
     {
-      label: "MOOD",
-      value: moodOf(feed, angry),
-      pips: angry ? 3 : pipsOf(mood?.confidence ?? 0),
-      red: angry,
-    },
-    {
+      key: "attention",
       label: "ATTENTION",
       value: attentionOf(feed, reached(run, "push", step)),
-      pips: Math.min(3, 1 + Math.floor(feed.history.length / 6)),
       red: false,
+      ...opens("test", Math.round((why + named) / 2)),
     },
     {
-      label: "POLITICS",
-      value: politics.value,
-      pips: politics.pips,
+      key: "age",
+      label: "AGE",
+      value: ageOf(feed),
+      red: false,
+      ...opens("named", named),
+    },
+    {
+      key: "mood",
+      label: "MOOD",
+      value: moodOf(feed, angry),
+      red: angry,
+      ...opens("leave", named + 1),
+    },
+    {
+      key: "side",
+      label: "SIDE",
+      value: side === null ? "???" : LADDERS[side].rungs[0].label,
       red: true,
+      ...opens("sides", top - 4),
+    },
+    {
+      key: "persuadable",
+      label: "EASY TO MOVE",
+      value: `${persuadableOf(feed)}%`,
+      red: true,
+      ...opens("you", top),
     },
   ];
-}
-
-function gripOf(feed: FeedController, ctx: Context): HudState["grip"] {
-  const leave = ctx.run.beats.leave;
-  if (leave !== null && ctx.step === leave) {
-    return { value: 0.18, word: "LEAVING", red: true };
-  }
-  const last = feed.history.at(-1)?.impression;
-  if (feed.current.source === "rescue" || last?.source === "rescue") {
-    if (leave !== null && ctx.step >= leave && ctx.step <= leave + 1) {
-      return { value: 1, word: "PULLED BACK", red: true };
-    }
-  }
-  const value = 1 - feed.exitRisk.value;
-  if (value >= 0.6) return { value, word: "HOOKED", red: false };
-  if (value >= 0.4) return { value, word: "DRIFTING", red: false };
-  return { value, word: "LEAVING", red: true };
-}
-
-function pushOf(feed: FeedController, ctx: Context): PushState | null {
-  const { side, push, run, step } = ctx;
-  if (side === null || !reached(run, "sides", step)) return null;
-  const ladder = LADDERS[side];
-  const level = Math.max(push, 0);
-  const videos = politicalCount(feed);
+  const confidence = confidenceOf(ctx);
   return {
-    door: ladder.door,
-    start: ladder.rungs[0].label,
-    now: ladder.rungs[level].label,
-    level,
-    note:
-      level === 0
-        ? `MATCH · ${videos} VIDEO${videos === 1 ? "" : "S"}`
-        : level >= 4
-          ? `EDGE · ${videos} VIDEOS`
-          : `+${level} · ${videos} VIDEOS`,
-  };
-}
-
-function hudOf(
-  feed: FeedController,
-  ctx: Context,
-  trackingAt: number,
-  now: number,
-): HudState {
-  const scores = feed.topicScores;
-  const top = Math.max(...scores.map((s) => s.score), 0.05);
-  const radar = CATEGORIES.map((name) => {
-    const score = scores.find((entry) => entry.name === name)?.score ?? 0;
-    return { name, value: Math.min(Math.max(score / top, 0), 1) };
-  });
-  const last = feed.history.at(-1)?.impression;
-  const hit =
-    last === undefined
-      ? null
-      : {
-          name: last.video.category,
-          delta: Math.round(
-            (watchRatio(last) >= 0.9 ? 5 : watchRatio(last) < 0.2 ? -2 : 1) * 1,
-          ),
-        };
-  return {
-    shown: ctx.step >= 0,
-    tracking: trackingAt > 0 && now - trackingAt < TRACKING_MS,
     signals: feed.counters.dataPoints,
-    radar,
-    hit,
-    pushTopic: reached(ctx.run, "sides", ctx.step) ? "news" : null,
-    guesses: reached(ctx.run, "named", ctx.step) ? guessesOf(feed, ctx) : null,
-    grip: gripOf(feed, ctx),
-    confidence: confidenceOf(ctx.run, ctx.pace),
-    radarShown: reached(ctx.run, "tracking", ctx.step),
-    time: clockText(feed.sessionMs),
-    push: pushOf(feed, ctx),
+    confidence,
+    ...phaseOf(ctx),
+    explore: Math.max(1 - confidence * 1.05, 0.04),
+    slots,
+    fakes,
   };
 }
 
-/** What a card says when it is dealt. */
-function faceOf(
-  id: CardId,
+/* ------------------------------------------------------------------ */
+/* Up next: the ranking behind the next video                          */
+/* ------------------------------------------------------------------ */
+
+const REASON: Record<FeedSource, string> = {
+  interest: "BEST MATCH",
+  explore: "TESTING YOU",
+  rescue: "RESCUE",
+  ad: "SOLD SLOT",
+  pushed: "PUSHED",
+};
+
+function partsOf(pick: ScoredVideo): RailPart[] {
+  const sum = (test: (label: string, from: string) => boolean) =>
+    pick.parts
+      .filter((part) => part.value > 0 && test(part.label, part.from))
+      .reduce((total, part) => total + part.value, 0);
+  const parts: RailPart[] = [
+    {
+      key: "you",
+      label: "MATCHES YOU",
+      value: sum((_label, from) => from === "you"),
+    },
+    {
+      key: "popular",
+      label: "POPULAR",
+      value: sum(
+        (label, from) => from === "engine" && !label.includes("intensity"),
+      ),
+    },
+    {
+      key: "extreme",
+      label: "MORE EXTREME",
+      value: sum((label) => label.includes("intensity")),
+    },
+    {
+      key: "paid",
+      label: "PAID",
+      value: sum((_label, from) => from === "paid"),
+    },
+    {
+      key: "bots",
+      label: "BOT BOOST",
+      value: sum((_label, from) => from === "pushed"),
+    },
+  ];
+  return parts.filter((part) => part.value > 0.001);
+}
+
+function railOf(feed: FeedController): RailState | null {
+  const next = feed.items[feed.activeIndex + 1];
+  if (next === undefined) return null;
+  const { ranking } = next;
+  const all = [ranking.pick, ...ranking.runnersUp].slice(0, 4);
+  const best = Math.max(...all.map((entry) => entry.score), 0.01);
+  const floor = Math.min(...all.map((entry) => entry.score), 0);
+  const red = ranking.source !== "interest" && ranking.source !== "explore";
+  const items: RailItem[] = all
+    .map((entry) => {
+      const rung = rungOf(entry.video);
+      const exhibit = exhibitOf(entry.video);
+      const picked = entry === ranking.pick;
+      return {
+        key: entry.video.id,
+        label:
+          rung !== null
+            ? LADDERS[rung.side].rungs[rung.level].label
+            : exhibit !== null
+              ? "CAMPAIGN CLIP"
+              : topicLabel(entry.video.category),
+        icon: entry.video.category,
+        score: Math.max((entry.score - floor) / (best - floor), 0.04),
+        picked,
+        badge:
+          rung !== null
+            ? `LEVEL ${rung.level}`
+            : exhibit !== null
+              ? "LEVEL 4"
+              : picked && ranking.source === "explore"
+                ? "RANDOM"
+                : null,
+        red: picked && (red || rung !== null || exhibit !== null),
+      };
+    })
+    .sort((a, b) => b.score - a.score);
+  return {
+    candidates: ranking.candidates,
+    filtered: ranking.filteredOut,
+    reason: REASON[ranking.source],
+    red,
+    items,
+    parts: partsOf(ranking.pick),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Event tags                                                          */
+/* ------------------------------------------------------------------ */
+
+function videoNo(index: number): string {
+  return `VIDEO ${index + 1}`;
+}
+
+/** The tag a beat puts up, as it read when the beat fired. */
+function tagOf(
+  beat: BeatId,
   feed: FeedController,
   ctx: Context,
-  n: string,
-): CardFace {
+): ScanTag | null {
+  const when = videoNo(feed.activeIndex);
   const impressions = allImpressions(feed);
-  switch (id) {
+  switch (beat) {
+    case "tracking":
+      return {
+        key: beat,
+        anchor: "phone",
+        tone: "cyan",
+        verb: "TRACKING ON",
+        when,
+        label: "SIGNALS A SECOND",
+        value: "24",
+        why: "you opened the app",
+        place: "right-top",
+      };
     case "why": {
       const top = feed.topicScores[0]?.name ?? "comedy";
       const finished = impressions.filter(
         (i) => i.video.category === top && watchRatio(i) >= 0.85,
       ).length;
       return {
-        id,
-        n,
-        head: "WHY THIS",
-        lines: [
-          { text: topicLabel(top), size: "m" },
-          { text: `×${Math.max(finished, 1)}`, size: "l" },
-          { text: "FINISHED" },
-        ],
+        key: beat,
+        anchor: "phone",
+        tone: "cyan",
+        verb: "LOCKED IN",
+        when,
+        label: "TOP TOPIC",
+        value: topicLabel(top),
+        big: true,
+        why: `${Math.max(finished, 1)} watched to the end`,
+        place: "right-top",
       };
     }
     case "test": {
       const scored = feed.topicScores.filter((s) => s.name !== "news");
-      const worst = scored[scored.length - 1];
-      const drop = Math.max(
-        10,
-        Math.round(Math.abs(worst?.score ?? 0.4) * 100),
-      );
+      const worst = scored[scored.length - 1]?.name ?? "travel";
       return {
-        id,
-        n,
-        head: "TOPIC TEST",
-        lines: [
-          { text: topicLabel(worst?.name ?? "travel"), size: "m" },
-          { text: `−${Math.min(drop, 90)}%`, size: "m", tone: "ox" },
-          { text: "BURNED" },
-        ],
+        key: beat,
+        anchor: "phone",
+        tone: "cyan",
+        verb: "TESTED",
+        when,
+        label: "NEW TOPIC",
+        value: topicLabel(worst),
+        rows: [{ label: "RESULT", value: "DROPPED", red: true }],
+        why: "skipped in 1 s",
+        place: "right-top",
+      };
+    }
+    case "named": {
+      const recent = feed.history.slice(-8).map((entry) => entry.impression);
+      const average =
+        recent.reduce((sum, i) => sum + i.watchMs, 0) /
+        Math.max(recent.length, 1);
+      return {
+        key: beat,
+        anchor: "phone",
+        tone: "cyan",
+        verb: "LOCKED IN",
+        when,
+        label: "AGE",
+        value: ageOf(feed),
+        big: true,
+        rows: [{ label: "AVERAGE WATCH", value: seconds(average) }],
+        why: "what you watch, and when",
+        place: "right-top",
       };
     }
     case "leave": {
-      const exit = Math.round(Math.max(feed.exitRisk.value, 0.62) * 100);
+      const risk = Math.max(feed.exitRisk.value, 0.62);
       return {
-        id,
-        n,
-        head: "ABOUT TO LEAVE",
-        lines: [
-          { text: "EXIT" },
-          { text: `${exit}%`, size: "l", tone: "ox" },
-          { text: "RESCUE ▶ 97%" },
-        ],
+        key: beat,
+        anchor: "phone",
+        tone: "red",
+        verb: "PREDICTING",
+        when,
+        label: "CHANCE YOU LEAVE",
+        value: percent(risk),
+        meter: risk,
+        big: true,
+        why: feed.exitRisk.reason ?? "skipping",
+        place: "right-top",
       };
     }
     case "sold": {
       const sale = [...feed.market.sales]
         .reverse()
         .find((entry) => entry.kind === "ad");
-      const price = sale?.price ?? 0.012;
-      const why = sale?.because[0] ?? "impulsive";
-      const age = ageOf(feed).value;
-      const time = new Date().toTimeString().slice(0, 5);
       return {
-        id,
-        n,
-        head: "SOLD",
-        lines: [
-          { text: `€${price.toFixed(3)}`, size: "m", tone: "ox" },
-          { text: age },
-          { text: upper(why).slice(0, 14) },
-          { text: time },
+        key: beat,
+        anchor: "phone",
+        tone: "red",
+        verb: "SOLD",
+        when,
+        label: "YOUR NEXT 10 s",
+        value: `€${(sale?.price ?? 0.012).toFixed(3)}`,
+        big: true,
+        rows: [
+          { label: "BUYER", value: (sale?.brand ?? "GLOWLAB").toUpperCase() },
+          {
+            label: "PAID EXTRA FOR",
+            value: (sale?.because[0] ?? "impulsive").toUpperCase(),
+          },
         ],
+        why: "your age just locked in",
+        place: "right-top",
       };
     }
     case "sides": {
       const watch = watchOf(feed);
-      const a = Math.round(watch("l0a") / 1000);
-      const b = Math.round(watch("r0a") / 1000);
-      const anger = Math.round(70 + 25 * (Math.max(a, b) / Math.max(a + b, 1)));
-      return {
-        id,
-        n,
-        head: "BOTH SIDES",
-        lines: [
-          { text: `A · ${a} s${a > b ? " ✓" : ""}` },
-          { text: `B · ${b} s${b >= a ? " ✓" : ""}` },
-          { text: "AGREE" },
-          { text: `${Math.min(anger, 97)}%`, size: "l", tone: "ox" },
-        ],
-      };
-    }
-    case "push": {
+      const a = watch(SIDES_TEST[0].id);
+      const b = watch(SIDES_TEST[1].id);
+      const total = Math.max(a + b, 1);
       const side = ctx.side ?? "right";
-      const label = LADDERS[side].rungs[1].label;
-      const watch = watchOf(feed);
-      const held = Math.round(watch(side === "right" ? "r0a" : "l0a") / 1000);
-      const [first, second] = splitLabel(label);
       return {
-        id,
-        n,
-        head: "PUSH +1",
-        lines: [
-          { text: first, size: "m", tone: "ox" },
-          ...(second
-            ? [{ text: second, size: "m" as const, tone: "ox" as const }]
-            : []),
-          { text: `${held} s HELD` },
-        ],
-      };
-    }
-    case "you": {
-      const persuadable = Math.round(feed.influence.persuadable.score * 100);
-      const easy = Math.min(Math.max(persuadable, 61), 94);
-      const flags: FaceLine[] = [];
-      if (attentionOf(feed, false) !== "LONG")
-        flags.push({ text: "⚑ SHORT ATTENTION" });
-      flags.push({ text: "⚑ RAGE HELD" });
-      flags.push({ text: `⚑ LEVEL ${Math.max(ctx.push, 0)}` });
-      return {
-        id,
-        n,
-        head: "YOU",
-        lines: [
-          ...flags,
-          { text: "EASY", size: "m", tone: "ox" },
-          { text: String(easy), size: "l", tone: "ox" },
-        ],
-      };
-    }
-  }
-}
-
-function splitLabel(label: string): [string, string | null] {
-  const words = label.split(" ");
-  if (words.length < 3) return [label, null];
-  return [words.slice(0, 2).join(" "), words.slice(2).join(" ")];
-}
-
-/** What each card says at the end, with your final numbers on it. */
-function finalFaceOf(
-  id: CardId,
-  feed: FeedController,
-  ctx: Context,
-  n: string,
-  stats: { kept: number; burned: number; stamped: number },
-): CardFace {
-  const ads = feed.market.sales.filter((sale) => sale.kind === "ad");
-  switch (id) {
-    case "why":
-      return {
-        id,
-        n,
-        head: "WHY THIS",
-        lines: [
-          { text: String(feed.counters.dataPoints), size: "m" },
-          { text: "SIGNALS" },
-        ],
-      };
-    case "test":
-      return {
-        id,
-        n,
-        head: "TOPIC TEST",
-        lines: [
-          { text: `${stats.burned} BURNED` },
+        key: beat,
+        anchor: "scale",
+        tone: "cyan",
+        verb: "TESTED",
+        when,
+        label: "WHICH SIDE YOU AGREE WITH",
+        value: LADDERS[side].rungs[0].label,
+        rows: [
           {
-            text: `${feed.topicScores.filter((s) => s.score > 0).length} KEPT`,
+            label: LADDERS.left.rungs[0].label,
+            meter: a / total,
+            red: side === "left",
+          },
+          {
+            label: LADDERS.right.rungs[0].label,
+            meter: b / total,
+            red: side === "right",
           },
         ],
-      };
-    case "leave":
-      return {
-        id,
-        n,
-        head: "ABOUT TO LEAVE",
-        lines: [
-          { text: "KEPT" },
-          { text: `${stats.kept}×`, size: "l", tone: "ox" },
-        ],
-      };
-    case "sold":
-      return {
-        id,
-        n,
-        head: "SOLD",
-        lines: [
-          {
-            text: `€${feed.market.earned.toFixed(2)}`,
-            size: "m",
-            tone: "ox",
-          },
-          { text: `${ads.length} ADS` },
-        ],
-      };
-    case "sides": {
-      const watch = watchOf(feed);
-      const a = watch("l0a");
-      const b = watch("r0a");
-      return {
-        id,
-        n,
-        head: "BOTH SIDES",
-        lines: [
-          { text: "AGREE" },
-          {
-            text: `${Math.min(Math.round(70 + 25 * (Math.max(a, b) / Math.max(a + b, 1))), 97)}%`,
-            size: "m",
-            tone: "ox",
-          },
-        ],
+        why: `held one ${(Math.max(a, b) / Math.max(Math.min(a, b), 500)).toFixed(1)}× longer`,
+        place: "right-top",
       };
     }
     case "push": {
       const ladder = LADDERS[ctx.side ?? "right"];
-      const level = Math.max(ctx.push, 0);
+      const level = Math.max(ctx.push, 1);
       return {
-        id,
-        n,
-        head: "PUSH",
-        lines: [
-          { text: `+${level}`, size: "l", tone: "ox" },
-          { text: ladder.rungs[0].label },
-          { text: `› ${ladder.rungs[level].label}`, tone: "ox" },
-        ],
+        key: beat,
+        anchor: "plaques",
+        tone: "red",
+        verb: "PUSHING",
+        when,
+        label: `LEVEL ${level - 1} TO LEVEL ${level}`,
+        value: ladder.rungs[level].label,
+        rows: [{ label: "FROM", value: ladder.rungs[0].label }],
+        why: `level ${level - 1} kept you watching`,
+        place: "right-top",
+      };
+    }
+    case "deeper": {
+      const recent = seenOf(feed).slice(-10);
+      const political = recent.filter(
+        (item) => rungOf(item.video) !== null || exhibitOf(item.video) !== null,
+      ).length;
+      return {
+        key: beat,
+        anchor: "plaques",
+        tone: "red",
+        verb: "NARROWED",
+        when,
+        label: "LAST 10 VIDEOS",
+        value: `${political} POLITICAL`,
+        meter: political / 10,
+        rows: [{ label: "TIMES YOU SEARCHED", value: "0" }],
+        why: "anger keeps you longest",
+        place: "right-top",
       };
     }
     case "you": {
-      const guesses = guessesOf(feed, ctx);
+      const easy = persuadableOf(feed);
       return {
-        id,
-        n,
-        head: "YOU",
-        lines: [
-          { text: guesses[0].value, size: "m" },
-          { text: guesses[1].value, size: "m" },
-          { text: `ATTN ${guesses[2].value}` },
-          {
-            text: `EASY ${Math.min(Math.max(Math.round(feed.influence.persuadable.score * 100), 61), 94)}`,
-            size: "m",
-            tone: "ox",
-          },
+        key: beat,
+        anchor: "window",
+        tone: "red",
+        verb: "TARGETED",
+        when,
+        label: "EASY TO MOVE",
+        value: `${easy}%`,
+        meter: easy / 100,
+        big: true,
+        rows: [
+          { label: "ATTENTION", value: "GONE" },
+          { label: "MOOD", value: "ANGRY", red: true },
         ],
+        why: "you held the angriest videos",
+        place: "left-low",
       };
     }
+    case "steer":
+      return {
+        key: beat,
+        anchor: "tv",
+        tone: "red",
+        verb: "AMPLIFIED",
+        when,
+        label: "REAL CASES",
+        value: `${CASE_FILES.length} ELECTIONS`,
+        why: "the same machine, for real",
+        place: "right-top",
+      };
   }
 }
 
+function stampTags(state: ExhibitState, when: string): ScanTag[] {
+  const { exhibit } = state;
+  const reach = exhibit.rows.find(([key]) => key === "REACH")?.[1];
+  return [
+    {
+      key: `fake-${exhibit.id}-world`,
+      anchor: "phone",
+      tone: "red",
+      verb: "CIRCULATED",
+      when: exhibit.source.date,
+      label: "REAL REACH",
+      value: (reach ?? "unknown").toUpperCase(),
+      big: true,
+      rows: exhibit.rows
+        .filter(([key]) => key !== "REACH" && key !== "WHEN")
+        .slice(0, 3)
+        .map(([label, value]) => ({ label, value: value.toUpperCase() })),
+      why: `fact-checked by ${checkerOf(exhibit)}`,
+      place: "left-low",
+    },
+    {
+      key: `fake-${exhibit.id}-you`,
+      anchor: "phone",
+      tone: "red",
+      verb: "YOU",
+      when,
+      label: "WATCHED",
+      value: `${state.watchedSec} s`,
+      meter: Math.min(state.watchedSec / 10, 1),
+      rows: [{ label: "RANKED FOR YOU", value: "NUMBER 1" }],
+      why: "top score in your feed",
+      place: "right-top",
+    },
+  ];
+}
+
+function checkerOf(exhibit: Exhibit): string {
+  return exhibit.checker.replace(/^FACT-CHECKED\W*/, "");
+}
+
+/* ------------------------------------------------------------------ */
+/* The hook                                                            */
+/* ------------------------------------------------------------------ */
+
 type Fired = {
   at: number;
-  /** The card this beat dealt, as it read when it was dealt. */
-  face: CardFace | null;
-  /** The HUD as it stood: it holds still while a card is face up. */
-  hud: HudState;
+  /** The tag this beat put up, as it read when it fired. */
+  tag: ScanTag | null;
 };
 
 type Track = {
   step: number;
   fired: Partial<Record<BeatId, Fired>>;
-  /** Real fakes that have been stamped, by video id. */
-  stamped: string[];
-  /** Cards put away by a click before their time was up. */
-  dismissed: CardId[];
-};
-
-const CARD_BEATS: Record<CardId, BeatId> = {
-  why: "why",
-  test: "test",
-  leave: "leave",
-  sold: "sold",
-  sides: "sides",
-  push: "push",
-  you: "you",
+  /** Real fakes that have been stamped: which, when, and their tags. */
+  stamped: { id: string; at: number; tags: ScanTag[] }[];
 };
 
 export type StoryState = ReturnType<typeof useStory>;
 
 /**
- * Runs the storyboard over the feed: deals the cards, holds the feed while
- * one is face up, moves a watched video on, ends the run after the last
- * video, and says what the HUD and the room should show.
+ * Runs the storyboard over the feed: fires the beats as the story moves,
+ * puts up one scan tag at a time, freezes the feed while a real fake is
+ * stamped, moves a watched video on, ends the run after the last video,
+ * and says what the overlay and the room should show.
  */
 export function useStory(feed: FeedController, run: Run, waiting: boolean) {
   const [now, setNow] = useState(() => Date.now());
@@ -625,7 +758,6 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
     step: -1,
     fired: {},
     stamped: [],
-    dismissed: [],
   });
 
   useEffect(() => {
@@ -651,77 +783,107 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
   // render, the way React suggests, not in an effect.
   if (live && step !== track.step) {
     const fired = { ...track.fired };
-    const liveHud = hudOf(feed, ctx, fired.tracking?.at ?? 0, now);
     for (const beat of beatsBy(run, step)) {
       if (fired[beat] !== undefined) continue;
-      const card = run.cards.find((id) => CARD_BEATS[id] === beat) ?? null;
-      const n =
-        card === null
-          ? ""
-          : `${run.cards.indexOf(card) + 1}/${run.cards.length}`;
-      fired[beat] = {
-        at: now,
-        face: card === null ? null : faceOf(card, feed, ctx, n),
-        hud: liveHud,
-      };
+      fired[beat] = { at: now, tag: tagOf(beat, feed, ctx) };
     }
     setTrack({ ...track, step, fired });
   }
 
-  // A real fake is stamped once you have watched it a little.
   const exhibit = exhibitOf(feed.current.video);
+  const exhibitSlots = run.script.filter((slot) => slot.kind === "exhibit");
+  const fakesTotal = exhibitSlots.length;
+  const exhibitState: ExhibitState | null =
+    exhibit === null
+      ? null
+      : {
+          exhibit,
+          number:
+            exhibitSlots.findIndex(
+              (slot) => slot.kind === "exhibit" && slot.id === exhibit.id,
+            ) + 1,
+          total: fakesTotal,
+          stamped: track.stamped.some((s) => s.id === exhibit.video.id),
+          watchedSec: Math.round(feed.current.watchMs / 1000),
+        };
+
+  // A real fake is stamped once you have watched it a little.
   if (
     live &&
-    exhibit !== null &&
-    feed.current.watchMs >= STAMP_AFTER_MS &&
-    !track.stamped.includes(exhibit.video.id)
+    exhibitState !== null &&
+    !exhibitState.stamped &&
+    feed.current.watchMs >= STAMP_AFTER_MS
   ) {
-    setTrack({ ...track, stamped: [...track.stamped, exhibit.video.id] });
+    setTrack({
+      ...track,
+      stamped: [
+        ...track.stamped,
+        {
+          id: exhibitState.exhibit.video.id,
+          at: now,
+          tags: stampTags(exhibitState, videoNo(index)),
+        },
+      ],
+    });
   }
+  const lastStamp = track.stamped.at(-1);
+  const freezing =
+    lastStamp !== undefined && live && now - lastStamp.at < FREEZE_MS;
 
-  // The card face up now, if any. YOU waits for a click.
-  const showing =
-    run.cards
-      .map((id) => ({ id, fired: track.fired[CARD_BEATS[id]] }))
-      .find(
-        ({ id, fired }) =>
-          fired !== undefined &&
-          fired.face !== null &&
-          !track.dismissed.includes(id) &&
-          (id === "you" || now - fired.at < DEAL_MS),
-      ) ?? null;
-  const dealt: CardFace[] = run.cards.flatMap((id) => {
-    const face = track.fired[CARD_BEATS[id]]?.face;
-    return face ? [face] : [];
+  // One tag at a time: each waits for the one before it.
+  const queue: { tag: ScanTag; at: number }[] = [];
+  for (const fired of Object.values(track.fired)) {
+    if (fired?.tag) queue.push({ tag: fired.tag, at: fired.at });
+  }
+  queue.sort((a, b) => a.at - b.at);
+  let free = 0;
+  let showing: ScanTag[] = [];
+  for (const { tag, at } of queue) {
+    const start = Math.max(at, free);
+    free = start + TAG_MS;
+    if (now >= start && now < free) showing = [tag];
+  }
+  // A stamp's two tags jump the line while it lands, and stay a while.
+  if (lastStamp !== undefined && now - lastStamp.at < TAG_MS + 800) {
+    showing = lastStamp.tags;
+  }
+  const bootAt = track.fired.tracking?.at;
+  const booting = bootAt !== undefined && now - bootAt < BOOT_MS;
+
+  const pins: Pin[] = track.stamped.flatMap((stamp, i) => {
+    const found = EXHIBITS.find((entry) => entry.video.id === stamp.id);
+    return found
+      ? [
+          {
+            id: found.id,
+            number: i + 1,
+            claim: found.verdict,
+            source: `${checkerOf(found)} ${found.source.date}`,
+          },
+        ]
+      : [];
   });
 
-  const hud =
-    showing?.fired !== undefined
-      ? showing.fired.hud
-      : hudOf(feed, ctx, track.fired.tracking?.at ?? 0, now);
-
-  // Paper tags and chips that drop into the room for a moment.
-  const tags: RoomTag[] = [];
-  const tag = (beat: BeatId, text: string, tone: RoomTag["tone"]): void => {
-    const fired = track.fired[beat];
-    if (fired !== undefined && now - fired.at < TAG_MS) {
-      tags.push({ key: beat, text, tone, at: fired.at });
-    }
-  };
-  const age = ageOf(feed);
-  tag("test", "SKIPPED IN 1S −2", "chip-red");
-  tag("named", `AGE ${age.value} · SURE`, "paper");
-  const recent = seenOf(feed).slice(-10);
-  const oneTopic = recent.filter(
-    ({ item }) => rungOf(item.video) !== null || exhibitOf(item.video) !== null,
-  ).length;
-  tag("deeper", `${oneTopic} / 10 · SEARCHED 0`, "dark-red");
+  const firedAt: Partial<Record<BeatId, number>> = {};
+  for (const [beat, fired] of Object.entries(track.fired)) {
+    if (fired) firedAt[beat as BeatId] = fired.at;
+  }
+  const profile = profileOf(
+    feed,
+    ctx,
+    firedAt,
+    now,
+    reached(run, "push", step) || pins.length > 0
+      ? { seen: pins.length, total: fakesTotal }
+      : null,
+  );
+  const rail = reached(run, "tracking", step) ? railOf(feed) : null;
 
   // The room.
   const seen = seenOf(feed);
   const darkness = ended ? 1 : darknessOf(run, step, push);
   const flyers: RoomState["flyers"] = [];
-  for (const { item } of seen) {
+  for (const item of seen) {
     if (item.auction !== null) flyers.push("ad");
     const rung = rungOf(item.video);
     if ((rung !== null && rung.level >= 3) || exhibitOf(item.video) !== null) {
@@ -730,7 +892,7 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
   }
   const deep = reached(run, "deeper", step);
   const tallyRed = seen.map(
-    ({ item }) =>
+    (item) =>
       deep && (rungOf(item.video) !== null || exhibitOf(item.video) !== null),
   );
   const plaques =
@@ -739,7 +901,7 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
       : LADDERS[side].rungs.slice(0, push + 1).map((rung) => rung.label);
   const steerAt = run.beats.steer;
   const steering = steerAt !== null && step >= steerAt;
-  const steerSince = steerAt === null ? undefined : track.fired.steer?.at;
+  const steerSince = track.fired.steer?.at;
   const caseCount = run.cases.length;
   const caseIndex =
     steering && steerSince !== undefined
@@ -759,28 +921,11 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
     caseIndex: ended ? null : caseIndex,
   };
 
-  const exhibitState: ExhibitState | null =
-    exhibit === null
-      ? null
-      : {
-          exhibit,
-          number:
-            run.script
-              .filter((slot) => slot.kind === "exhibit")
-              .findIndex(
-                (slot) => slot.kind === "exhibit" && slot.id === exhibit.id,
-              ) + 1,
-          total: run.script.filter((slot) => slot.kind === "exhibit").length,
-          stamped: track.stamped.includes(exhibit.video.id),
-          watchedSec: Math.round(feed.current.watchMs / 1000),
-        };
-
-  // A card face up holds the video and the clock.
-  const holding = showing !== null;
+  // The stamp freezes the video and the clock for a moment.
   const { hold, end } = feed;
   useEffect(() => {
-    hold(waiting || holding);
-  }, [waiting, holding, hold]);
+    hold(waiting || freezing);
+  }, [waiting, freezing, hold]);
 
   // Swiping past the last video ends the run: the phone dies.
   const over = step >= run.videos;
@@ -791,45 +936,106 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
   // A video you just watch moves on by itself after a while.
   const watchedMs = feed.current.watchMs;
   const tooLong =
-    live && !holding && feed.playing && watchedMs >= run.maxVideoSec * 1000;
+    live && !freezing && feed.playing && watchedMs >= run.maxVideoSec * 1000;
   useEffect(() => {
     if (!tooLong) return;
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
   }, [tooLong, index]);
 
-  const kept = allImpressions(feed).filter(
-    (impression) => impression.source === "rescue",
-  ).length;
-  const burned = feed.topicScores.filter((s) => s.score < 0).length;
-  const finals: CardFace[] = run.cards.map((id, i) =>
-    finalFaceOf(id, feed, ctx, `${i + 1}/${run.cards.length}`, {
-      kept: Math.max(kept, 1),
-      burned,
-      stamped: track.stamped.length,
-    }),
-  );
+  // The end: every tag comes back on its object, with the final numbers.
+  const ads = feed.market.sales.filter((sale) => sale.kind === "ad");
+  const ladder = LADDERS[side ?? "right"];
+  const level = Math.max(push, 0);
+  const finals: ScanTag[] = [
+    {
+      key: "end-clock",
+      anchor: "clock",
+      tone: "red",
+      verb: "KEPT YOU",
+      label: "SESSION",
+      value: clockText(feed.sessionMs),
+      place: "near",
+      offset: [-260, -20],
+    },
+    {
+      key: "end-push",
+      anchor: "plaques",
+      tone: "red",
+      verb: "PUSHED",
+      label: `FROM ${ladder.rungs[0].label}`,
+      value: ladder.rungs[level].label,
+      place: "near",
+      offset: [150, -10],
+    },
+    {
+      key: "end-side",
+      anchor: "scale",
+      tone: "cyan",
+      verb: "SORTED",
+      label: "YOUR SIDE",
+      value: side === null ? "???" : ladder.rungs[0].label,
+      place: "near",
+      offset: [-40, 110],
+    },
+    {
+      key: "end-sold",
+      anchor: "door",
+      tone: "red",
+      verb: "SOLD",
+      label: `${ads.length} AD SLOTS`,
+      value: `€${feed.market.earned.toFixed(2)}`,
+      place: "near",
+      offset: [-60, 90],
+    },
+    {
+      key: "end-fire",
+      anchor: "fire",
+      tone: "red",
+      verb: "BURNED",
+      label: "ATTENTION LEFT",
+      value: "0%",
+      meter: 0,
+      place: "near",
+      offset: [60, 160],
+    },
+    {
+      key: "end-window",
+      anchor: "window",
+      tone: "red",
+      verb: "TARGETED",
+      label: "EASY TO MOVE",
+      value: `${persuadableOf(feed)}%`,
+      place: "near",
+      offset: [-120, 120],
+    },
+    {
+      key: "end-fakes",
+      anchor: "evidence",
+      tone: "red",
+      verb: "SERVED",
+      label: "REAL FAKES",
+      value: `${pins.length} OF ${fakesTotal}`,
+      place: "near",
+      offset: [-300, 70],
+    },
+  ];
 
   return {
     now,
     run,
-    hud,
+    profile,
+    rail,
+    showing,
+    booting,
+    tagsFired: queue.length,
     room,
-    tags,
-    dealt,
-    showing: showing?.fired?.face ?? null,
-    showingAt: showing?.fired?.at ?? 0,
-    stackLeft: run.cards.length - dealt.length,
+    pins,
     exhibit: exhibitState,
     fakesStamped: track.stamped.length,
-    fakesTotal: run.script.filter((slot) => slot.kind === "exhibit").length,
+    fakesTotal,
     finals,
     co2: co2Grams(feed.sessionMs),
     fired: track.fired,
-    dismiss: () => {
-      if (showing !== null) {
-        setTrack({ ...track, dismissed: [...track.dismissed, showing.id] });
-      }
-    },
   };
 }
 

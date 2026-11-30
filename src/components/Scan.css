@@ -1,0 +1,760 @@
+/* The scan overlay: one look for everything the algorithm shows. Soot boxes
+   with a thin edge, cyan when it learns about you, red when it acts on
+   you. Labels sit small above their values; nothing is separated by dots.
+   Flat, no blur, no radius, stepped motion. */
+.room {
+  --scan-cyan: #25f4ee;
+  --scan-red: #fe2c55;
+  --scan-ink: #0b0908;
+  --scan-soot: rgb(12 9 8 / 0.8);
+  --scan-text: #eef3f1;
+  --scan-dim: #93a6a4;
+  --scan-off: rgb(255 255 255 / 0.12);
+}
+
+.scan-layer,
+.scan-panel,
+.scan-tag,
+.scan-ticks {
+  font-family: var(--font-pixel);
+  letter-spacing: 0.06em;
+  color: var(--scan-text);
+}
+
+.scan-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+}
+
+.scan-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.scan-line,
+.scan-mark {
+  fill: none;
+  stroke: var(--scan-cyan);
+  stroke-width: 1.5;
+}
+
+.scan-mark {
+  stroke-width: 2;
+  animation: scan-in 240ms steps(3) both;
+}
+
+.scan-line.is-red,
+.scan-mark.is-red {
+  stroke: var(--scan-red);
+}
+
+.scan-line {
+  stroke-dasharray: 1200;
+  animation: scan-draw 360ms steps(4) both;
+}
+
+@keyframes scan-draw {
+  from {
+    stroke-dashoffset: 1200;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes scan-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes scan-type {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+/* --- One tag --- */
+
+.scan-tag {
+  position: absolute;
+  display: grid;
+  gap: 2px;
+  min-width: 190px;
+  max-width: 300px;
+  padding: 0 12px 10px;
+  background: var(--scan-soot);
+  border: 1.5px solid var(--scan-cyan);
+  --tone: var(--scan-cyan);
+  animation: scan-type 320ms steps(5) 180ms both;
+}
+
+.scan-tag.is-red {
+  border-color: var(--scan-red);
+  --tone: var(--scan-red);
+}
+
+.scan-tag.is-right-top {
+  top: 24px;
+  right: 24px;
+}
+
+.scan-tag.is-left-low {
+  left: 24px;
+  bottom: 96px;
+}
+
+.scan-tag header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin: 0 -12px 6px;
+}
+
+.scan-verb {
+  padding: 4px 8px 3px;
+  background: var(--tone);
+  color: var(--scan-ink);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+}
+
+.scan-when {
+  padding-right: 10px;
+  color: var(--tone);
+  font-size: 10px;
+}
+
+.scan-label {
+  color: var(--scan-dim);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+
+.scan-value {
+  font-weight: 400;
+  font-size: 20px;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+}
+
+.scan-tag.is-big .scan-value {
+  font-size: 30px;
+}
+
+.scan-tag .scan-meter {
+  margin-top: 4px;
+}
+
+.scan-rows {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+}
+
+.scan-rows div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 14px;
+}
+
+.scan-rows dt {
+  color: var(--scan-dim);
+  font-size: 10px;
+}
+
+.scan-rows dd {
+  margin: 0;
+  font-size: 12px;
+  text-align: right;
+}
+
+.scan-rows .is-red dd {
+  color: var(--scan-red);
+}
+
+.scan-why {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--scan-off);
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}
+
+.scan-why b {
+  font-weight: 400;
+  color: var(--tone);
+  letter-spacing: 0.1em;
+}
+
+/* --- Meters: square blocks --- */
+
+.scan-meter {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.scan-meter i {
+  width: 8px;
+  height: 8px;
+  background: var(--scan-off);
+}
+
+.scan-meter i.is-on {
+  background: var(--scan-cyan);
+}
+
+.scan-meter.is-red i.is-on {
+  background: var(--scan-red);
+}
+
+/* --- The two panels that stay --- */
+
+.scan-panel {
+  position: absolute;
+  z-index: 24;
+  width: 272px;
+  padding: 14px 16px;
+  box-sizing: border-box;
+  background: var(--scan-soot);
+  border: 1px solid rgb(37 244 238 / 0.45);
+  pointer-events: none;
+  animation: scan-in 360ms steps(4) both;
+  --tone: var(--scan-cyan);
+}
+
+.scan-panel.is-red {
+  border-color: rgb(254 44 85 / 0.5);
+  --tone: var(--scan-red);
+}
+
+.scan-panel::before,
+.scan-panel::after {
+  content: "";
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border: 3px solid var(--tone);
+}
+
+.scan-panel::before {
+  top: -1px;
+  left: -1px;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+.scan-panel::after {
+  right: -1px;
+  bottom: -1px;
+  border-left: 0;
+  border-top: 0;
+}
+
+.scan-k {
+  color: var(--scan-dim);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+
+.scan-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--scan-off);
+}
+
+.scan-head h2 {
+  margin: 0;
+  font-weight: 400;
+  font-size: 22px;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+.scan-count {
+  display: grid;
+  justify-items: end;
+  line-height: 1.1;
+}
+
+.scan-count b {
+  font-weight: 400;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.scan-count small,
+.scan-funnel small {
+  color: var(--scan-dim);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+}
+
+/* Profile */
+
+.scan-profile {
+  top: 24px;
+  left: 24px;
+}
+
+.scan-sure {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.scan-sure strong {
+  font-weight: 400;
+  font-size: 22px;
+  color: var(--scan-cyan);
+}
+
+.scan-sure-bar {
+  position: relative;
+  height: 10px;
+  margin: 6px 0 12px;
+  background: var(--scan-off);
+}
+
+.scan-sure-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--scan-cyan);
+  transition: width 400ms steps(6);
+}
+
+.scan-notch {
+  position: absolute;
+  top: -4px;
+  width: 2px;
+  height: 18px;
+  margin-left: -1px;
+  background: #56615f;
+}
+
+.scan-notch.is-open {
+  background: var(--scan-text);
+}
+
+.scan-phase,
+.scan-explore,
+.scan-fakes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.scan-phase-name {
+  padding: 3px 7px 2px;
+  border: 1.5px solid var(--tone);
+  color: var(--tone);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+}
+
+.scan-explore-bar {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  background: var(--scan-off);
+}
+
+.scan-explore-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--scan-dim);
+  transition: width 400ms steps(6);
+}
+
+.scan-explore-value {
+  font-size: 11px;
+  min-width: 3ch;
+  text-align: right;
+}
+
+.scan-slots {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+}
+
+.scan-slots li {
+  display: grid;
+  gap: 1px;
+  padding: 6px 0 5px;
+  border-top: 1px solid rgb(255 255 255 / 0.07);
+}
+
+.scan-slot-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  line-height: 1.1;
+}
+
+.scan-slot-value em {
+  margin-left: auto;
+  padding: 2px 5px 1px;
+  background: var(--scan-cyan);
+  color: var(--scan-ink);
+  font-style: normal;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+}
+
+.scan-slots li.is-fresh {
+  margin: 0 -8px;
+  padding-inline: 7px;
+  outline: 2px solid var(--scan-cyan);
+  outline-offset: -2px;
+  animation: scan-type 320ms steps(5) both;
+}
+
+.scan-slots li.is-red .scan-slot-value {
+  color: var(--scan-red);
+}
+
+.scan-slots li.is-red.is-fresh {
+  outline-color: var(--scan-red);
+}
+
+.scan-slots li.is-red em {
+  background: var(--scan-red);
+}
+
+.scan-slot-lock {
+  display: flex;
+  justify-content: space-between;
+  color: #57625f;
+  font-size: 13px;
+}
+
+.scan-slot-lock small {
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  align-self: center;
+}
+
+.scan-slots li.is-locked .scan-k {
+  color: #66716f;
+}
+
+.scan-fakes {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--scan-off);
+}
+
+.scan-fakes strong {
+  font-weight: 400;
+  font-size: 20px;
+  color: var(--scan-red);
+}
+
+.scan-fakes small {
+  margin-left: 6px;
+  font-size: 10px;
+  color: var(--scan-dim);
+}
+
+/* Up next */
+
+.scan-rail {
+  right: 24px;
+  bottom: 72px;
+  width: 288px;
+}
+
+.scan-reason {
+  padding: 3px 7px 2px;
+  background: var(--tone);
+  color: var(--scan-ink);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+
+.scan-funnel {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin: 0 0 10px;
+  padding: 0;
+}
+
+.scan-funnel li {
+  display: grid;
+  line-height: 1.15;
+  padding-left: 6px;
+  border-left: 1px solid var(--scan-off);
+}
+
+.scan-funnel b {
+  font-weight: 400;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.scan-funnel li.is-pick b {
+  color: var(--tone);
+}
+
+.scan-cands {
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+}
+
+.scan-cands li {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  color: var(--scan-dim);
+  font-size: 11px;
+}
+
+.scan-cands li.is-picked {
+  color: var(--scan-text);
+  background: rgb(37 244 238 / 0.1);
+  outline: 1.5px solid var(--scan-cyan);
+  outline-offset: -1.5px;
+}
+
+.scan-cands li.is-picked.is-red {
+  background: rgb(254 44 85 / 0.12);
+  outline-color: var(--scan-red);
+}
+
+.scan-cands li.is-red svg {
+  color: var(--scan-red);
+}
+
+.scan-cand-name {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.scan-cand-name em {
+  justify-self: start;
+  padding: 1px 4px;
+  background: rgb(255 255 255 / 0.16);
+  font-style: normal;
+  font-size: 8px;
+  letter-spacing: 0.1em;
+}
+
+.scan-cands li.is-red em {
+  background: var(--scan-red);
+  color: var(--scan-ink);
+}
+
+.scan-mix {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--scan-off);
+}
+
+.scan-mix-bar {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+}
+
+.scan-mix-bar i,
+.scan-mix-key i {
+  background: var(--scan-dim);
+}
+
+.scan-mix-bar i {
+  min-width: 3px;
+}
+
+.scan-mix .is-you i,
+.scan-mix-bar .is-you {
+  background: var(--scan-cyan);
+}
+
+.scan-mix .is-extreme i,
+.scan-mix-bar .is-extreme,
+.scan-mix .is-bots i,
+.scan-mix-bar .is-bots {
+  background: var(--scan-red);
+}
+
+.scan-mix .is-paid i,
+.scan-mix-bar .is-paid {
+  background: #f4c992;
+}
+
+.scan-mix-key {
+  list-style: none;
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--scan-dim);
+}
+
+.scan-mix-key li {
+  display: grid;
+  grid-template-columns: 8px 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.scan-mix-key i {
+  width: 8px;
+  height: 8px;
+}
+
+.scan-mix-key b {
+  font-weight: 400;
+  color: var(--scan-text);
+}
+
+/* --- Signal ticks, popping off the phone's left edge --- */
+
+.scan-tick-box {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.scan-ticks {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+
+.scan-tick {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  column-gap: 10px;
+  padding: 5px 8px 4px;
+  background: var(--scan-soot);
+  border: 1.5px solid var(--scan-cyan);
+  font-size: 11px;
+  animation: scan-tick 2600ms steps(26) both;
+  --tone: var(--scan-cyan);
+}
+
+.scan-tick.is-red {
+  border-color: var(--scan-red);
+  color: var(--scan-red);
+  --tone: var(--scan-red);
+}
+
+.scan-tick::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  width: 22px;
+  height: 1.5px;
+  background: var(--tone);
+}
+
+.scan-tick small {
+  grid-column: 1 / -1;
+  color: var(--scan-dim);
+  font-size: 8px;
+  letter-spacing: 0.12em;
+}
+
+.scan-tick-weight {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.scan-tick-weight i {
+  width: 6px;
+  height: 6px;
+  background: var(--scan-off);
+}
+
+.scan-tick-weight i.is-on {
+  background: var(--tone);
+}
+
+@keyframes scan-tick {
+  0% {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  8%,
+  80% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-24px, -10px);
+  }
+}
+
+/* The room's light dims the overlay too; red stays bright. */
+.scan-panel,
+.scan-tag.is-cyan,
+.scan-tick:not(.is-red) {
+  filter: brightness(max(var(--room-light, 1), 0.72));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scan-tag,
+  .scan-line,
+  .scan-mark,
+  .scan-tick,
+  .scan-panel,
+  .scan-slots li.is-fresh {
+    animation: none;
+  }
+}
+
+/* Short screens: the panels shrink a little. */
+@media (max-height: 820px) {
+  .scan-panel {
+    padding: 10px 12px;
+  }
+
+  .scan-slots li {
+    padding-block: 4px 3px;
+  }
+
+  .scan-slot-value {
+    font-size: 14px;
+  }
+}

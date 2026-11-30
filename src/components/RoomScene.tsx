@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { watchRatio } from "../algorithm/impression";
-import { getReflectionState } from "../algorithm/reflection";
+import { getReflectionState, personaOf } from "../algorithm/reflection";
 import { runFor } from "../algorithm/story";
 import { CATEGORY_COLORS } from "../data/categories";
 import { reportIndexAt } from "../data/news";
@@ -11,18 +11,18 @@ import { useHutScene, type Look } from "../hooks/useHutScene";
 import { useStory } from "../hooks/useStory";
 import { useStorySound } from "../hooks/useStorySound";
 import { PHONE, PHONE_PIXELS } from "../scene/layout";
-import CardDeal from "./CardDeal";
-import EvidenceTag from "./EvidenceTag";
-import HudGrip from "./HudGrip";
-import HudYou from "./HudYou";
 import LoadingScreen from "./LoadingScreen";
 import MirrorEnd from "./MirrorEnd";
 import PhoneFeed from "./PhoneFeed";
 import ReflectionFace from "./ReflectionFace";
-import RoomTags from "./RoomTags";
+import ScanLayer from "./ScanLayer";
+import ScanProfile from "./ScanProfile";
+import SignalTicks from "./SignalTicks";
+import UpNext from "./UpNext";
 import VerdictStamp from "./VerdictStamp";
 import WallPlaques from "./WallPlaques";
 import "./RoomScene.css";
+import "./Scan.css";
 
 /** Degrees the view turns for each px you drag. */
 const LOOK_SPEED = 0.12;
@@ -88,7 +88,7 @@ function RoomScene() {
 
   const story = useStory(feed, run, !ready);
   useStorySound(story, feed.ended);
-  const { room, hud } = story;
+  const { room } = story;
   const pulls = feed.history.length;
 
   const stage = useRef<HTMLDivElement>(null);
@@ -201,11 +201,7 @@ function RoomScene() {
         {/* In your hand. The hut moves it there every frame. It keeps its
             own presses and scrolling: you only look around by dragging the
             room. */}
-        <div
-          className="room-phone"
-          ref={phone}
-          inert={feed.ended || story.showing !== null}
-        >
+        <div className="room-phone" ref={phone} inert={feed.ended}>
           <section
             className="room-phone-body"
             aria-label="Video feed"
@@ -238,7 +234,7 @@ function RoomScene() {
         {/* The hut and your hand, drawn over the phone with a hole in the
             picture where its screen is. */}
         <canvas className="room-canvas" ref={canvas} aria-hidden="true" />
-        <WallPlaques ref={anchors} plaques={room.plaques} />
+        <WallPlaques ref={anchors} plaques={room.plaques} pins={story.pins} />
       </div>
 
       {/* Rounds every colour on the phone down to one of a few shades. */}
@@ -262,33 +258,34 @@ function RoomScene() {
       {/* Measured by the hut for the old side panel; kept empty. */}
       <span ref={panel} hidden />
 
-      {ready && hud.shown && !feed.ended && (
-        <>
-          <HudYou hud={hud} />
-          <HudGrip hud={hud} />
-        </>
-      )}
       {ready && !feed.ended && (
         <>
-          <RoomTags tags={story.tags} />
-          <CardDeal
-            left={story.stackLeft}
-            showing={story.showing}
-            onContinue={story.dismiss}
+          <ScanProfile profile={story.profile} />
+          {story.rail && <UpNext rail={story.rail} />}
+          <ScanLayer
+            tags={story.showing}
+            booting={story.booting}
+            ticks={<SignalTicks feed={feed} now={story.now} />}
           />
-          {story.exhibit?.stamped && <EvidenceTag state={story.exhibit} />}
         </>
       )}
       {feed.ended && (
         <MirrorEnd
-          cards={story.finals}
-          summary={`${minutes} MIN · ${story.co2} g CO₂ · FAKES ${story.fakesStamped}/${story.fakesTotal}`}
+          tags={story.finals}
+          persona={personaOf(reflection)}
+          minutes={minutes}
+          co2={story.co2}
+          fakes={[story.fakesStamped, story.fakesTotal]}
           onRestart={() => window.location.reload()}
         />
       )}
 
       <div className="room-corner">
-        {run.name === "demo" && <span className="room-demo">DEMO · 3 MIN</span>}
+        {run.name === "demo" && (
+          <span className="room-demo">
+            DEMO <small>3 MIN</small>
+          </span>
+        )}
         <button
           type="button"
           className="room-mute"

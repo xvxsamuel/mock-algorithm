@@ -1,6 +1,6 @@
 export const CATEGORIES = [
   "comedy",
-  "pets",
+  "animals",
   "cooking",
   "fitness",
   "gaming",
@@ -15,7 +15,7 @@ export type Category = (typeof CATEGORIES)[number];
 /** Background gradient for each category. Stands in for the real video. */
 export const CATEGORY_COLORS: Record<Category, readonly [string, string]> = {
   comedy: ["#ff8a00", "#e52e71"],
-  pets: ["#56ab2f", "#a8e063"],
+  animals: ["#56ab2f", "#a8e063"],
   cooking: ["#f12711", "#f5af19"],
   fitness: ["#232526", "#c31432"],
   gaming: ["#4a00e0", "#e100ff"],

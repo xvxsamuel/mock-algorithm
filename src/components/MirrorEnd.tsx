@@ -1,58 +1,68 @@
 import { useState } from "react";
-import type { CardId } from "../algorithm/story";
+import type { Persona } from "../algorithm/reflection";
 import { EXHIBITS } from "../data/politics";
-import type { CardFace } from "../hooks/useStory";
-import StoryCard from "./StoryCard";
+import type { ScanTag } from "../hooks/useStory";
+import ScanLayer from "./ScanLayer";
 import "./MirrorEnd.css";
 
-/** Where each card lands around the dead phone: offset from the middle of
-    the page in px, and its tilt. */
-const SPOTS: Record<CardId, readonly [number, number, number]> = {
-  why: [-470, -330, -6],
-  test: [-330, -90, 4],
-  leave: [-450, 140, -3],
-  sold: [190, -330, 5],
-  sides: [330, -100, -4],
-  push: [190, 140, 3],
-  you: [470, -330, 6],
-};
-
 type MirrorEndProps = {
-  cards: readonly CardFace[];
-  summary: string;
+  /** What it did to you, each tag on the thing in the hut that shows it. */
+  tags: readonly ScanTag[];
+  persona: Persona;
+  minutes: number;
+  co2: number;
+  fakes: readonly [number, number];
   onRestart: () => void;
 };
 
 /**
- * The end: the phone is dead and shows only you. The cards it dealt lie
- * face up around it with your final numbers written on them. The room
- * itself is the summary.
+ * The end: the phone is dead and shows only who you became. The scan
+ * tags come back one by one on everything in the hut it changed.
  */
-function MirrorEnd({ cards, summary, onRestart }: MirrorEndProps) {
+function MirrorEnd({
+  tags,
+  persona,
+  minutes,
+  co2,
+  fakes,
+  onRestart,
+}: MirrorEndProps) {
   const [sources, setSources] = useState(false);
+  const became: ScanTag = {
+    key: "became",
+    anchor: "phone",
+    tone: "red",
+    verb: "YOU BECAME",
+    label: persona.name,
+    value: persona.line,
+    rows: persona.why.map(([label, value]) => ({ label, value })),
+    big: true,
+    place: "near",
+    offset: [190, -150],
+  };
   return (
     <section className="mirror" aria-label="What it built of you">
-      {cards.map((face, i) => {
-        const [x, y, tilt] = SPOTS[face.id];
-        return (
-          <div
-            key={face.id}
-            className="mirror-card"
-            style={{
-              left: `calc(50% + ${x}px)`,
-              top: `calc(50% + ${y}px)`,
-              animationDelay: `${600 + i * 260}ms`,
-            }}
-          >
-            <StoryCard
-              face={face}
-              width={face.id === "you" ? 150 : 124}
-              tilt={tilt}
-            />
-          </div>
-        );
-      })}
-      <p className="mirror-summary">{summary}</p>
+      <ScanLayer tags={[...tags, became]} stagger={320} />
+      <dl className="mirror-summary">
+        <div>
+          <dt>MINUTES</dt>
+          <dd>{minutes}</dd>
+        </div>
+        <div>
+          <dt>CO₂</dt>
+          <dd>
+            {co2}
+            <small>g</small>
+          </dd>
+        </div>
+        <div>
+          <dt>REAL FAKES</dt>
+          <dd>
+            {fakes[0]}
+            <small>of {fakes[1]}</small>
+          </dd>
+        </div>
+      </dl>
       <div className="mirror-actions">
         <button type="button" onClick={onRestart}>
           SCROLL AGAIN
@@ -70,16 +80,25 @@ function MirrorEnd({ cards, summary, onRestart }: MirrorEndProps) {
           {EXHIBITS.map((exhibit) => (
             <li key={exhibit.id}>
               <a href={exhibit.source.url} target="_blank" rel="noreferrer">
-                {exhibit.source.name} · {exhibit.verdict} ·{" "}
-                {exhibit.source.date}
+                <strong>{exhibit.source.name}</strong>
+                <span>
+                  {exhibit.verdict}
+                  <small>{exhibit.source.date}</small>
+                </span>
               </a>
             </li>
           ))}
           <li>
-            Push ladders: Push Pathways research sheet (UCL/Kent 2024, Global
-            Witness 2025, Ribeiro et al. 2020, ISD 2019)
+            <strong>Push ladders</strong>
+            <span>
+              UCL and Kent 2024, Global Witness 2025, Ribeiro et al. 2020, ISD
+              2019
+            </span>
           </li>
-          <li>CO₂: Greenspector 2021, about 2.6 g a minute of TikTok</li>
+          <li>
+            <strong>CO₂</strong>
+            <span>Greenspector 2021, about 2.6 g a minute of TikTok</span>
+          </li>
         </ul>
       )}
     </section>
