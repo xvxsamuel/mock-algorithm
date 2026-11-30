@@ -701,6 +701,7 @@
   color: var(--scan-ink);
   font-size: 10px;
   letter-spacing: 0.1em;
+  white-space: nowrap;
 }
 
 .scan-funnel {
@@ -869,6 +870,7 @@
   display: flex;
   gap: 6px;
   align-items: stretch;
+  white-space: nowrap;
 }
 
 .scan-status-sure,
