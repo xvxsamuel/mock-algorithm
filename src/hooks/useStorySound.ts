@@ -31,7 +31,7 @@ export function useStorySound(story: StoryState, ended: boolean): void {
   const { room } = story;
   const now: Snapshot = {
     dealt: story.tagsFired,
-    doorStep: room.doorStep,
+    doorStep: Math.floor(room.doorStep),
     flyers: room.flyers.length,
     plaques: room.plaques.length,
     stamped: story.fakesStamped,

@@ -186,22 +186,24 @@ export function addRoundCone(
   ra: number,
   rb: number,
   paint: Paint,
+  around = AROUND,
+  bands = BANDS,
 ): void {
   const axis = normalize(sub(b, a));
   const [u, v] = sidesOf(axis);
   // Rings from the tip behind `a` to the tip past `b`. Each is how far
   // along the stick, how wide, and how much the skin leans along it.
   const rings: { at: Vec3; radius: number; lean: number }[] = [];
-  for (let i = 0; i <= BANDS; i++) {
-    const angle = (Math.PI / 2) * (i / BANDS);
+  for (let i = 0; i <= bands; i++) {
+    const angle = (Math.PI / 2) * (i / bands);
     rings.push({
       at: add(a, scale(axis, -ra * Math.cos(angle))),
       radius: ra * Math.sin(angle),
       lean: -Math.cos(angle),
     });
   }
-  for (let i = BANDS; i >= 0; i--) {
-    const angle = (Math.PI / 2) * (i / BANDS);
+  for (let i = bands; i >= 0; i--) {
+    const angle = (Math.PI / 2) * (i / bands);
     rings.push({
       at: add(b, scale(axis, rb * Math.cos(angle))),
       radius: rb * Math.sin(angle),
@@ -211,8 +213,8 @@ export function addRoundCone(
   const first = mesh.vertexCount;
   for (const ring of rings) {
     const flat = Math.sqrt(Math.max(1 - ring.lean * ring.lean, 0));
-    for (let j = 0; j < AROUND; j++) {
-      const turn = (j / AROUND) * Math.PI * 2;
+    for (let j = 0; j < around; j++) {
+      const turn = (j / around) * Math.PI * 2;
       const out = add(scale(u, Math.cos(turn)), scale(v, Math.sin(turn)));
       corner(
         mesh,
@@ -223,12 +225,12 @@ export function addRoundCone(
     }
   }
   for (let i = 0; i < rings.length - 1; i++) {
-    for (let j = 0; j < AROUND; j++) {
-      const next = (j + 1) % AROUND;
-      const p = first + i * AROUND + j;
-      const q = first + i * AROUND + next;
-      triangle(mesh, p, q, p + AROUND);
-      triangle(mesh, q, q + AROUND, p + AROUND);
+    for (let j = 0; j < around; j++) {
+      const next = (j + 1) % around;
+      const p = first + i * around + j;
+      const q = first + i * around + next;
+      triangle(mesh, p, q, p + around);
+      triangle(mesh, q, q + around, p + around);
     }
   }
 }

@@ -1,5 +1,6 @@
 import type { ProfileState } from "../hooks/useStory";
 import PixelIcon from "./PixelIcon";
+import SlotChart from "./SlotChart";
 
 /**
  * The panel left of the phone: what the algorithm believes about you. It
@@ -19,12 +20,20 @@ function ScanProfile({ profile }: { profile: ProfileState }) {
       className={classes.join(" ")}
       aria-label="What it believes about you"
     >
-      <header className="scan-box scan-head">
-        <h2>YOU</h2>
-        <span className="scan-count">
-          <b>{profile.signals.toLocaleString("en-US")}</b>
-          <small>SIGNALS</small>
-        </span>
+      <header className="scan-box scan-you">
+        <div className="scan-head">
+          <h2>YOU</h2>
+          <span className="scan-count">
+            <b>{profile.signals.toLocaleString("en-US")}</b>
+            <small>THINGS NOTED</small>
+          </span>
+        </div>
+        {/* Always the same. It watches everything you do, and you do not
+            move. */}
+        <div className="scan-motion">
+          <span className="scan-k">MOTION</span>
+          <strong>STILL</strong>
+        </div>
       </header>
 
       <div className="scan-box">
@@ -49,16 +58,9 @@ function ScanProfile({ profile }: { profile: ProfileState }) {
         </div>
       </div>
 
-      {/* Always the same. It watches everything you do, and you do not
-          move. */}
-      <div className="scan-box scan-motion">
-        <span className="scan-k">MOTION</span>
-        <strong>STILL</strong>
-      </div>
-
       {learned && (
         <div className="scan-box scan-explore">
-          <span className="scan-k">TRIES NEW THINGS</span>
+          <span className="scan-k">SHOWS YOU NEW STUFF</span>
           <span className="scan-explore-bar" aria-hidden="true">
             <i style={{ width: `${Math.round(profile.explore * 100)}%` }} />
           </span>
@@ -81,13 +83,15 @@ function ScanProfile({ profile }: { profile: ProfileState }) {
               className={`scan-box ${state}${slot.red && slot.open ? " is-red" : ""}`}
             >
               <span className="scan-k">{slot.label}</span>
-              {slot.open ? (
+              {slot.open && (
                 <span className="scan-slot-value">
                   {slot.icon && <PixelIcon name={slot.icon} size={16} />}
                   {slot.value}
                   {slot.fresh && <em>NEW</em>}
                 </span>
-              ) : (
+              )}
+              {slot.open && slot.chart && <SlotChart chart={slot.chart} />}
+              {!slot.open && (
                 <span className="scan-slot-lock">
                   <span aria-hidden="true">▒▒▒▒</span>
                   <small>AT {Math.round(slot.opensAt * 100)}%</small>

@@ -43,6 +43,38 @@ import { MATERIAL } from "./shaders";
    thick yellowed nails and a moss green cardigan sleeve. The rest of him
    sits under you (see body.ts). */
 
+/** The hand is the thing you look at most, so it gets more faces than
+    the rest of the hut. */
+const SIDES = 12;
+const ROWS = 3;
+
+function cone(
+  mesh: Mesh,
+  a: Vec3,
+  b: Vec3,
+  ra: number,
+  rb: number,
+  paint: Paint,
+): void {
+  addRoundCone(mesh, a, b, ra, rb, paint, SIDES, ROWS);
+}
+
+function ball(mesh: Mesh, center: Vec3, radii: Vec3, paint: Paint): void {
+  addEllipsoid(mesh, center, radii, paint, SIDES, ROWS);
+}
+
+/** A shade darker, for creases and veins. */
+function darker(paint: Paint, by: number, tint: Vec3 = [1, 1, 1]): Paint {
+  return {
+    ...paint,
+    color: [
+      paint.color[0] * by * tint[0],
+      paint.color[1] * by * tint[1],
+      paint.color[2] * by * tint[2],
+    ],
+  };
+}
+
 const HALF_WIDTH = PHONE.width / 2;
 const HALF_HEIGHT = PHONE.height / 2;
 
@@ -201,7 +233,7 @@ function addFinger(
   );
   const thin = 0.94 - 0.28 * turned;
   for (let i = 0; i < 3; i++) {
-    addRoundCone(
+    cone(
       mesh,
       points[i],
       points[i + 1],
@@ -214,7 +246,32 @@ function addFinger(
   // so as the hand turns.
   for (const i of [1, 2]) {
     const knuckle = radii[i] * (0.98 - 0.08 * turned);
-    addEllipsoid(mesh, points[i], [knuckle, knuckle, knuckle], skin);
+    ball(mesh, points[i], [knuckle, knuckle, knuckle], skin);
+  }
+
+  // Two creases of loose old skin across the back of each joint.
+  const crease = darker(skin, 0.68);
+  for (const i of [1, 2]) {
+    const axis = normalize(sub(points[i + 1], points[i - 1]));
+    const out = normalize(sub(nailFaces, scale(axis, dot(nailFaces, axis))));
+    const side = cross(axis, out);
+    const knuckle = radii[i] * (0.98 - 0.08 * turned);
+    for (const shift of [-0.55, 0.45]) {
+      const middle = add(
+        add(points[i], scale(out, knuckle * 0.97)),
+        scale(axis, shift),
+      );
+      addRoundCone(
+        mesh,
+        add(middle, scale(side, -knuckle * 0.55)),
+        add(middle, scale(side, knuckle * 0.5)),
+        0.24,
+        0.24,
+        crease,
+        5,
+        1,
+      );
+    }
   }
 
   // The nail lies on the back of the last bone, and grows past its end.
@@ -230,7 +287,7 @@ function addFinger(
   );
   const frame: Mat4 = [...across, 0, ...up, 0, ...along, 0, ...middle, 1];
   withTransform(mesh, frame, () =>
-    addEllipsoid(mesh, [0, 0, 0], [tip * 0.7, tip * 0.28, long], nail),
+    ball(mesh, [0, 0, 0], [tip * 0.7, tip * 0.28, long], nail),
   );
 }
 
@@ -284,28 +341,64 @@ export function buildHand(mesh: Mesh, { turned, press, tip }: HandState): void {
   // The palm behind the phone, the ball of the thumb, and the heel.
   // Each presses into the back of the phone a little, so the phone sits
   // in the hand instead of floating above it.
-  addEllipsoid(mesh, [5, -12, BACK - 4.6], [15, 20, 5], skin);
-  addEllipsoid(mesh, [15.5, -27, BACK - 3.4], [6.5, 9, 5], skin);
-  addEllipsoid(mesh, [8, -31, BACK - 5], [12, 6.5, 5.4], skin);
+  ball(mesh, [5, -12, BACK - 4.6], [15, 20, 5], skin);
+  ball(mesh, [15.5, -27, BACK - 3.4], [6.5, 9, 5], skin);
+  ball(mesh, [8, -31, BACK - 5], [12, 6.5, 5.4], skin);
   // The wrist and forearm, down towards you, into a sleeve.
   const wrist: Vec3 = [10.5, -37, -9];
   const forearm: Vec3 = [22, -75, 10];
   const elbow: Vec3 = [40, -135, 44];
-  addRoundCone(mesh, wrist, forearm, 7.6, 9, skin);
+  cone(mesh, wrist, forearm, 7.6, 9, skin);
+  // Veins stand up along the inside of the old wrist, where you see it.
+  const vein = darker(skin, 0.86, [0.82, 0.9, 1.15]);
+  const axis = normalize(sub(forearm, wrist));
+  const facing: Vec3 = [0, 0.35, 1];
+  const up = normalize(sub(facing, scale(axis, dot(facing, axis))));
+  const across = cross(axis, up);
+  const veinAt = (along: number, sideways: number): Vec3 => {
+    const radius = 7.6 + (9 - 7.6) * along;
+    return add(
+      add(mix(wrist, forearm, along), scale(up, radius - 0.35)),
+      scale(across, sideways),
+    );
+  };
+  const veins: readonly (readonly [number, number])[][] = [
+    [
+      [0.02, -1.5],
+      [0.18, -2.6],
+      [0.34, -1.8],
+      [0.5, -3],
+    ],
+    [
+      [0.1, 2.2],
+      [0.24, 1.2],
+      [0.4, 2.4],
+    ],
+  ];
+  for (const path of veins) {
+    for (let k = 0; k < path.length - 1; k++) {
+      addRoundCone(
+        mesh,
+        veinAt(path[k][0], path[k][1]),
+        veinAt(path[k + 1][0], path[k + 1][1]),
+        0.55,
+        0.5,
+        vein,
+        6,
+        1,
+      );
+    }
+  }
   // The knob of bone on the outside of the wrist.
-  addEllipsoid(mesh, add(wrist, [5.5, -4, 1]), [3.2, 3.6, 3.2], skin);
+  ball(mesh, add(wrist, [5.5, -4, 1]), [3.2, 3.6, 3.2], skin);
   // A frayed shirt cuff peeks out of the sleeve.
-  addRoundCone(
-    mesh,
-    mix(wrist, forearm, 0.44),
-    mix(wrist, forearm, 0.56),
-    10.4,
-    10.4,
-    { color: CUFF, material: MATERIAL.dusty },
-  );
+  cone(mesh, mix(wrist, forearm, 0.44), mix(wrist, forearm, 0.56), 10.4, 10.4, {
+    color: CUFF,
+    material: MATERIAL.dusty,
+  });
   const cloth: Paint = { color: SLEEVE, material: MATERIAL.dusty };
-  addRoundCone(mesh, mix(wrist, forearm, 0.55), elbow, 11.2, 14, cloth);
-  addRoundCone(
+  cone(mesh, mix(wrist, forearm, 0.55), elbow, 11.2, 14, cloth);
+  cone(
     mesh,
     mix(wrist, forearm, 0.5),
     mix(wrist, forearm, 0.66),

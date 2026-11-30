@@ -232,11 +232,6 @@ export function darknessOf(run: Run, step: number, push: number): number {
   return Math.min(floor + (Math.max(push, 0) / 4) * 0.5, 1);
 }
 
-/** The door opens once the push starts, one step per push level. */
-export function doorStepOf(run: Run, step: number, push: number): number {
-  return reached(run, "push", step) ? Math.min(Math.max(push, 1), 4) : 0;
-}
-
 /** How much of the candle is left: all of it at first, none at the end. */
 export function candleOf(run: Run, step: number, ended: boolean): number {
   if (ended) return 0;

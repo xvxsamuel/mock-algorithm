@@ -506,7 +506,7 @@ function createRendererHandle(
       tally.map((red) => (red ? 1 : 0)).join(""),
       Math.floor(hour * 60),
       Math.round(decay * 250),
-      p.doorStep,
+      Math.round(p.doorStep * 90),
       Math.round(p.candle * 60),
       p.scale,
       p.eyes,

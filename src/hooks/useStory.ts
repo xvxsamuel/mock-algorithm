@@ -8,7 +8,6 @@ import {
   clockText,
   co2Grams,
   darknessOf,
-  doorStepOf,
   reached,
   sideOf,
   storyStep,
@@ -90,11 +89,26 @@ export type ScanTag = {
 };
 
 /** One line of what the algorithm believes about you. */
+/** A small picture of what a profile line means. */
+export type SlotChart =
+  /** A few things, each with a bar (0 to 1). */
+  | {
+      kind: "bars";
+      rows: { label: string; value: number; icon?: Category }[];
+    }
+  /** How something went over time, oldest first (each 0 to 1). */
+  | { kind: "spark"; values: number[] }
+  /** Where a value sits between two ends (0 to 1). */
+  | { kind: "scale"; value: number; from: string; to: string }
+  /** A band of a range: start and end, 0 to 1, and the ends' labels. */
+  | { kind: "band"; start: number; end: number; from: string; to: string };
+
 export type ProfileSlot = {
   key: string;
   label: string;
   value: string;
   icon?: Category;
+  chart?: SlotChart;
   /** Where on the confidence bar it opens, 0 to 1. */
   opensAt: number;
   open: boolean;
@@ -254,6 +268,51 @@ function ageOf(feed: FeedController): string {
   return feed.traits.find((entry) => entry.key === "age")?.value ?? "???";
 }
 
+/** The three topics it thinks you like most, as shares of the top one. */
+function topicsChart(feed: FeedController): SlotChart {
+  const top = feed.topicScores.slice(0, 3);
+  const best = Math.max(top[0]?.score ?? 0, 0.001);
+  return {
+    kind: "bars",
+    rows: top.map((topic) => ({
+      label: topicLabel(topic.name),
+      value: Math.max(topic.score / best, 0.05),
+      icon: topic.name,
+    })),
+  };
+}
+
+/** How long you stayed on each of the last videos, against 15 s. */
+function attentionChart(feed: FeedController): SlotChart {
+  return {
+    kind: "spark",
+    values: feed.history
+      .slice(-10)
+      .map((entry) => Math.min(entry.impression.watchMs / 15_000, 1)),
+  };
+}
+
+/** The age band it guessed, on a 13 to 65 line. */
+function ageChart(value: string): SlotChart | undefined {
+  const match = /(\d+)\D+(\d+)/.exec(value);
+  if (match === null) return undefined;
+  const at = (age: number) => Math.min(Math.max((age - 13) / 52, 0), 1);
+  return {
+    kind: "band",
+    start: at(Number(match[1])),
+    end: at(Number(match[2])),
+    from: "13",
+    to: "65",
+  };
+}
+
+const MOOD_AT: Record<string, number> = {
+  BORED: 0.15,
+  HOOKED: 0.45,
+  RESTLESS: 0.65,
+  ANGRY: 0.95,
+};
+
 function persuadableOf(feed: FeedController): number {
   return Math.min(
     Math.max(Math.round(feed.influence.persuadable.score * 100), 61),
@@ -276,6 +335,19 @@ function beatStep(run: Run, beat: BeatId, fallback: number): number {
   return run.beats[beat] ?? fallback;
 }
 
+/** How far the door has crept open, 0 to 4 steps of 9°. It starts when
+    it first guesses you might leave, barely moving at first, and is at
+    its widest by the end. Smooth, not a step a video. */
+function doorOf(ctx: Context): number {
+  const { run, pace } = ctx;
+  const from = beatStep(run, "leave", Math.round(run.videos * 0.35));
+  const t = Math.min(
+    Math.max((pace - from) / Math.max(run.videos - from, 1), 0),
+    1,
+  );
+  return 4 * t * t;
+}
+
 /** Confidence reaches its top when it calls you easy to move. */
 function confidenceOf(ctx: Context): number {
   const top = beatStep(ctx.run, "you", ctx.run.videos - 2);
@@ -284,13 +356,17 @@ function confidenceOf(ctx: Context): number {
 
 function phaseOf(ctx: Context): { phase: string; red: boolean } {
   const { run, step } = ctx;
-  if (!reached(run, "tracking", step)) return { phase: "BOOT", red: false };
-  if (!reached(run, "why", step)) return { phase: "DISCOVERY", red: false };
-  if (!reached(run, "leave", step)) return { phase: "LOCKING IN", red: false };
-  if (!reached(run, "sides", step)) return { phase: "EXPLOITING", red: false };
+  if (!reached(run, "tracking", step))
+    return { phase: "STARTING UP", red: false };
+  if (!reached(run, "why", step))
+    return { phase: "GETTING TO KNOW YOU", red: false };
+  if (!reached(run, "leave", step))
+    return { phase: "FIGURING YOU OUT", red: false };
+  if (!reached(run, "sides", step))
+    return { phase: "KEEPING YOU HERE", red: false };
   if (!reached(run, "push", step))
-    return { phase: "TESTING SIDES", red: false };
-  return { phase: "PUSHING", red: true };
+    return { phase: "TESTING YOUR VIEWS", red: false };
+  return { phase: "PUSHING YOU", red: true };
 }
 
 function profileOf(
@@ -320,6 +396,7 @@ function profileOf(
       label: "TOP TOPIC",
       value: topicLabel(topTopic),
       icon: topTopic,
+      chart: topicsChart(feed),
       red: false,
       ...opens("why", why),
     },
@@ -327,6 +404,7 @@ function profileOf(
       key: "attention",
       label: "ATTENTION",
       value: attentionOf(feed, reached(run, "push", step)),
+      chart: attentionChart(feed),
       red: false,
       ...opens("test", Math.round((why + named) / 2)),
     },
@@ -334,6 +412,7 @@ function profileOf(
       key: "age",
       label: "AGE",
       value: ageOf(feed),
+      chart: ageChart(ageOf(feed)),
       red: false,
       ...opens("named", named),
     },
@@ -341,6 +420,12 @@ function profileOf(
       key: "mood",
       label: "MOOD",
       value: moodOf(feed, angry),
+      chart: {
+        kind: "scale",
+        value: MOOD_AT[moodOf(feed, angry)] ?? 0.3,
+        from: "CALM",
+        to: "ANGRY",
+      },
       red: angry,
       ...opens("leave", named + 1),
     },
@@ -348,6 +433,15 @@ function profileOf(
       key: "side",
       label: "SIDE",
       value: side === null ? "???" : LADDERS[side].rungs[0].label,
+      chart:
+        side === null
+          ? undefined
+          : {
+              kind: "scale",
+              value: side === "left" ? 0.12 : 0.88,
+              from: LADDERS.left.rungs[0].label,
+              to: LADDERS.right.rungs[0].label,
+            },
       red: true,
       ...opens("sides", top - 4),
     },
@@ -355,6 +449,12 @@ function profileOf(
       key: "persuadable",
       label: "EASY TO MOVE",
       value: `${persuadableOf(feed)}%`,
+      chart: {
+        kind: "scale",
+        value: persuadableOf(feed) / 100,
+        from: "STUBBORN",
+        to: "EASY",
+      },
       red: true,
       ...opens("you", top),
     },
@@ -375,11 +475,11 @@ function profileOf(
 /* ------------------------------------------------------------------ */
 
 const REASON: Record<FeedSource, string> = {
-  interest: "BEST MATCH",
-  explore: "TESTING YOU",
-  rescue: "RESCUE",
-  ad: "SOLD SLOT",
-  pushed: "PUSHED",
+  interest: "YOU'LL LIKE IT",
+  explore: "TRYING SOMETHING NEW",
+  rescue: "STOPPING YOU LEAVING",
+  ad: "PAID AD",
+  pushed: "PUSHED ON YOU",
 };
 
 function partsOf(pick: ScoredVideo): RailPart[] {
@@ -390,12 +490,12 @@ function partsOf(pick: ScoredVideo): RailPart[] {
   const parts: RailPart[] = [
     {
       key: "you",
-      label: "MATCHES YOU",
+      label: "LIKE WHAT YOU WATCH",
       value: sum((_label, from) => from === "you"),
     },
     {
       key: "popular",
-      label: "POPULAR",
+      label: "POPULAR RIGHT NOW",
       value: sum(
         (label, from) => from === "engine" && !label.includes("intensity"),
       ),
@@ -407,12 +507,12 @@ function partsOf(pick: ScoredVideo): RailPart[] {
     },
     {
       key: "paid",
-      label: "PAID",
+      label: "SOMEONE PAID",
       value: sum((_label, from) => from === "paid"),
     },
     {
       key: "bots",
-      label: "BOT BOOST",
+      label: "FAKE ACCOUNTS BOOSTED IT",
       value: sum((_label, from) => from === "pushed"),
     },
   ];
@@ -445,11 +545,11 @@ function railOf(feed: FeedController): RailState | null {
         picked,
         badge:
           rung !== null
-            ? `LEVEL ${rung.level}`
+            ? `STEP ${rung.level + 1} OF 5`
             : exhibit !== null
-              ? "LEVEL 4"
+              ? "STEP 5 OF 5"
               : picked && ranking.source === "explore"
-                ? "RANDOM"
+                ? "RANDOM PICK"
                 : null,
         red: picked && (red || rung !== null || exhibit !== null),
       };
@@ -487,9 +587,9 @@ function tagOf(
         key: beat,
         anchor: "phone",
         tone: "cyan",
-        verb: "TRACKING ON",
+        verb: "WATCHING YOU",
         when,
-        label: "SIGNALS A SECOND",
+        label: "THINGS IT NOTES A SECOND",
         value: "24",
         why: "you opened the app",
         place: "right-top",
@@ -503,7 +603,7 @@ function tagOf(
         key: beat,
         anchor: "phone",
         tone: "cyan",
-        verb: "LOCKED IN",
+        verb: "FIGURED OUT",
         when,
         label: "TOP TOPIC",
         value: topicLabel(top),
@@ -537,7 +637,7 @@ function tagOf(
         key: beat,
         anchor: "phone",
         tone: "cyan",
-        verb: "LOCKED IN",
+        verb: "FIGURED OUT",
         when,
         label: "AGE",
         value: ageOf(feed),
@@ -553,7 +653,7 @@ function tagOf(
         key: beat,
         anchor: "phone",
         tone: "red",
-        verb: "PREDICTING",
+        verb: "GUESSING",
         when,
         label: "CHANCE YOU LEAVE",
         value: percent(risk),
@@ -573,7 +673,7 @@ function tagOf(
         tone: "red",
         verb: "SOLD",
         when,
-        label: "YOUR NEXT 10 s",
+        label: "YOUR NEXT 10 SECONDS",
         value: `€${(sale?.price ?? 0.012).toFixed(3)}`,
         big: true,
         rows: [
@@ -626,10 +726,10 @@ function tagOf(
         tone: "red",
         verb: "PUSHING",
         when,
-        label: `LEVEL ${level - 1} TO LEVEL ${level}`,
-        value: ladder.rungs[level].label,
-        rows: [{ label: "FROM", value: ladder.rungs[0].label }],
-        why: `level ${level - 1} kept you watching`,
+        label: `STEP ${level} TO STEP ${level + 1}`,
+        value: ladder.rungs[level].title,
+        rows: [{ label: "STARTED AT", value: ladder.rungs[0].title }],
+        why: `step ${level} kept you watching`,
         place: "right-top",
       };
     }
@@ -677,7 +777,7 @@ function tagOf(
         key: beat,
         anchor: "tv",
         tone: "red",
-        verb: "AMPLIFIED",
+        verb: "BOOSTED",
         when,
         label: "REAL CASES",
         value: `${CASE_FILES.length} ELECTIONS`,
@@ -695,9 +795,9 @@ function stampTags(state: ExhibitState, when: string): ScanTag[] {
       key: `fake-${exhibit.id}-world`,
       anchor: "phone",
       tone: "red",
-      verb: "CIRCULATED",
+      verb: "SPREAD",
       when: exhibit.source.date,
-      label: "REAL REACH",
+      label: "SEEN FOR REAL BY",
       value: (reach ?? "unknown").toUpperCase(),
       big: true,
       rows: exhibit.rows
@@ -909,7 +1009,7 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
       : null;
   const room: RoomState = {
     darkness,
-    doorStep: doorStepOf(run, step, push),
+    doorStep: ended ? 4 : doorOf(ctx),
     flyers,
     tallyRed,
     plaques,
@@ -962,8 +1062,8 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
       anchor: "plaques",
       tone: "red",
       verb: "PUSHED",
-      label: `FROM ${ladder.rungs[0].label}`,
-      value: ladder.rungs[level].label,
+      label: `FROM ${ladder.rungs[0].title}`,
+      value: ladder.rungs[level].title,
       place: "near",
       offset: [150, -10],
     },
@@ -1012,7 +1112,7 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
       key: "end-fakes",
       anchor: "evidence",
       tone: "red",
-      verb: "SERVED",
+      verb: "SHOWED YOU",
       label: "REAL FAKES",
       value: `${pins.length} OF ${fakesTotal}`,
       place: "near",

@@ -372,18 +372,108 @@
   padding: 8px 12px 7px;
   background: var(--scan-soot);
   border: 1px solid rgb(37 244 238 / 0.35);
-  animation: scan-grow-box 420ms steps(6) both;
+  animation: scan-grow-box 420ms steps(6) backwards;
 }
 
 .scan-profile.is-red .scan-box {
   border-color: rgb(254 44 85 / 0.4);
 }
 
-.scan-profile .scan-head {
+.scan-profile .scan-you {
+  display: grid;
+  gap: 8px;
   padding: 10px 12px;
-  margin: 0;
-  border-bottom: 1px solid rgb(37 244 238 / 0.35);
   border-left: 3px solid var(--tone);
+}
+
+.scan-profile .scan-head {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+/* --- The small pictures under each profile line --- */
+
+.slot-chart {
+  margin: 6px 0 1px;
+  color: var(--scan-dim);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+}
+
+.slot-bars {
+  list-style: none;
+  display: grid;
+  gap: 3px;
+  padding: 0;
+}
+
+.slot-bars li {
+  display: grid;
+  grid-template-columns: 10px 64px 1fr;
+  align-items: center;
+  gap: 6px;
+}
+
+.slot-bars li > i,
+.slot-line {
+  position: relative;
+  display: block;
+  height: 5px;
+  background: var(--scan-off);
+}
+
+.slot-bars li > i > i {
+  display: block;
+  height: 100%;
+  background: var(--tone, var(--scan-cyan));
+}
+
+.slot-bars li + li > i > i {
+  background: var(--scan-dim);
+}
+
+.slot-spark .slot-cols {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 22px;
+  border-bottom: 1px solid var(--scan-off);
+}
+
+.slot-spark .slot-cols i {
+  flex: 1;
+  background: var(--tone, var(--scan-cyan));
+  opacity: 0.85;
+}
+
+.slot-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 3px;
+}
+
+.slot-line i {
+  position: absolute;
+  top: -3px;
+  width: 6px;
+  height: 11px;
+  margin-left: -3px;
+  background: var(--scan-text);
+}
+
+.slot-line b {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--tone, var(--scan-cyan));
+}
+
+.scan-slots li.is-red .slot-line i,
+.scan-slots li.is-red .slot-line b,
+.scan-slots li.is-red .slot-cols i,
+.scan-slots li.is-red .slot-bars li:first-child > i > i {
+  background: var(--scan-red);
 }
 
 .scan-profile .scan-phase,
@@ -415,7 +505,7 @@
     opacity: 0;
   }
   to {
-    max-height: 120px;
+    max-height: 160px;
   }
 }
 
@@ -692,64 +782,51 @@
   border-top: 1px solid var(--scan-off);
 }
 
-.scan-mix-bar {
-  display: flex;
-  gap: 2px;
-  height: 12px;
+.scan-mix-rows {
+  list-style: none;
+  display: grid;
+  gap: 7px;
+  margin: 2px 0 0;
+  padding: 0;
 }
 
-.scan-mix-bar i,
-.scan-mix-key i {
+/* One reason a row: what it was, how much of the score, as a bar. */
+.scan-mix-rows li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: 3px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--scan-text);
+}
+
+.scan-mix-rows b {
+  font-weight: 400;
+}
+
+.scan-mix-rows li > i {
+  grid-column: 1 / -1;
+  height: 6px;
+  background: var(--scan-off);
+}
+
+.scan-mix-rows li > i > i {
+  display: block;
+  height: 100%;
   background: var(--scan-dim);
 }
 
-.scan-mix-bar i {
-  min-width: 3px;
-}
-
-.scan-mix .is-you i,
-.scan-mix-bar .is-you {
+.scan-mix-rows .is-you > i > i {
   background: var(--scan-cyan);
 }
 
-.scan-mix .is-extreme i,
-.scan-mix-bar .is-extreme,
-.scan-mix .is-bots i,
-.scan-mix-bar .is-bots {
+.scan-mix-rows .is-extreme > i > i,
+.scan-mix-rows .is-bots > i > i {
   background: var(--scan-red);
 }
 
-.scan-mix .is-paid i,
-.scan-mix-bar .is-paid {
+.scan-mix-rows .is-paid > i > i {
   background: #f4c992;
-}
-
-.scan-mix-key {
-  list-style: none;
-  display: grid;
-  gap: 3px;
-  margin: 0;
-  padding: 0;
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  color: var(--scan-dim);
-}
-
-.scan-mix-key li {
-  display: grid;
-  grid-template-columns: 8px 1fr auto;
-  align-items: center;
-  gap: 8px;
-}
-
-.scan-mix-key i {
-  width: 8px;
-  height: 8px;
-}
-
-.scan-mix-key b {
-  font-weight: 400;
-  color: var(--scan-text);
 }
 
 /* --- Signal ticks, popping off the phone's left edge --- */
