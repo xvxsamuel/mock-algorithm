@@ -349,46 +349,6 @@ export function buildHand(mesh: Mesh, { turned, press, tip }: HandState): void {
   const forearm: Vec3 = [22, -75, 10];
   const elbow: Vec3 = [40, -135, 44];
   cone(mesh, wrist, forearm, 7.6, 9, skin);
-  // Veins stand up along the inside of the old wrist, where you see it.
-  const vein = darker(skin, 0.86, [0.82, 0.9, 1.15]);
-  const axis = normalize(sub(forearm, wrist));
-  const facing: Vec3 = [0, 0.35, 1];
-  const up = normalize(sub(facing, scale(axis, dot(facing, axis))));
-  const across = cross(axis, up);
-  const veinAt = (along: number, sideways: number): Vec3 => {
-    const radius = 7.6 + (9 - 7.6) * along;
-    return add(
-      add(mix(wrist, forearm, along), scale(up, radius - 0.35)),
-      scale(across, sideways),
-    );
-  };
-  const veins: readonly (readonly [number, number])[][] = [
-    [
-      [0.02, -1.5],
-      [0.18, -2.6],
-      [0.34, -1.8],
-      [0.5, -3],
-    ],
-    [
-      [0.1, 2.2],
-      [0.24, 1.2],
-      [0.4, 2.4],
-    ],
-  ];
-  for (const path of veins) {
-    for (let k = 0; k < path.length - 1; k++) {
-      addRoundCone(
-        mesh,
-        veinAt(path[k][0], path[k][1]),
-        veinAt(path[k + 1][0], path[k + 1][1]),
-        0.55,
-        0.5,
-        vein,
-        6,
-        1,
-      );
-    }
-  }
   // The knob of bone on the outside of the wrist.
   ball(mesh, add(wrist, [5.5, -4, 1]), [3.2, 3.6, 3.2], skin);
   // A frayed shirt cuff peeks out of the sleeve.

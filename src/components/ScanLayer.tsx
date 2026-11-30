@@ -262,16 +262,14 @@ function ScanLayer({
           place(lower, x(b.w), Math.max(phone.bottom - b.h, below));
         }
         const middle = (phone.left + phone.right) / 2;
+        const centred = (w: number) =>
+          Math.min(Math.max(middle - w / 2, EDGE), origin.width - w - EDGE);
         const up = size("above");
-        place(
-          "above",
-          middle - up.w / 2,
-          Math.max(phone.top - up.h - NEAR, EDGE),
-        );
+        place("above", centred(up.w), Math.max(phone.top - up.h - NEAR, EDGE));
         const down = size("below");
         place(
           "below",
-          middle - down.w / 2,
+          centred(down.w),
           Math.min(phone.bottom + NEAR, origin.height - down.h - EDGE),
         );
       }

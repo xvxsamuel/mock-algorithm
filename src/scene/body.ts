@@ -165,10 +165,10 @@ function addRestingHand(
   for (let i = 0; i < 4; i++) {
     const offset = (i - 1.5) * 6.2;
     const root = add(add(palm, scale(forward, 11)), scale(across, offset));
-    const joint = add(add(root, scale(forward, 10)), [0, -2, 0]);
+    const joint = add(add(root, scale(forward, 10)), [0, -0.5, 0]);
     const tip = add(
       add(joint, scale(forward, 8 - Math.abs(i - 1.5))),
-      [0, -6, 0],
+      [0, -2.5, 0],
     );
     addFacetStick(mesh, root, joint, 3.2, 3, skin, 5, i * 0.3);
     addFacetStick(mesh, joint, tip, 3, 2.5, skin, 5, i * 0.3 + 0.5);
@@ -229,10 +229,11 @@ export function buildBody(mesh: Mesh, skin: Paint): void {
   addFacetLump(mesh, rightShoulder, [22, 20, 22], knit, 6, 3);
   addFacetStick(mesh, rightShoulder, elbow, 19, 16, knit, 6);
 
-  // The left arm hangs by your side, and its hand lies on your thigh.
+  // The left arm hangs by your side, and its hand lies on top of your
+  // thigh, the fingers flat along it towards the knee.
   const leftShoulder: Vec3 = [mid - 72, 378, 362];
-  const leftElbow: Vec3 = [mid - 86, 296, 352];
-  const leftWrist: Vec3 = [mid - 62, 284, 262];
+  const leftElbow: Vec3 = [mid - 86, 304, 352];
+  const leftWrist: Vec3 = [mid - 62, 298, 262];
   addFacetLump(mesh, leftShoulder, [22, 20, 22], knit, 6, 3);
   addFacetStick(mesh, leftShoulder, leftElbow, 19, 16, knit, 6);
   addFacetStick(mesh, leftElbow, leftWrist, 16, 13, knit, 6, 0.5);
@@ -248,7 +249,7 @@ export function buildBody(mesh: Mesh, skin: Paint): void {
   addRestingHand(
     mesh,
     add(leftWrist, [1, -3, -8]),
-    normalize([0.18, -0.12, -1]),
+    normalize([0.18, 0.05, -1]),
     skin,
   );
 }
