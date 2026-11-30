@@ -18,6 +18,10 @@ const PIN_STEP = 172;
 const PIN_ROW = 150;
 const PIN_ROW_LENGTH = 3;
 
+/** The VHS tapes and evidence pins are hidden for the demo. Set this back
+    to true to put them on the wall again. */
+const SHOW_TAPES_AND_PINS: boolean = false;
+
 function pinAt(i: number): number[] {
   const row = Math.floor(i / PIN_ROW_LENGTH);
   const col = i % PIN_ROW_LENGTH;
@@ -86,7 +90,9 @@ type WallPlaquesProps = { plaques: readonly string[]; pins?: readonly Pin[] };
  * look around.
  */
 const WallPlaques = forwardRef<HTMLDivElement, WallPlaquesProps>(
-  function WallPlaques({ plaques, pins = [] }, ref) {
+  function WallPlaques({ plaques: allPlaques, pins: allPins = [] }, ref) {
+    const plaques = SHOW_TAPES_AND_PINS ? allPlaques : [];
+    const pins = SHOW_TAPES_AND_PINS ? allPins : [];
     const marks = marksOf(plaques.length, pins.length);
     return (
       <div className="wall-plaques" ref={ref} aria-label="Push ladder">
