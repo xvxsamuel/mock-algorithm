@@ -175,6 +175,10 @@ function RoomScene() {
     fakesTotal: story.fakesTotal,
   });
   const minutes = Math.max(1, Math.round(feed.sessionMs / 60_000));
+  // Nothing on screen until it starts watching you; the profile comes
+  // first, and how it picks the next video once it has learned something.
+  const watching = story.tagsFired > 0;
+  const learned = story.profile.slots.some((slot) => slot.open);
 
   const classes = ["room"];
   if (!ready) classes.push("is-loading");
@@ -260,12 +264,28 @@ function RoomScene() {
 
       {ready && !feed.ended && (
         <>
-          <ScanProfile profile={story.profile} />
-          {story.rail && <UpNext rail={story.rail} />}
           <ScanLayer
             tags={story.showing}
             booting={story.booting}
-            ticks={<SignalTicks feed={feed} now={story.now} />}
+            left={
+              watching
+                ? [
+                    {
+                      key: "profile",
+                      node: <ScanProfile profile={story.profile} />,
+                    },
+                    {
+                      key: "ticks",
+                      node: <SignalTicks feed={feed} now={story.now} />,
+                    },
+                  ]
+                : []
+            }
+            right={
+              story.rail && learned
+                ? [{ key: "rail", node: <UpNext rail={story.rail} /> }]
+                : []
+            }
           />
         </>
       )}
@@ -281,7 +301,7 @@ function RoomScene() {
       )}
 
       <div className="room-corner">
-        {run.name === "demo" && (
+        {run.name === "demo" && !feed.ended && (
           <span className="room-demo">
             DEMO <small>3 MIN</small>
           </span>

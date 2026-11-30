@@ -1006,7 +1006,7 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
       label: "EASY TO MOVE",
       value: `${persuadableOf(feed)}%`,
       place: "near",
-      offset: [-120, 120],
+      offset: [-120, 150],
     },
     {
       key: "end-fakes",

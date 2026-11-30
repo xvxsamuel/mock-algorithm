@@ -33,12 +33,11 @@ function MirrorEnd({
     anchor: "phone",
     tone: "red",
     verb: "YOU BECAME",
-    label: persona.name,
-    value: persona.line,
+    label: persona.line,
+    value: persona.name,
     rows: persona.why.map(([label, value]) => ({ label, value })),
-    big: true,
     place: "near",
-    offset: [190, -150],
+    offset: [150, -60],
   };
   return (
     <section className="mirror" aria-label="What it built of you">

@@ -6,7 +6,7 @@
   --scan-cyan: #25f4ee;
   --scan-red: #fe2c55;
   --scan-ink: #0b0908;
-  --scan-soot: rgb(12 9 8 / 0.8);
+  --scan-soot: rgb(12 9 8 / 0.9);
   --scan-text: #eef3f1;
   --scan-dim: #93a6a4;
   --scan-off: rgb(255 255 255 / 0.12);
@@ -88,13 +88,14 @@
   position: absolute;
   display: grid;
   gap: 2px;
+  width: max-content;
   min-width: 190px;
   max-width: 300px;
   padding: 0 12px 10px;
   background: var(--scan-soot);
   border: 1.5px solid var(--scan-cyan);
   --tone: var(--scan-cyan);
-  animation: scan-type 320ms steps(5) 180ms both;
+  animation: scan-type 320ms steps(5) 180ms backwards;
 }
 
 .scan-tag.is-red {
@@ -102,14 +103,61 @@
   --tone: var(--scan-red);
 }
 
-.scan-tag.is-right-top {
-  top: 24px;
-  right: 24px;
+/* --- The columns beside the phone ---
+   Boxes stack in them. A new one grows in and pushes the rest along; one
+   that goes folds away, so nothing jumps. */
+
+.scan-dock {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  align-content: start;
+  width: 272px;
 }
 
-.scan-tag.is-left-low {
-  left: 24px;
-  bottom: 96px;
+.scan-dock.is-right {
+  width: 288px;
+}
+
+.scan-dock .scan-panel,
+.scan-dock .scan-tag {
+  position: relative;
+  inset: auto;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+}
+
+.scan-slot {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: scan-grow 480ms steps(8) both;
+}
+
+.scan-slot > div {
+  min-height: 0;
+  padding-bottom: 10px;
+  overflow: clip;
+  overflow-clip-margin: 6px;
+}
+
+.scan-slot.is-leaving {
+  animation: scan-fold 360ms steps(6) both;
+}
+
+@keyframes scan-grow {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+@keyframes scan-fold {
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
 }
 
 .scan-tag header {
@@ -309,8 +357,66 @@
 /* Profile */
 
 .scan-profile {
-  top: 24px;
-  left: 24px;
+  display: grid;
+  gap: 6px;
+  --tone: var(--scan-cyan);
+}
+
+.scan-profile.is-red {
+  --tone: var(--scan-red);
+}
+
+/* Each thing it knows is its own small box: no lines between them. */
+.scan-box {
+  margin: 0;
+  padding: 8px 12px 7px;
+  background: var(--scan-soot);
+  border: 1px solid rgb(37 244 238 / 0.35);
+  animation: scan-grow-box 420ms steps(6) both;
+}
+
+.scan-profile.is-red .scan-box {
+  border-color: rgb(254 44 85 / 0.4);
+}
+
+.scan-profile .scan-head {
+  padding: 10px 12px;
+  margin: 0;
+  border-bottom: 1px solid rgb(37 244 238 / 0.35);
+  border-left: 3px solid var(--tone);
+}
+
+.scan-profile .scan-phase,
+.scan-profile .scan-explore,
+.scan-profile .scan-fakes {
+  margin-bottom: 0;
+}
+
+.scan-profile .scan-sure-bar {
+  margin-bottom: 10px;
+}
+
+.scan-motion {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.scan-motion strong {
+  font-weight: 400;
+  font-size: 14px;
+  letter-spacing: 0.12em;
+}
+
+@keyframes scan-grow-box {
+  from {
+    max-height: 0;
+    padding-block: 0;
+    opacity: 0;
+  }
+  to {
+    max-height: 120px;
+  }
 }
 
 .scan-sure {
@@ -392,16 +498,22 @@
 
 .scan-slots {
   list-style: none;
-  margin: 10px 0 0;
+  margin: 0;
   padding: 0;
   display: grid;
+  gap: 6px;
 }
 
 .scan-slots li {
   display: grid;
-  gap: 1px;
-  padding: 6px 0 5px;
-  border-top: 1px solid rgb(255 255 255 / 0.07);
+  gap: 2px;
+  overflow: hidden;
+}
+
+.scan-slots li.is-locked {
+  background: rgb(12 9 8 / 0.5);
+  border-style: dashed;
+  border-color: rgb(255 255 255 / 0.18);
 }
 
 .scan-slot-value {
@@ -423,11 +535,9 @@
 }
 
 .scan-slots li.is-fresh {
-  margin: 0 -8px;
-  padding-inline: 7px;
   outline: 2px solid var(--scan-cyan);
   outline-offset: -2px;
-  animation: scan-type 320ms steps(5) both;
+  animation: scan-type 320ms steps(5) backwards;
 }
 
 .scan-slots li.is-red .scan-slot-value {
@@ -480,8 +590,6 @@
 /* Up next */
 
 .scan-rail {
-  right: 24px;
-  bottom: 72px;
   width: 288px;
 }
 
@@ -739,6 +847,8 @@
   .scan-mark,
   .scan-tick,
   .scan-panel,
+  .scan-box,
+  .scan-slot,
   .scan-slots li.is-fresh {
     animation: none;
   }
