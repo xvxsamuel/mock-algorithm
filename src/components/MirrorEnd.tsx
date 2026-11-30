@@ -29,7 +29,7 @@ function MirrorEnd({ tags, persona, minutes, co2, onRestart }: MirrorEndProps) {
     value: persona.name,
     rows: persona.why.map(([label, value]) => ({ label, value })),
     place: "near",
-    offset: [150, -60],
+    offset: [-440, -40],
   };
   return (
     <section className="mirror" aria-label="What it built of you">
@@ -62,10 +62,10 @@ function MirrorEnd({ tags, persona, minutes, co2, onRestart }: MirrorEndProps) {
       {sources && (
         <ul className="mirror-sources">
           {CASE_FILES.map((file) => (
-            <li key={file.header}>
+            <li key={file.place}>
               <strong>{file.source}</strong>
               <span>
-                {file.header}
+                {file.place} {file.year}
                 <small>
                   {file.big} {file.label}
                 </small>

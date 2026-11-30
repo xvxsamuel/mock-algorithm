@@ -251,7 +251,7 @@ function RoomScene() {
         {/* The hut and your hand, drawn over the phone with a hole in the
             picture where its screen is. */}
         <canvas className="room-canvas" ref={canvas} aria-hidden="true" />
-        <WallPlaques ref={anchors} plaques={room.plaques} />
+        <WallPlaques ref={anchors} />
       </div>
 
       {/* Rounds every colour on the phone down to one of a few shades. */}

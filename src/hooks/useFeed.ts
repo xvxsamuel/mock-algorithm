@@ -818,6 +818,8 @@ export function useFeed(run: Run | null = null) {
     started: state.started,
     /** You pressed Leave: the session is over, and stands still. */
     ended: state.endedAt !== null,
+    /** When the session ended, or null while it runs. */
+    endedAt: state.endedAt,
     intentMs: state.intentMs,
     sessionMs,
     items: state.items,

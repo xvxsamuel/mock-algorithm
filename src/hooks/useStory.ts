@@ -50,7 +50,7 @@ const NEW_MS = 6000;
 
 /** Things in the room (or on screen) a tag can point at. */
 export type Anchor =
-  "phone" | "fire" | "clock" | "scale" | "plaques" | "door" | "window" | "tv";
+  "phone" | "fire" | "clock" | "scale" | "door" | "window" | "tv";
 
 /** A row under a tag's value: a label, and a value or a meter. */
 export type TagRow = {
@@ -163,8 +163,6 @@ export type RoomState = {
   flyers: ("ad" | "red")[];
   /** One entry per video seen: scratched in red. */
   tallyRed: boolean[];
-  /** Push plaques nailed above the TV, lowest first. */
-  plaques: string[];
   /** The scale on the side table: -1 left pan down, 1 right, null none. */
   scale: number | null;
   eyes: boolean;
@@ -714,7 +712,7 @@ function tagOf(
       const level = Math.max(ctx.push, 1);
       return {
         key: beat,
-        anchor: "plaques",
+        anchor: "tv",
         tone: "red",
         verb: "PUSHED YOU",
         when,
@@ -732,7 +730,7 @@ function tagOf(
       ).length;
       return {
         key: beat,
-        anchor: "plaques",
+        anchor: "tv",
         tone: "red",
         verb: "NARROWED",
         when,
@@ -874,17 +872,17 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
   }
   const deep = reached(run, "deeper", step);
   const tallyRed = seen.map((item) => deep && rungOf(item.video) !== null);
-  const plaques =
-    side === null || push < 0
-      ? []
-      : LADDERS[side].rungs.slice(0, push + 1).map((rung) => rung.label);
   const steerAt = run.beats.steer;
   const steering = steerAt !== null && step >= steerAt;
-  const steerSince = track.fired.steer?.at;
+  // The TV runs the real cases from the steer beat, and again from the
+  // first one once the phone dies.
+  const casesSince = ended ? feed.endedAt : (track.fired.steer?.at ?? null);
   const caseCount = run.cases.length;
   const caseIndex =
-    steering && steerSince !== undefined
-      ? run.cases[Math.floor((now - steerSince) / CASE_MS) % caseCount]
+    (steering || ended) && casesSince !== null && caseCount > 0
+      ? run.cases[
+          Math.floor(Math.max(now - casesSince, 0) / CASE_MS) % caseCount
+        ]
       : null;
   const room: RoomState = {
     darkness,
@@ -892,13 +890,12 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
     doorStep: ended ? 4 : doorOf(ctx),
     flyers,
     tallyRed,
-    plaques,
     scale: side === null ? null : side === "right" ? 1 : -1,
     eyes: reached(run, "you", step) || ended,
     figures: steering ? Math.min(7, 2 + step - (steerAt ?? 0)) : 0,
     locks: steering ? Math.min(7, 2 + step - (steerAt ?? 0)) : 0,
     candle: candleOf(run, step, ended),
-    caseIndex: ended ? null : caseIndex,
+    caseIndex,
   };
 
   // Waiting holds the video and the clock.
@@ -938,13 +935,13 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
     },
     {
       key: "end-push",
-      anchor: "plaques",
+      anchor: "tv",
       tone: "red",
       verb: "PUSHED",
       label: `FROM ${ladder.rungs[0].title}`,
       value: ladder.rungs[level].title,
       place: "near",
-      offset: [150, -10],
+      offset: [-60, -370],
     },
     {
       key: "end-side",
@@ -954,7 +951,7 @@ export function useStory(feed: FeedController, run: Run, waiting: boolean) {
       label: "YOUR SIDE",
       value: side === null ? "???" : ladder.rungs[0].label,
       place: "near",
-      offset: [-40, 110],
+      offset: [-40, 265],
     },
     {
       key: "end-sold",

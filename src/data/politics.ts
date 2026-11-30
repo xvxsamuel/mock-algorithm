@@ -15,7 +15,7 @@ export type Side = "left" | "right";
 
 /** One step of a push ladder. */
 export type Rung = {
-  /** Short label, at most 4 words, for the HUD and the wall plaques. */
+  /** Short label, at most 4 words, for the HUD. */
   label: string;
   /** What kind of video this step is, in one word, for the tape spine. */
   mood: string;
@@ -346,20 +346,24 @@ export function rungOf(video: Video): { side: Side; level: number } | null {
 
 /** A card in the TV's CASE FILES segment. */
 export type CaseFile = {
-  header: string;
+  /** Where it happened, and on what. */
+  place: string;
+  year: string;
   big: string;
   label: string;
   /** Two bars to compare, 0 to 1 each, with their labels. */
   bars: readonly [readonly [string, number], readonly [string, number]];
   chips: readonly string[];
-  ticker: string;
+  /** The news crawl, one fact at a time. */
+  ticker: readonly string[];
   stamp: string | null;
   source: string;
 };
 
 export const CASE_FILES: readonly CaseFile[] = [
   {
-    header: "ROMANIA · 2024",
+    place: "ROMANIA",
+    year: "2024",
     big: "23%",
     label: "FIRST ROUND",
     bars: [
@@ -367,12 +371,17 @@ export const CASE_FILES: readonly CaseFile[] = [
       ["RESULT", 0.23],
     ],
     chips: ["PAID INFLUENCERS", "BOT NETWORK"],
-    ticker: "797 DORMANT ACCOUNTS WOKE UP · $381K TO INFLUENCERS · REPORTED",
+    ticker: [
+      "797 DORMANT ACCOUNTS WOKE UP",
+      "$381K TO INFLUENCERS",
+      "REPORTED",
+    ],
     stamp: "ROUND ANNULLED",
     source: "WILSON CENTER",
   },
   {
-    header: "SLOVAKIA · 2023",
+    place: "SLOVAKIA",
+    year: "2023",
     big: "−2 DAYS",
     label: "BEFORE VOTE",
     bars: [
@@ -380,12 +389,13 @@ export const CASE_FILES: readonly CaseFile[] = [
       ["FAKE", 0.9],
     ],
     chips: ["DEEPFAKE AUDIO"],
-    ticker: "SPREAD DURING VOTE MORATORIUM · POLL LEADER LOST",
+    ticker: ["SPREAD DURING VOTE MORATORIUM", "POLL LEADER LOST"],
     stamp: "ONE FACTOR OF MANY",
     source: "HKS MISINFORMATION REVIEW",
   },
   {
-    header: "GERMANY · 2025",
+    place: "GERMANY",
+    year: "2025",
     big: "78%",
     label: "OF TIKTOK FEED",
     bars: [
@@ -393,12 +403,13 @@ export const CASE_FILES: readonly CaseFile[] = [
       ["POLLS", 0.2],
     ],
     chips: ["FEED SKEW"],
-    ticker: "PARTISAN CONTENT SHOWN TO NEW USERS · X FEED: 64%",
+    ticker: ["PARTISAN CONTENT SHOWN TO NEW USERS", "X FEED: 64%"],
     stamp: null,
     source: "GLOBAL WITNESS",
   },
   {
-    header: "USA · 2024 · X",
+    place: "USA, ON X",
+    year: "2024",
     big: "+138%",
     label: "OWNER'S VIEWS",
     bars: [
@@ -406,12 +417,13 @@ export const CASE_FILES: readonly CaseFile[] = [
       ["OTHERS", 0.37],
     ],
     chips: ["OWNER'S REACH"],
-    ticker: "AFTER ENDORSEMENT · JUL 2024",
+    ticker: ["AFTER ENDORSEMENT", "JUL 2024"],
     stamp: "PREPRINT",
     source: "QUT",
   },
   {
-    header: "USA · 2024 · TIKTOK",
+    place: "USA, ON TIKTOK",
+    year: "2024",
     big: "+11.8%",
     label: "PARTY-ALIGNED RECS",
     bars: [
@@ -419,12 +431,13 @@ export const CASE_FILES: readonly CaseFile[] = [
       ["D-SEEDED", 0.5],
     ],
     chips: ["FEED SKEW"],
-    ticker: "323 TEST ACCOUNTS",
+    ticker: ["323 TEST ACCOUNTS"],
     stamp: null,
     source: "PSYPOST",
   },
   {
-    header: "UK + USA · 2016",
+    place: "UK AND USA",
+    year: "2016",
     big: "87M",
     label: "PROFILES",
     bars: [
@@ -432,7 +445,7 @@ export const CASE_FILES: readonly CaseFile[] = [
       ["NOT", 0.5],
     ],
     chips: ["PERSONALITY TARGETING"],
-    ticker: "+50% PURCHASES · MATCHED ADS · RELATED STUDY",
+    ticker: ["+50% PURCHASES", "MATCHED ADS", "RELATED STUDY"],
     stamp: null,
     source: "STANFORD GSB",
   },
