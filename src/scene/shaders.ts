@@ -307,6 +307,10 @@ vec3 wallColor(vec2 uv, float id) {
   float high = smoothstep(280.0, 980.0, uv.y);
   float low = 1.0 - smoothstep(0.0, 290.0, uv.y);
   float field = blot * 0.62 + drip * 0.38 + high * 0.3 + low * 0.34;
+  // The same damp without the drips, for what breaks through the plaster:
+  // drips are long thin streaks, and cut through them the mould and the
+  // flaking come out as hard stripes that look like the wall glitching.
+  float damp = blot * 0.62 + 0.19 + high * 0.3 + low * 0.34;
   float reach = mix(1.18, 0.4, uDecay);
 
   if (uv.y < DADO) {
@@ -336,8 +340,8 @@ vec3 wallColor(vec2 uv, float id) {
   vec3 color = stained(plaster, field, reach, vec3(0.79, 0.67, 0.47));
 
   // Mould, in the wettest parts.
-  float soaked = smoothstep(reach + 0.16, reach + 0.36, field);
-  float speck = smoothstep(0.58, 0.78, noise(uv * 0.085 + 5.0)) *
+  float soaked = smoothstep(reach + 0.16, reach + 0.36, damp);
+  float speck = smoothstep(0.5, 0.72, noise(uv * 0.028 + 5.0)) *
     smoothstep(0.3, 0.6, noise(uv * 0.013 + 2.0));
   color = mix(color, vec3(0.06, 0.08, 0.05), speck * soaked * 0.85);
 
@@ -348,7 +352,7 @@ vec3 wallColor(vec2 uv, float id) {
   color = mix(color, vec3(0.24, 0.2, 0.17), crack * 0.7);
 
   // Flaking plaster exposes weathered brick & dark timber lath underneath.
-  float flake = fbm(uv * 0.0105 + 31.0 + id * 2.0) * 0.75 + field * 0.35;
+  float flake = fbm(uv * 0.0105 + 31.0 + id * 2.0) * 0.75 + damp * 0.35;
   float peelAt = mix(1.3, 0.6, smoothstep(0.22, 1.0, uDecay));
   float peel = smoothstep(peelAt, peelAt + 0.02, flake);
   float lip = smoothstep(peelAt - 0.035, peelAt, flake) * (1.0 - peel);
@@ -1157,15 +1161,17 @@ vec4 surface() {
     float coal = 0.55 + 0.45 * noise(vec2(uv.x * 11.0, uv.y * 8.0 + uTime * 0.45));
     float tongueA = noise(vec2((uv.x + sway) * 5.2, uv.y * 3.4 - uTime * 1.9));
     float tongueB = noise(vec2((uv.x - sway * 0.7) * 9.5 + 3.1, uv.y * 5.5 - uTime * 2.8));
-    float flame = (tongueA * 0.65 + tongueB * 0.35) * (1.28 - uv.y * 1.08) * (0.45 + 0.55 * edge);
+    // The flames shrink as the fire burns down, until only the embers glow.
+    float tall = mix(0.12, 1.0, uFlame);
+    float flame = (tongueA * 0.65 + tongueB * 0.35) * (1.28 - uv.y / tall * 1.08) * (0.45 + 0.55 * edge);
     vec3 firebox = vec3(0.11, 0.035, 0.02) * (1.15 - uv.y * 0.65);
     vec3 embers = mix(vec3(0.55, 0.08, 0.02), vec3(1.0, 0.42, 0.08), coal);
     vec3 fireCol = mix(firebox, vec3(0.92, 0.24, 0.04), smoothstep(0.22, 0.46, flame));
     fireCol = mix(fireCol, vec3(1.0, 0.68, 0.16), smoothstep(0.44, 0.68, flame));
     fireCol = mix(fireCol, vec3(1.0, 0.94, 0.52), smoothstep(0.68, 0.86, flame));
-    fireCol = mix(fireCol, embers, emberBed * 0.85);
+    fireCol = mix(fireCol, embers * mix(0.45, 1.0, uFlame), emberBed * 0.85);
     vec3 dying = mix(vec3(0.035, 0.03, 0.03), vec3(0.32, 0.06, 0.02) * coal, emberBed * 0.6);
-    return vec4(mix(dying, fireCol, uFlame), 1.0);
+    return vec4(mix(dying, fireCol, smoothstep(0.0, 0.3, uFlame)), 1.0);
   }
 
   vec3 normal = normalize(vNormal);
@@ -1223,12 +1229,19 @@ vec4 surface() {
     // Flat faces, like a model with too few of them.
     normal = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
     if (dot(normal, uEye - vWorld) < 0.0) normal = -normal;
-    // Veins and blotches come up as the hand turns.
+    // Old skin comes up as the hand turns: uneven, sallow patches and a
+    // scatter of soft brown age spots. No lines.
     float turned = vExtra.x;
-    float vein = 1.0 - smoothstep(0.0, 0.06, abs(noise(vLocal.xy * 0.5 + vLocal.z * 0.3) - 0.5));
-    color = mix(color, color * vec3(0.5, 0.55, 0.72), vein * turned * 0.6);
-    float blotch = smoothstep(0.52, 0.75, fbm(vLocal.xy * 0.33 + 9.0));
-    color = mix(color, color * vec3(0.62, 0.52, 0.5), blotch * turned * 0.7);
+    vec2 skinAt = vLocal.xy + vLocal.z * vec2(0.6, -0.4);
+    float mottle = fbm(skinAt * 0.09 + 3.0);
+    color = mix(color, color * mix(vec3(0.84, 0.8, 0.8), vec3(1.04, 0.98, 0.92), mottle), turned * 0.8);
+    float blotch = smoothstep(0.55, 0.8, fbm(skinAt * 0.25 + 9.0));
+    color = mix(color, color * vec3(0.72, 0.6, 0.56), blotch * turned * 0.45);
+    vec2 spotCell = floor(skinAt / 7.0);
+    vec2 spotCentre = vec2(hash12(spotCell + 17.0), hash12(spotCell + 31.0)) * 0.5 - 0.25;
+    float spot = step(0.76, hash12(spotCell)) *
+      (1.0 - smoothstep(0.12, 0.3, length(fract(skinAt / 7.0) - 0.5 - spotCentre)));
+    color = mix(color, color * vec3(0.66, 0.52, 0.42), spot * turned * 0.6);
   } else if (vMaterial == M_RUG) {
     at.xz = texels(at.xz);
     color = rugColor(squares(vExtra, vec2(96.0, 80.0)));

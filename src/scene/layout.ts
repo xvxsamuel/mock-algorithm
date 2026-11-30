@@ -43,10 +43,11 @@ export const REST_DEG = 50;
     Top to bottom you see about 64 degrees, whatever the size of the page. */
 export const FOCAL = 1.6;
 
-/** Where the tally starts on the wall in front of you: its top left, beside
-    the clock and above the CRT television so you catch it growing without
-    looking up. */
-export const TALLY = { x: 350, y: 722, perRow: 20, rows: 6 } as const;
+/** Where the tally starts on the wall in front of you: the first group's
+    top left, beside the clock and above the CRT television so you catch it
+    growing without looking up. The first `row` groups sit side by side,
+    `gap` apart; later ones spread round the room. */
+export const TALLY = { x: 350, y: 722, gap: 72, row: 3 } as const;
 
 /** The cast-iron wood stove / heater on its brick-and-slate hearth along the
     left wall: well clear of the TV and curtains, facing inward toward the

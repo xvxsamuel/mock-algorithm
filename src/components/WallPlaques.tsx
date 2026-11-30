@@ -8,7 +8,7 @@ import "./WallPlaques.css";
 const FIRST = [560, 480, -848] as const;
 const STEP = [-30, 46, 0] as const;
 /** The plate over the stack, saying what the tapes are. */
-const PLATE = [470, 722, -848] as const;
+const PLATE = [470, 805, -848] as const;
 const STEPS = 5;
 
 /** Where the evidence pins go, between the window and the clock: three
