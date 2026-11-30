@@ -18,6 +18,8 @@ import {
   WALL_THICKNESS,
   WINDOW,
   WINDOW_TABLE,
+  placeIn,
+  tvPoseAt,
 } from "./layout";
 import {
   clamp,
@@ -2650,7 +2652,50 @@ export type PropsState = {
   locks: number;
   /** How much of the candle on the shelf is left, 1 to 0 (burnt out). */
   candle: number;
+  /** How far the TV has been shoved from its corner, 0 to 1: its feet
+      leave pale scrapes on the floor behind it. */
+  tv: number;
 };
+
+/** Where the TV's four feet touch the floor, in its own space. */
+const TV_FEET: readonly Vec3[] = [
+  [-141, 0, 62],
+  [141, 0, 62],
+  [-141, 0, -62],
+  [141, 0, -62],
+];
+
+/** Pale scrapes on the floorboards where the TV's feet dragged, from its
+    corner to where it stands now, so you can always see how far it came. */
+function addTvScrapes(mesh: Mesh, share: number): void {
+  if (share < 0.01) return;
+  const paint = mark([0.72, 0.6, 0.44]);
+  const steps = Math.max(2, Math.ceil(share * 24));
+  for (const foot of TV_FEET) {
+    let from = placeIn(tvPoseAt(0), foot);
+    for (let i = 1; i <= steps; i++) {
+      const to = placeIn(tvPoseAt((share * i) / steps), foot);
+      const dx = to[0] - from[0];
+      const dz = to[2] - from[2];
+      const long = Math.hypot(dx, dz);
+      if (long < 0.5) continue;
+      // A thin strip either side of the line, just above the boards.
+      const side = 4 / long;
+      const nx = -dz * side;
+      const nz = dx * side;
+      const y = 0.6;
+      addQuad(
+        mesh,
+        [from[0] - nx, y, from[2] - nz],
+        [from[0] + nx, y, from[2] + nz],
+        [to[0] + nx, y, to[2] + nz],
+        [to[0] - nx, y, to[2] - nz],
+        paint,
+      );
+      from = to;
+    }
+  }
+}
 
 /** The colour of a flyer: cream for an ad, red for propaganda. */
 export function leafletColor(kind: "ad" | "red"): Vec3 {
@@ -2838,6 +2883,8 @@ export function buildProps(
   flights: readonly number[] = [],
 ): void {
   const { decay, hour, tally, leaflets } = state;
+
+  addTvScrapes(mesh, state.tv);
 
   // The tally: one stroke scratched into the wall for every reel you
   // pulled, in groups of five, beside the clock first and then round the

@@ -47,6 +47,15 @@ export type Look = {
   pitch: number;
 };
 
+/** A push step as the TV shows it. */
+export type HutPush = {
+  /** 1 to 5. */
+  step: number;
+  title: string;
+  /** Where you started, or null on the first step. */
+  from: string | null;
+};
+
 /** What the storyboard wants the room to be. */
 export type HutRoom = {
   darkness: number;
@@ -81,6 +90,8 @@ type HutInput = {
   /** A CASE FILES card on the TV, or null for the anchor. */
   caseFile: CaseFile | null;
   casePip: readonly [number, number];
+  /** The push step for the TV's headline card, or null before the push. */
+  push: HutPush | null;
   /** The colour of the video on screen, like "#ff8a00". */
   glow: string;
   /** The panel is open beside the phone: the view moves over for it. */
@@ -448,6 +459,7 @@ export function useHutScene(
           figures: room.figures,
           locks: room.locks,
           candle: room.candle,
+          tv,
         },
         hand: { turned: smoothstep(0.3, 1, decay), press, tip },
         dayHour: lerp(15, 23.6, darkness),
@@ -458,6 +470,7 @@ export function useHutScene(
         casePip: want.casePip,
         time: beat,
         tv,
+        push: want.push,
       });
 
       // Paper labels pinned in the room (the push plaques): put where the

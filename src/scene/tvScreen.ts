@@ -37,6 +37,22 @@ export type TvFrameInput = {
   caseFile?: CaseFile | null;
   /** Its place in the segment: "2/6". */
   casePip?: readonly [number, number];
+  /** How far down the rabbit hole the feed has taken you, or null before
+      the push. */
+  push?: TvPush | null;
+};
+
+/** The push, as the TV shows it. */
+export type TvPush = {
+  /** The step you are on, 1 to 5. */
+  step: number;
+  /** That step's headline: "The West started this". */
+  title: string;
+  /** Where you started, or null on the first step. */
+  from: string | null;
+  /** True for the few seconds after a new step, when the whole screen is
+      its headline card; after that only a small bug stays in the corner. */
+  card: boolean;
 };
 
 export type TvScreen = {
@@ -187,9 +203,17 @@ export function createTvScreen(): TvScreen {
     decay,
     caseFile,
     casePip,
+    push,
   }: TvFrameInput): void => {
     if (ctx === null) return;
     ctx.imageSmoothingEnabled = true;
+
+    if (push?.card) {
+      drawPushCard(ctx, push);
+      const noise = clamp(glitch + decay * 0.05, 0, 1);
+      if (noise > 0.05) drawStatic(ctx, noise, time);
+      return;
+    }
 
     if (caseFile) {
       drawCaseFile(ctx, caseFile, casePip ?? [1, 1], time);
@@ -215,7 +239,10 @@ export function createTvScreen(): TvScreen {
     // 5. Channel bug, kicker flag, headline plate and news crawl.
     drawLowerThird(ctx, report, theme, time);
 
-    // 6. Brief analog CRT static on channel/report cuts and faint late-night snow.
+    // 6. The push's channel bug: which step of five you are on.
+    if (push) drawPushBug(ctx, push.step);
+
+    // 7. Brief analog CRT static on channel/report cuts and faint late-night snow.
     const noiseAmount = clamp(glitch + decay * 0.05, 0, 1);
     if (noiseAmount > 0.05) {
       drawStatic(ctx, noiseAmount, time);
@@ -1442,4 +1469,92 @@ function drawCaseFile(
     ctx.restore();
     ctx.textAlign = "left";
   }
+}
+
+/** How many steps the rabbit hole has. */
+const PUSH_STEPS = 5;
+
+/**
+ * A new push step, as a full-screen headline card: the step number big,
+ * five pips for how deep you are, the step's headline in large type (the
+ * TV can be across the room), and where you started.
+ */
+function drawPushCard(ctx: CanvasRenderingContext2D, push: TvPush): void {
+  const W = TV_WIDTH;
+  const H = TV_HEIGHT;
+  ctx.fillStyle = "#14070b";
+  ctx.fillRect(0, 0, W, H);
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+
+  // Channel bug and segment name.
+  ctx.fillStyle = NEWS_RED;
+  ctx.fillRect(24, 22, 70, 34);
+  ctx.fillStyle = "#fff";
+  ctx.font = `bold 24px ${FONT_DISPLAY}`;
+  ctx.fillText("CH 4", 32, 40);
+  ctx.font = `bold 26px ${FONT_DISPLAY}`;
+  ctx.fillText("RABBIT HOLE", 108, 40);
+
+  // The step, big, and five pips beside it.
+  ctx.fillStyle = NEWS_RED;
+  ctx.fillRect(24, 82, 196, 124);
+  ctx.fillStyle = "#fff";
+  ctx.textAlign = "center";
+  ctx.font = `bold 96px ${FONT_DISPLAY}`;
+  ctx.fillText(`${push.step}/${PUSH_STEPS}`, 122, 146);
+  ctx.textAlign = "left";
+  for (let i = 0; i < PUSH_STEPS; i++) {
+    ctx.fillStyle = i < push.step ? NEWS_RED : "rgba(243,243,246,0.22)";
+    ctx.fillRect(244 + i * 74, 168, 62, 38);
+  }
+  ctx.fillStyle = NEWS_WHITE;
+  ctx.font = `bold 26px ${FONT_NEWS}`;
+  ctx.fillText(
+    push.step === PUSH_STEPS ? "THE BOTTOM" : "ONE STEP DEEPER",
+    244,
+    112,
+  );
+
+  // The headline itself.
+  const size = fitWrappedSize(
+    ctx,
+    push.title,
+    W - 48,
+    3,
+    60,
+    34,
+    FONT_NEWS,
+    "bold",
+  );
+  ctx.font = `bold ${size}px ${FONT_NEWS}`;
+  ctx.fillStyle = NEWS_WHITE;
+  wrapLines(ctx, push.title, W - 48, 3).forEach((line, i) => {
+    ctx.fillText(line, 24, 260 + i * size * 1.1);
+  });
+
+  // Where you started.
+  if (push.from !== null) {
+    ctx.fillStyle = "rgba(243,243,246,0.12)";
+    ctx.fillRect(0, 404, W, 52);
+    ctx.fillStyle = "rgba(243,243,246,0.75)";
+    ctx.font = `bold 22px ${FONT_NEWS}`;
+    ctx.fillText(`YOU STARTED AT: ${push.from}`, 24, 430);
+  }
+}
+
+/** After the card: a small red bug in the corner says which step you are on. */
+function drawPushBug(ctx: CanvasRenderingContext2D, step: number): void {
+  const w = 104;
+  const h = 46;
+  const x = TV_WIDTH - w - 18;
+  const y = 18;
+  ctx.fillStyle = NEWS_RED;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = "#fff";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "center";
+  ctx.font = `bold 34px ${FONT_DISPLAY}`;
+  ctx.fillText(`${step}/${PUSH_STEPS}`, x + w / 2, y + h / 2 + 1);
+  ctx.textAlign = "left";
 }
