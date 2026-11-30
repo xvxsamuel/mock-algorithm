@@ -3,9 +3,9 @@ import PixelIcon from "./PixelIcon";
 import { Meter } from "./ScanTag";
 
 /**
- * The always-on right panel: how the next video was chosen. The pool is
- * narrowed to a few candidates, each gets a score, and one is picked. The
- * bar under it shows what the winning score was made of.
+ * Top right of the phone: how the next video was chosen. A few candidates
+ * each get a score and one is picked; the bars under them show what the
+ * winning score was made of.
  */
 function UpNext({ rail }: { rail: RailState }) {
   const total = rail.parts.reduce((sum, part) => sum + part.value, 0) || 1;
@@ -20,25 +20,6 @@ function UpNext({ rail }: { rail: RailState }) {
         <h2>UP NEXT</h2>
         <span className="scan-reason">{rail.reason}</span>
       </header>
-
-      <ol className="scan-funnel">
-        <li>
-          <b>{rail.candidates + rail.filtered}</b>
-          <small>VIDEOS</small>
-        </li>
-        <li>
-          <b>{rail.candidates}</b>
-          <small>NEW TO YOU</small>
-        </li>
-        <li>
-          <b>{rail.items.length}</b>
-          <small>SHORTLIST</small>
-        </li>
-        <li className="is-pick">
-          <b>1</b>
-          <small>CHOSEN</small>
-        </li>
-      </ol>
 
       <ol className="scan-cands">
         {rail.items.map((item) => (

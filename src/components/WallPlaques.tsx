@@ -7,11 +7,26 @@ import "./WallPlaques.css";
 /** Where the lowest plaque hangs on the front wall, above the TV. */
 const FIRST = [560, 480, -848] as const;
 const STEP = [-30, 46, 0] as const;
+/** The plate over the stack, saying what the tapes are. */
+const PLATE = [470, 722, -848] as const;
+const STEPS = 5;
 
-/** Where the first evidence pin goes on the wall left of the clock, and
-    how far along each next one is. */
-const PIN_FIRST = [-250, 625, -846] as const;
-const PIN_STEP = 120;
+/** Where the evidence pins go, between the window and the clock: three
+    in the top row, the rest under them. */
+const PIN_FIRST = [-245, 735, -846] as const;
+const PIN_STEP = 172;
+const PIN_ROW = 150;
+const PIN_ROW_LENGTH = 3;
+
+function pinAt(i: number): number[] {
+  const row = Math.floor(i / PIN_ROW_LENGTH);
+  const col = i % PIN_ROW_LENGTH;
+  return [
+    PIN_FIRST[0] + PIN_STEP * col + row * 60,
+    PIN_FIRST[1] - PIN_ROW * row - (i % 2) * 14,
+    PIN_FIRST[2],
+  ];
+}
 
 type Mark = { at: readonly number[]; size: readonly [number, number] };
 
@@ -19,7 +34,7 @@ type Mark = { at: readonly number[]; size: readonly [number, number] };
     how big they are, in hut units. */
 function marksOf(plaques: number, pins: number): Record<Anchor, Mark | null> {
   const plaqueMid = Math.max(plaques - 1, 0) / 2;
-  const pinMid = Math.max(pins - 1, 0) / 2;
+  const pinMid = Math.max(Math.min(pins, PIN_ROW_LENGTH) - 1, 0) / 2;
   return {
     phone: null,
     clock: { at: [CLOCK[0], CLOCK[1], CLOCK[2] + 22], size: [130, 130] },
@@ -39,8 +54,15 @@ function marksOf(plaques: number, pins: number): Record<Anchor, Mark | null> {
       pins === 0
         ? null
         : {
-            at: [PIN_FIRST[0] + PIN_STEP * pinMid, PIN_FIRST[1], PIN_FIRST[2]],
-            size: [PIN_STEP * pins, 90],
+            at: [
+              PIN_FIRST[0] + PIN_STEP * Math.min(pinMid, 1),
+              PIN_FIRST[1] - (PIN_ROW / 2) * (pins > PIN_ROW_LENGTH ? 1 : 0),
+              PIN_FIRST[2],
+            ],
+            size: [
+              PIN_STEP * Math.min(pins, PIN_ROW_LENGTH),
+              pins > PIN_ROW_LENGTH ? 130 + PIN_ROW : 130,
+            ],
           },
   };
 }
@@ -56,8 +78,9 @@ type WallPlaquesProps = { plaques: readonly string[]; pins?: readonly Pin[] };
 
 /**
  * Things pinned in the hut, laid out in hut units: the push ladder as
- * a stack of VHS tapes above the TV, one per step, each spine saying in
- * plain words what its videos say, the real fakes as paper evidence tags left
+ * a stack of VHS tapes above the TV under a plate saying what they are,
+ * one per step, each spine saying in plain words what its videos say,
+ * with an empty slot for the next step, the real fakes as paper evidence tags left
  * of the clock, and invisible marks on what the scan tags point at. The
  * hut puts each one where it belongs (data-at), so they stay put as you
  * look around.
@@ -90,15 +113,27 @@ const WallPlaques = forwardRef<HTMLDivElement, WallPlaquesProps>(
             </span>
           );
         })}
+        {plaques.length > 0 && (
+          <span className="tape-plate" data-at={PLATE.join(",")}>
+            WHERE YOUR FEED IS TAKING YOU
+          </span>
+        )}
+        {plaques.length > 0 && plaques.length < STEPS && (
+          <span
+            className="tape is-empty"
+            data-at={FIRST.map((v, k) => v + STEP[k] * plaques.length).join(
+              ",",
+            )}
+          >
+            <span>STEP {plaques.length + 1} OF 5</span>
+            <small>NOT YET</small>
+          </span>
+        )}
         {pins.map((pin, i) => (
           <span
             key={pin.id}
             className={i % 2 ? "evidence-pin is-tilted" : "evidence-pin"}
-            data-at={[
-              PIN_FIRST[0] + PIN_STEP * i,
-              PIN_FIRST[1] - (i % 2) * 18,
-              PIN_FIRST[2],
-            ].join(",")}
+            data-at={pinAt(i).join(",")}
           >
             <i aria-hidden="true" />
             <small>EVIDENCE {pin.number}</small>
