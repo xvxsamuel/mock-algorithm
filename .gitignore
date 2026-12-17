@@ -25,3 +25,6 @@ dist-ssr
 
 # Environment files (may contain secrets)
 .env*
+
+# Private local exhibition video clips (never pushed to public repo / GitHub Pages)
+public/media/

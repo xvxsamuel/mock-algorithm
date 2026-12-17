@@ -3,6 +3,8 @@ import { QUICK_SKIP_MS } from "./signals";
 
 /** Above this risk the engine stops exploring and plays a sure hit. */
 export const RESCUE_AT = 0.55;
+/** Minimum organic reels between churn rescues so grazers don't starve A/B slots. */
+export const RESCUE_COOLDOWN_REELS = 2;
 
 export type ExitReason =
   "skipping" | "nothing held you" | "over your plan" | "it's late";

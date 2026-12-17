@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { Advertiser } from "../data/ads";
 import { CATEGORY_COLORS } from "../data/categories";
 import { scanOf } from "../data/scans";
@@ -17,6 +17,10 @@ type VideoCardProps = {
   sponsor?: Advertiser;
   active: boolean;
   playing: boolean;
+  /** True when global sound is muted. */
+  muted?: boolean;
+  /** Ducks real video volume by -6 dB while inspecting a room object. */
+  duckAudio?: boolean;
   /** Changes every time the video is viewed again, restarting the progress bar. */
   impressionIndex: number;
   liked: boolean;
@@ -31,12 +35,14 @@ type VideoCardProps = {
   onOpenShare: () => void;
 };
 
-/** One full-screen "video" in the feed. */
+/** One full-screen "video" in the feed (supports real MP4/WebM clips or stylized fallback). */
 function VideoCard({
   video,
   sponsor,
   active,
   playing,
+  muted = false,
+  duckAudio = false,
   impressionIndex,
   liked,
   saved,
@@ -50,10 +56,32 @@ function VideoCard({
 }: VideoCardProps) {
   const [heart, setHeart] = useState<{ x: number; y: number; id: number }>();
   const tapTimer = useRef<number | undefined>(undefined);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const [from, to] = CATEGORY_COLORS[video.category];
   const sound = video.sound ?? `original sound - ${video.creator}`;
   const { face } = scanOf(video);
   const isPlaying = active && playing;
+  const hasMedia = video.mediaUrl !== undefined;
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    el.muted = muted;
+    el.volume = duckAudio ? 0.5 : 1.0;
+  }, [muted, duckAudio, hasMedia]);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    if (isPlaying) {
+      void el.play().catch(() => {
+        // Autoplay may be blocked until user gesture; handled by PICK UP PHONE gate.
+      });
+    } else {
+      el.pause();
+      if (!active) el.currentTime = 0;
+    }
+  }, [isPlaying, active, hasMedia]);
 
   // Single tap pauses, double tap likes (like on TikTok).
   function handleTap(event: MouseEvent<HTMLButtonElement>) {
@@ -72,22 +100,45 @@ function VideoCard({
   }
 
   return (
-    <article className={isPlaying ? "card is-playing" : "card"}>
+    <article
+      className={[
+        "card",
+        isPlaying ? "is-playing" : "",
+        hasMedia ? "has-media" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
       <div
         className="card-bg"
         style={{ backgroundImage: `linear-gradient(160deg, ${from}, ${to})` }}
       />
-      <div className="card-art" aria-hidden="true">
-        {video.emoji}
-      </div>
-      <p className="card-overlay">
-        <span>{video.overlay}</span>
-      </p>
-      {/* The creator, on camera: the face the engine reads. */}
-      {face !== null && (
-        <div className="card-face" aria-hidden="true">
-          {face.emoji}
-        </div>
+      {hasMedia ? (
+        <video
+          ref={videoRef}
+          className="card-video"
+          src={video.mediaUrl}
+          poster={video.posterUrl}
+          loop
+          playsInline
+          muted={muted}
+          preload={active ? "auto" : "metadata"}
+        />
+      ) : (
+        <>
+          <div className="card-art" aria-hidden="true">
+            {video.emoji}
+          </div>
+          <p className="card-overlay">
+            <span>{video.overlay}</span>
+          </p>
+          {/* The creator, on camera: the face the engine reads. */}
+          {face !== null && (
+            <div className="card-face" aria-hidden="true">
+              {face.emoji}
+            </div>
+          )}
+        </>
       )}
 
       <button

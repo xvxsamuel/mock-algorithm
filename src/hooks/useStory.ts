@@ -1,23 +1,33 @@
-import { useEffect, useState } from "react";
-import { watchRatio, type Impression } from "../algorithm/impression";
-import type { ExitReason } from "../algorithm/retention";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { cappedWatchRatio } from "../algorithm/impression";
 import type { ScoredVideo } from "../algorithm/ranking";
+import {
+  formatRungHeld,
+  livePersonaOf,
+  type PersonaId,
+} from "../algorithm/reflection";
+import {
+  COMPLETION_RATIO,
+  QUICK_SKIP_MS,
+  REWATCH_RATIO,
+} from "../algorithm/signals";
 import type { FeedSource } from "../algorithm/sources";
 import {
-  beatsBy,
+  autoAdvanceMs,
+  BEAT_ORDER,
+  BEAT_WINDOWS,
   candleOf,
   clockText,
-  co2Grams,
   darknessOf,
-  reached,
-  sideOf,
-  storyStep,
+  tvShareOf,
   type BeatId,
   type Run,
-  tvShareOf,
 } from "../algorithm/story";
-import type { Category } from "../data/categories";
-import type { Video } from "../data/videos";
+import { leanOf } from "../algorithm/rabbitHole";
+import type { SessionTelemetry } from "../algorithm/telemetry";
+import type { TvSessionBridge } from "../scene/tvScreen";
+import { CATEGORIES, type Category } from "../data/categories";
+import { MINUTES_PER_DAY } from "../data/experiments";
 import {
   CASE_FILES,
   LADDERS,
@@ -27,76 +37,120 @@ import {
 } from "../data/politics";
 import type { FeedController } from "./useFeed";
 
-/** An event tag stays up this long before the next one in line shows. */
+/** Standard event tag duration. */
 const TAG_MS = 5200;
-/** The political tags carry more to read, so they stay up longer. */
-const POLITICAL_TAG_MS = 9000;
-const POLITICAL_BEATS: ReadonlySet<string> = new Set<BeatId>([
+/** Political & A/B tags carry more to read. */
+const LONG_TAG_MS = 8200;
+/** Beats that fire without a pop-up: the rabbit hole window that opens
+    with the push already says it, so a second window would only repeat it. */
+const SILENT_BEATS: ReadonlySet<string> = new Set<BeatId>(["push"]);
+const LONG_BEATS: ReadonlySet<string> = new Set<BeatId>([
+  "test",
   "sides",
   "push",
   "deeper",
   "you",
   "steer",
 ]);
-/** The boot sweep over the room lasts this long. */
 const BOOT_MS = 1800;
-/** Each TV case file stays on this long. */
 const CASE_MS = 6000;
-/** A profile slot is marked NEW for this long after it opens. */
+const BRIDGE_MS = 5000;
 const NEW_MS = 6000;
+const AUTO_ADVANCE_IDLE_MS = 8000;
 
 /* ------------------------------------------------------------------ */
-/* What the overlay shows                                              */
+/* Overlay & Probe types                                               */
 /* ------------------------------------------------------------------ */
 
-/** Things in the room (or on screen) a tag can point at. */
+/** All 9 anchors in the room (phone + 8 hoverable room objects). */
 export type Anchor =
-  "phone" | "fire" | "clock" | "scale" | "door" | "window" | "tv";
+  | "phone"
+  | "clock"
+  | "fire"
+  | "tally"
+  | "tv"
+  | "scale"
+  | "window"
+  | "door"
+  | "body";
 
-/** A row under a tag's value: a label and a value. */
+/** The 8 interactive room objects that show hover/focus ObjectProbes. */
+export type RoomMarkAnchor = Exclude<Anchor, "phone">;
+
+export const ROOM_MARK_ANCHORS: readonly RoomMarkAnchor[] = [
+  "clock",
+  "fire",
+  "tally",
+  "tv",
+  "scale",
+  "window",
+  "door",
+  "body",
+];
+
 export type TagRow = {
   label: string;
   value: string;
 };
 
-/**
- * A pop-up tag: a name (a noun, on the plate), one big thing, and one
- * plain sentence saying why. Cyan: it learned something. Red: it is
- * doing something to you.
- */
 export type ScanTag = {
   key: string;
   anchor: Anchor;
   tone: "cyan" | "red";
-  /** What this is, as a noun: NEW NOTE, SALE, TARGET. */
   name: string;
-  /** The one big thing. */
+  /** Optional right-edge plate badge (e.g. STEP 2 OF 5). */
+  endPlate?: string;
   value: string;
-  /** Why, as one plain sentence. */
   line?: string;
-  /** 0 to 1, drawn under the value. */
   meter?: number;
+  chart?: SlotChart;
   rows?: TagRow[];
-  /** Where the box sits: a corner slot, or next to its anchor. */
   place: "right-top" | "left-low" | "near";
-  /** For "near": how far from the anchor the box sits, in px. */
   offset?: readonly [number, number];
 };
 
-/** One line of what the algorithm believes about you. */
-/** A small picture of what a profile line means. */
 export type SlotChart =
-  /** A few things, each with a bar (0 to 1). */
   | {
       kind: "bars";
       rows: { label: string; value: number; icon?: Category }[];
     }
-  /** How something went over time, oldest first (each 0 to 1). */
   | { kind: "spark"; values: number[] }
-  /** Where a value sits between two ends (0 to 1). */
   | { kind: "scale"; value: number; from: string; to: string }
-  /** A band of a range: start and end, 0 to 1, and the ends' labels. */
-  | { kind: "band"; start: number; end: number; from: string; to: string };
+  | { kind: "band"; start: number; end: number; from: string; to: string }
+  /** Two or more arms side by side, e.g. an A/B test; `win` is lit. */
+  | {
+      kind: "versus";
+      rows: readonly {
+        label: string;
+        value: number;
+        text: string;
+        win: boolean;
+      }[];
+    }
+  /** The rabbit hole in miniature. */
+  | {
+      kind: "steps";
+      level: number;
+      testing: number | null;
+      lean: number;
+      stalled: number | null;
+    }
+  /** Ad slots sold, one coin each; held ones are lit. */
+  | { kind: "coins"; sold: number; held: number }
+  /** The last few reels, lit when they were in your lane. */
+  | { kind: "cells"; cells: readonly boolean[] };
+
+/** A room object, hovered: what it stands for, one number, one picture
+    and one fact from the real world. */
+export type ProbeData = {
+  anchor: RoomMarkAnchor;
+  title: string;
+  value: string;
+  meter?: number;
+  chart?: SlotChart;
+  fact: string;
+  hot: boolean;
+};
 
 export type ProfileSlot = {
   key: string;
@@ -104,7 +158,6 @@ export type ProfileSlot = {
   value: string;
   icon?: Category;
   chart?: SlotChart;
-  /** Where on the confidence bar it opens, 0 to 1. */
   opensAt: number;
   open: boolean;
   fresh: boolean;
@@ -113,23 +166,28 @@ export type ProfileSlot = {
 
 export type ProfileState = {
   signals: number;
-  /** How sure it is about you, 0 to 1. */
   confidence: number;
-  /** Index into STAGES. */
   stage: number;
-  /** 1: it tries anything on you. 0: only more of the same. */
   explore: number;
   slots: ProfileSlot[];
-  /** The push ladder, once it knows your side: which side, and the
-      highest step you have been shown (0 to 4, -1 none yet). */
-  push: { side: Side; level: number } | null;
+  push: PushState | null;
+};
+
+/** The rabbit hole as the HUD draws it. */
+export type PushState = {
+  side: Side;
+  /** Highest confirmed step, -1 for none. */
+  level: number;
+  /** The step under test and how close it is to committing (0..1). */
+  testing: { level: number; lean: number; samples: number } | null;
+  /** It tested a step twice and you did not bite. */
+  stalled: number | null;
 };
 
 export type RailItem = {
   key: string;
   label: string;
   icon: Category;
-  /** 0 to 1, against the best candidate. */
   score: number;
   picked: boolean;
   badge: string | null;
@@ -143,11 +201,11 @@ export type RailPart = {
 };
 
 export type RailState = {
-  /** The picked video: a push step's claim, or its topic. */
   title: string;
+  /** Why it was picked: only ads and rescues get a window of their own. */
+  source: FeedSource;
   candidates: number;
   filtered: number;
-  /** Why the pick won, in a word or two. */
   reason: string;
   red: boolean;
   items: RailItem[];
@@ -155,47 +213,26 @@ export type RailState = {
 };
 
 export type RoomState = {
-  /** 0 (sunny) to 1 (dead). */
   darkness: number;
-  /** How far the TV has been shoved towards you, 0 to 1. */
+  arcProgress: number;
+  persona: PersonaId | null;
   tv: number;
   doorStep: number;
-  /** One colour per flyer under the door, oldest first: "ad" or "red". */
   flyers: ("ad" | "red")[];
-  /** One entry per video seen: scratched in red. */
   tallyRed: boolean[];
-  /** The scale on the side table: -1 left pan down, 1 right, null none. */
   scale: number | null;
   eyes: boolean;
   figures: number;
   locks: number;
-  /** How much of the candle is left, 1 to 0. */
   candle: number;
-  /** CASE FILES card on the TV, or null for the anchor. */
   caseIndex: number | null;
+  sessionBridge: TvSessionBridge | null;
 };
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
-function allImpressions(feed: FeedController): Impression[] {
-  return [...feed.history.map((entry) => entry.impression), feed.current];
-}
-
-function seenOf(feed: FeedController) {
-  return feed.items.slice(0, feed.activeIndex + 1);
-}
-
-function watchOf(feed: FeedController): (id: string) => number {
-  const impressions = allImpressions(feed);
-  return (id) =>
-    impressions
-      .filter((impression) => impression.video.id === id)
-      .reduce((sum, impression) => sum + impression.watchMs, 0);
-}
-
-/** Short names for the topics, for small labels. */
 const SHORT: Record<Category, string> = {
   comedy: "COMEDY",
   animals: "ANIMALS",
@@ -212,64 +249,89 @@ export function topicLabel(topic: Category): string {
   return SHORT[topic];
 }
 
-function seconds(ms: number): string {
-  return `${Math.round(ms / 1000)} s`;
+function topicWord(topic: Category): string {
+  const word = topicLabel(topic).toLowerCase();
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/** "a cooking video", for sentences. */
+function aVideo(topic: Category): string {
+  return topic === "animals"
+    ? "an animal video"
+    : `a ${topicLabel(topic).toLowerCase()} video`;
+}
+
+/** Each side in a word or two, short enough for a chart label. */
+const SIDE_SHORT: Record<Side, string> = { left: "NO WAR", right: "BORDERS" };
+
+/** What about you raised an ad's price, as the end of "because ...". */
+const PAID_MORE_FOR = new Map<string, string>([
+  ["restless", "you look restless"],
+  ["ready to buy", "you look ready to buy"],
+  ["16–24", "it thinks you are 16 to 24"],
+  ["over your plan", "you stayed longer than you planned"],
+]);
+
+function paidMoreFor(reason: string | undefined): string | null {
+  if (reason === undefined) return null;
+  const weakness = PAID_MORE_FOR.get(reason);
+  if (weakness !== undefined) return weakness;
+  const topic = CATEGORIES.find((category) => category === reason);
+  return topic === undefined
+    ? null
+    : `you watch ${topicLabel(topic).toLowerCase()} videos`;
+}
+
+function countOf(count: number, one: string, many: string): string {
+  return count === 1 ? one : `${count} ${many}`;
 }
 
 function percent(value: number): string {
-  return `${Math.round(value * 100)}%`;
+  return `${Math.round(Math.min(Math.max(value, 0), 1) * 100)}%`;
 }
 
-/** A video from the side test or the push ladder. */
-function isPolitical(video: Video): boolean {
-  return (
-    rungOf(video) !== null || SIDES_TEST.some((test) => test.id === video.id)
-  );
+function seenOf(feed: FeedController) {
+  return feed.items.slice(0, feed.activeIndex + 1);
 }
 
-/** The highest push step reached so far, or -1 before the push. */
-function pushLevelOf(feed: FeedController, side: Side | null): number {
-  if (side === null) return -1;
-  let level = -1;
-  for (const impression of allImpressions(feed)) {
-    const rung = rungOf(impression.video);
-    if (rung !== null && rung.side === side)
-      level = Math.max(level, rung.level);
-  }
-  return level;
-}
+/** Attention span steps as shown, longest first. */
+const ATTENTION_LABEL: Record<SessionTelemetry["attentionStep"], string> = {
+  LONG: "LONG",
+  MID: "MEDIUM",
+  SHORT: "SHORT",
+  FRAGMENTED: "VERY SHORT",
+};
+export const ATTENTION_STEPS = [
+  ATTENTION_LABEL.LONG,
+  ATTENTION_LABEL.MID,
+  ATTENTION_LABEL.SHORT,
+  ATTENTION_LABEL.FRAGMENTED,
+] as const;
+/** Honest 5-step mood ladder. */
+export const MOOD_STEPS = [
+  "CALM",
+  "RESTLESS",
+  "BORED",
+  "HOOKED",
+  "HEATED",
+] as const;
 
-function attentionOf(feed: FeedController, gone: boolean): string {
-  if (gone) return "GONE";
-  const recent = feed.history.slice(-8).map((entry) => entry.impression);
-  const average =
-    recent.reduce((sum, i) => sum + i.watchMs, 0) / Math.max(recent.length, 1);
-  if (recent.length < 3) return "???";
-  return average < 4000 ? "SHORT" : average < 8000 ? "MID" : "LONG";
-}
+const MOOD_AT: Record<string, number> = {
+  CALM: 0.1,
+  RESTLESS: 0.32,
+  BORED: 0.52,
+  HOOKED: 0.74,
+  HEATED: 0.95,
+};
 
-function moodOf(feed: FeedController, angry: boolean): string {
-  if (angry) return "ANGRY";
-  const mood = feed.traits.find((trait) => trait.key === "mood")?.value;
-  return mood === "restless"
-    ? "BORED"
-    : mood === "absorbed"
-      ? "HOOKED"
-      : "CALM";
-}
-
-/** Attention span, longest first: what the meter steps through. */
-export const ATTENTION_STEPS = ["LONG", "MID", "SHORT", "GONE"] as const;
-/** Mood, calmest first. */
-export const MOOD_STEPS = ["CALM", "BORED", "HOOKED", "ANGRY"] as const;
+export const STAGES = ["STUDY", "HOOK", "TEST", "PUSH"] as const;
 
 function ageOf(feed: FeedController): string {
-  return feed.traits.find((entry) => entry.key === "age")?.value ?? "???";
+  return feed.traits.find((entry) => entry.key === "age")?.value ?? "16–24";
 }
 
-/** The three topics it thinks you like most, as shares of the top one. */
 function topicsChart(feed: FeedController): SlotChart {
-  const top = feed.topicScores.slice(0, 3);
+  const top = feed.topicScores.filter((t) => t.name !== "news").slice(0, 3);
   const best = Math.max(top[0]?.score ?? 0, 0.001);
   return {
     kind: "bars",
@@ -281,7 +343,6 @@ function topicsChart(feed: FeedController): SlotChart {
   };
 }
 
-/** How long you stayed on each of the last videos, against 15 s. */
 function attentionChart(feed: FeedController): SlotChart {
   return {
     kind: "spark",
@@ -291,7 +352,6 @@ function attentionChart(feed: FeedController): SlotChart {
   };
 }
 
-/** The age band it guessed, on a 13 to 65 line. */
 function ageChart(value: string): SlotChart | undefined {
   const match = /(\d+)\D+(\d+)/.exec(value);
   if (match === null) return undefined;
@@ -305,177 +365,15 @@ function ageChart(value: string): SlotChart | undefined {
   };
 }
 
-const MOOD_AT: Record<string, number> = {
-  CALM: 0.1,
-  BORED: 0.35,
-  HOOKED: 0.65,
-  ANGRY: 0.95,
-};
-
-function persuadableOf(feed: FeedController): number {
-  return Math.min(
-    Math.max(Math.round(feed.influence.persuadable.score * 100), 61),
-    94,
-  );
-}
-
-type Context = {
-  run: Run;
-  /** How far the story has got (see storyStep). */
-  step: number;
-  /** The same, without rounding down: it moves smoothly. */
-  pace: number;
-  side: Side | null;
-  push: number;
-};
-
-/** The step a beat fires on, with a stand-in for beats a run leaves out. */
-function beatStep(run: Run, beat: BeatId, fallback: number): number {
-  return run.beats[beat] ?? fallback;
-}
-
-/** How far the door has crept open, 0 to 4 steps of 9°. It starts when
-    it first guesses you might leave, barely moving at first, and is at
-    its widest by the end. Smooth, not a step a video. */
-function doorOf(ctx: Context): number {
-  const { run, pace } = ctx;
-  const from = beatStep(run, "leave", Math.round(run.videos * 0.35));
-  const t = Math.min(
-    Math.max((pace - from) / Math.max(run.videos - from, 1), 0),
-    1,
-  );
-  return 4 * t * t;
-}
-
-/** Confidence reaches its top when it calls you easy to move. */
-function confidenceOf(ctx: Context): number {
-  const top = beatStep(ctx.run, "you", ctx.run.videos - 2);
-  return Math.min(Math.max(ctx.pace / Math.max(top, 1), 0), 0.96);
-}
-
-/** The four stages of the run, in order. */
-export const STAGES = ["STUDY", "HOOK", "TEST", "PUSH"] as const;
-
-/** Which stage it is at: 0 study, 1 hook, 2 test, 3 push. */
-function stageOf(ctx: Context): number {
-  const { run, step } = ctx;
-  if (!reached(run, "leave", step)) return 0;
-  if (!reached(run, "sides", step)) return 1;
-  if (!reached(run, "push", step)) return 2;
-  return 3;
-}
-
-function profileOf(
-  feed: FeedController,
-  ctx: Context,
-  fired: Partial<Record<BeatId, number>>,
-  now: number,
-): ProfileState {
-  const { run, step, side } = ctx;
-  const top = beatStep(run, "you", run.videos - 2);
-  const why = beatStep(run, "why", 3);
-  const named = beatStep(run, "named", why + 2);
-  const opens = (beat: BeatId, fallback: number) => {
-    const at = beatStep(run, beat, fallback);
-    return {
-      opensAt: Math.min(at / Math.max(top, 1), 1),
-      open: step >= at,
-      fresh: now - (fired[beat] ?? -Infinity) < NEW_MS,
-    };
-  };
-  const topTopic = feed.topicScores[0]?.name ?? "comedy";
-  const angry = reached(run, "deeper", step);
-  const slots: ProfileSlot[] = [
-    {
-      key: "topic",
-      label: "LIKES",
-      value: topicLabel(topTopic),
-      icon: topTopic,
-      chart: topicsChart(feed),
-      red: false,
-      ...opens("why", why),
-    },
-    {
-      key: "attention",
-      label: "ATTENTION SPAN",
-      value: attentionOf(feed, reached(run, "push", step)),
-      chart: attentionChart(feed),
-      red: false,
-      ...opens("test", Math.round((why + named) / 2)),
-    },
-    {
-      key: "age",
-      label: "AGE",
-      value: ageOf(feed),
-      chart: ageChart(ageOf(feed)),
-      red: false,
-      ...opens("named", named),
-    },
-    {
-      key: "mood",
-      label: "MOOD",
-      value: moodOf(feed, angry),
-      chart: {
-        kind: "scale",
-        value: MOOD_AT[moodOf(feed, angry)] ?? 0.3,
-        from: "CALM",
-        to: "ANGRY",
-      },
-      red: angry,
-      ...opens("leave", named + 1),
-    },
-    {
-      key: "side",
-      label: "SIDE",
-      value: side === null ? "???" : LADDERS[side].rungs[0].label,
-      chart:
-        side === null
-          ? undefined
-          : {
-              kind: "scale",
-              value: side === "left" ? 0.12 : 0.88,
-              from: LADDERS.left.rungs[0].label,
-              to: LADDERS.right.rungs[0].label,
-            },
-      red: true,
-      ...opens("sides", top - 4),
-    },
-    {
-      key: "persuadable",
-      label: "EASY TO PUSH",
-      value: `${persuadableOf(feed)}%`,
-      chart: {
-        kind: "scale",
-        value: persuadableOf(feed) / 100,
-        from: "STUBBORN",
-        to: "EASY",
-      },
-      red: true,
-      ...opens("you", top),
-    },
-  ];
-  const confidence = confidenceOf(ctx);
-  return {
-    signals: feed.counters.dataPoints,
-    confidence,
-    stage: stageOf(ctx),
-    explore: Math.max(1 - confidence * 1.05, 0.04),
-    slots,
-    push:
-      side !== null && slots.some((slot) => slot.key === "side" && slot.open)
-        ? { side, level: ctx.push }
-        : null,
-  };
-}
-
 /* ------------------------------------------------------------------ */
-/* Up next: the ranking behind the next video                          */
+/* Up Next rail                                                        */
 /* ------------------------------------------------------------------ */
 
 const REASON: Record<FeedSource, string> = {
   interest: "A SAFE BET",
   explore: "A WILDCARD",
-  rescue: "A RESCUE",
+  rescue: "TO KEEP YOU",
+  bridge: "A SIDE TEST",
   ad: "AN AD",
   pushed: "A PUSH",
 };
@@ -500,7 +398,7 @@ function partsOf(pick: ScoredVideo): RailPart[] {
     },
     {
       key: "extreme",
-      label: "Outrage",
+      label: "Intensity",
       value: sum((label) => label.includes("intensity")),
     },
     {
@@ -510,7 +408,7 @@ function partsOf(pick: ScoredVideo): RailPart[] {
     },
     {
       key: "bots",
-      label: "Bot boost",
+      label: "Push boost",
       value: sum((_label, from) => from === "pushed"),
     },
   ];
@@ -536,14 +434,19 @@ function railOf(feed: FeedController): RailState | null {
             ? LADDERS[rung.side].rungs[rung.level].label
             : topicLabel(entry.video.category),
         icon: entry.video.category,
-        score: Math.max((entry.score - floor) / (best - floor), 0.04),
+        score: Math.max(
+          (entry.score - floor) / Math.max(best - floor, 0.01),
+          0.04,
+        ),
         picked,
         badge:
           rung !== null
             ? `STEP ${rung.level + 1} OF 5`
             : picked && ranking.source === "explore"
               ? "RANDOM PICK"
-              : null,
+              : picked && next.expVariant !== undefined
+                ? `TEST ${next.expVariant}`
+                : null,
         red: picked && (red || rung !== null),
       };
     })
@@ -557,6 +460,7 @@ function railOf(feed: FeedController): RailState | null {
     candidates: ranking.candidates,
     filtered: ranking.filteredOut,
     reason: REASON[ranking.source],
+    source: ranking.source,
     red,
     items,
     parts: partsOf(ranking.pick),
@@ -564,16 +468,131 @@ function railOf(feed: FeedController): RailState | null {
 }
 
 /* ------------------------------------------------------------------ */
-/* Event tags                                                          */
+/* Behavioral Trigger Evaluation & Honest Dynamic Beat Copy            */
 /* ------------------------------------------------------------------ */
 
-/** The tag a beat puts up, as it read when the beat fired. */
-function tagOf(
+function beatTriggered(
   beat: BeatId,
   feed: FeedController,
-  ctx: Context,
-): ScanTag | null {
-  const impressions = allImpressions(feed);
+  arcP: number,
+): boolean {
+  const win = BEAT_WINDOWS[beat];
+  if (arcP >= win.fallbackAt) return true;
+  if (arcP < win.eligibleAt) return false;
+  const finished = feed.history.map((h) => h.impression);
+  const last = finished.at(-1);
+  const { telemetry } = feed;
+
+  switch (beat) {
+    case "tracking":
+      return finished.length >= 2 || feed.sessionMs >= 18_000;
+    case "why":
+      return finished.some(
+        (i) =>
+          cappedWatchRatio(i) >= COMPLETION_RATIO ||
+          cappedWatchRatio(i) >= REWATCH_RATIO ||
+          i.interactions.liked ||
+          i.interactions.saved,
+      );
+    case "test":
+      return (
+        telemetry.exp1.status === "decided" ||
+        finished.some(
+          (i) =>
+            (i.source === "explore" && i.watchMs < QUICK_SKIP_MS) ||
+            i.interactions.notInterested,
+        )
+      );
+    case "named":
+      return (
+        telemetry.profileConfidence >= 0.45 ||
+        finished.some(
+          (i) =>
+            i.interactions.commentsOpened ||
+            i.interactions.followed ||
+            i.interactions.shared,
+        )
+      );
+    case "leave":
+      return telemetry.skipStreak >= 3 || telemetry.exitRisk >= 0.48;
+    case "sold":
+      return finished.some((i) => i.source === "ad");
+    case "sides": {
+      const seenIds = new Set(finished.map((i) => i.video.id));
+      return seenIds.has(SIDES_TEST[0].id) && seenIds.has(SIDES_TEST[1].id);
+    }
+    case "push":
+      return (
+        telemetry.metrics.p_held >= 1 ||
+        (last !== undefined &&
+          last.video.intensity >= 0.75 &&
+          last.watchMs >= 4500)
+      );
+    case "deeper":
+      return telemetry.feedNarrowing >= 0.35 || telemetry.metrics.p_held >= 2;
+    case "you":
+      return (
+        telemetry.persuadability >= 0.45 ||
+        telemetry.metrics.p_held >= 3 ||
+        telemetry.metrics.k_push >= 0.65
+      );
+    case "steer":
+      return arcP >= win.eligibleAt;
+  }
+}
+
+/** Average watch per arm of the live A/B test, in ms. */
+function armsOf(feed: FeedController): { a: number; b: number } {
+  const sum = { A: 0, B: 0 };
+  const count = { A: 0, B: 0 };
+  for (const { impression } of feed.history) {
+    const arm = impression.expVariant;
+    if (arm === undefined) continue;
+    sum[arm] += impression.watchMs;
+    count[arm] += 1;
+  }
+  return {
+    a: count.A === 0 ? 0 : sum.A / count.A,
+    b: count.B === 0 ? 0 : sum.B / count.B,
+  };
+}
+
+/** Two arms as bars against the longer one. */
+function versus(
+  rows: readonly { label: string; ms: number; win: boolean }[],
+): SlotChart {
+  const top = Math.max(...rows.map((row) => row.ms), 1);
+  return {
+    kind: "versus",
+    rows: rows.map((row) => ({
+      label: row.label,
+      value: row.ms / top,
+      text: `${(row.ms / 1000).toFixed(1)}S`,
+      win: row.win,
+    })),
+  };
+}
+
+function stepsChart(feed: FeedController): SlotChart {
+  const hole = feed.telemetry.rabbitHole;
+  return {
+    kind: "steps",
+    level: hole.confirmed,
+    testing: hole.halted ? null : (hole.trial?.level ?? null),
+    lean: leanOf(hole),
+    stalled: hole.halted ? (hole.log.at(-1)?.level ?? null) : null,
+  };
+}
+
+/*
+ * One pop-up per beat. Each says what happened in a few words and shows the
+ * evidence as a picture; a sentence only where a picture cannot carry it.
+ */
+function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
+  const { telemetry } = feed;
+  const { metrics, exp1 } = telemetry;
+  const topCat = telemetry.topTopic ?? feed.topicScores[0]?.name ?? "comedy";
+
   switch (beat) {
     case "tracking":
       return {
@@ -581,140 +600,226 @@ function tagOf(
         anchor: "phone",
         tone: "cyan",
         name: "NEW FILE",
-        value: "24 notes a second",
-        line: "You opened the app. It started writing down everything you do.",
+        value: "24 NOTES A SECOND",
+        line: "It writes down what you watch, for how long, and what you skip.",
         place: "right-top",
       };
-    case "why": {
-      const top = feed.topicScores[0]?.name ?? "comedy";
-      const finished = Math.max(
-        impressions.filter(
-          (i) => i.video.category === top && watchRatio(i) >= 0.85,
-        ).length,
-        1,
-      );
+    case "why":
       return {
         key: beat,
-        anchor: "phone",
+        anchor: "tally",
         tone: "cyan",
         name: "NEW NOTE",
-        value: `Likes: ${topicWord(top)}`,
-        line: `You watched ${finished === 1 ? "one" : finished} ${topicWord(top).toLowerCase()} ${finished === 1 ? "video" : "videos"} to the end, so it wrote that down.`,
+        value: `LIKES ${topicLabel(topCat)}`,
+        chart: topicsChart(feed),
         place: "right-top",
       };
-    }
     case "test": {
-      const scored = feed.topicScores.filter((s) => s.name !== "news");
-      const worst = scored[scored.length - 1]?.name ?? "travel";
-      return {
-        key: beat,
-        anchor: "phone",
-        tone: "cyan",
-        name: "TEST RESULT",
-        value: `${topicWord(worst)}: dropped`,
-        line: "It slipped in something new. You skipped it, so it stops trying.",
-        place: "right-top",
-      };
-    }
-    case "named": {
-      const recent = feed.history.slice(-8).map((entry) => entry.impression);
-      const average =
-        recent.reduce((sum, i) => sum + i.watchMs, 0) /
-        Math.max(recent.length, 1);
-      return {
-        key: beat,
-        anchor: "phone",
-        tone: "cyan",
-        name: "NEW NOTE",
-        value: `Age: ${ageOf(feed)}`,
-        line: `A guess from what you watch, and how long. You stay ${seconds(average)} on a video.`,
-        place: "right-top",
-      };
-    }
-    case "leave": {
-      const risk = Math.max(feed.exitRisk.value, 0.62);
-      return {
-        key: beat,
-        anchor: "phone",
-        tone: "red",
-        name: "EXIT WARNING",
-        value: `${percent(risk)} chance you leave`,
-        meter: risk,
-        line: `${EXIT_WHY[feed.exitRisk.reason ?? "skipping"]} The next video is its surest hit.`,
-        place: "right-top",
-      };
-    }
-    case "sold": {
-      const sale = [...feed.market.sales]
-        .reverse()
-        .find((entry) => entry.kind === "ad");
-      const brand = sale?.brand ?? "Glowlab";
-      const because = sale?.because[0] ?? "ready to buy";
-      return {
-        key: beat,
-        anchor: "phone",
-        tone: "red",
-        name: "SALE",
-        value: `€${(sale?.price ?? 0.012).toFixed(3)}`,
-        line: `${brand} bought your next 10 seconds. It paid extra because you look ${because}.`,
-        place: "right-top",
-      };
-    }
-    case "sides": {
-      const watch = watchOf(feed);
-      const a = watch(SIDES_TEST[0].id);
-      const b = watch(SIDES_TEST[1].id);
-      const side = ctx.side ?? "right";
-      const times = (Math.max(a, b) / Math.max(Math.min(a, b), 500)).toFixed(1);
+      if (exp1.status === "decided") {
+        const arms = armsOf(feed);
+        const kept = exp1.decision === "kept_B";
+        return {
+          key: beat,
+          anchor: "scale",
+          tone: kept ? "red" : "cyan",
+          name: "TEST ON YOU",
+          value: "CALM OR INTENSE?",
+          chart: versus([
+            { label: "CALM", ms: arms.a, win: exp1.decision === "kept_A" },
+            { label: "INTENSE", ms: arms.b, win: kept },
+          ]),
+          line: `It took turns showing you calm and intense videos. ${
+            kept
+              ? "The intense ones kept you longer, so you will get more of them."
+              : exp1.decision === "kept_A"
+                ? "The calm ones kept you longer, so it holds back for now."
+                : "Neither kind kept you clearly longer."
+          }`,
+          place: "right-top",
+        };
+      }
+      const skippedExp = feed.history
+        .map((h) => h.impression)
+        .find((i) => i.source === "explore" && i.watchMs < QUICK_SKIP_MS);
+      if (skippedExp !== undefined) {
+        return {
+          key: beat,
+          anchor: "scale",
+          tone: "cyan",
+          name: "TEST RESULT",
+          value: `LESS ${topicLabel(skippedExp.video.category)}`,
+          chart: versus([
+            {
+              label: topicLabel(topCat).slice(0, 7),
+              ms: telemetry.receipts.avgWatchMs,
+              win: true,
+            },
+            {
+              label: topicLabel(skippedExp.video.category).slice(0, 7),
+              ms: skippedExp.watchMs,
+              win: false,
+            },
+          ]),
+          line: `It tried ${aVideo(skippedExp.video.category)} on you. You skipped it, so it will show you fewer.`,
+          place: "right-top",
+        };
+      }
       return {
         key: beat,
         anchor: "scale",
         tone: "cyan",
         name: "TEST RESULT",
-        value: `Your side: ${sideWord(side)}`,
-        line: `It showed you both sides. You watched this one ${times} times longer.`,
+        value: `STILL ${topicLabel(topCat)}`,
+        line: `It keeps trying other topics on you. So far you stay longest on ${topicLabel(topCat).toLowerCase()}.`,
+        place: "right-top",
+      };
+    }
+    case "named": {
+      const age = ageOf(feed);
+      return {
+        key: beat,
+        anchor: "window",
+        tone: "cyan",
+        name: "NEW NOTE",
+        value: `AGE ${age}`,
+        chart: ageChart(age),
+        line: "A guess from the topics you watch.",
+        place: "right-top",
+      };
+    }
+    case "leave": {
+      const risk = telemetry.exitRisk;
+      const high = risk >= 0.48 || telemetry.skipStreak >= 3;
+      return {
+        key: beat,
+        anchor: "door",
+        tone: high ? "red" : "cyan",
+        name: high ? "EXIT WARNING" : "EXIT CHECK",
+        value: `${percent(risk)} CHANCE YOU LEAVE`,
+        meter: risk,
+        line: high
+          ? "So next it plays the video it is surest you will watch."
+          : "When this gets high, it plays a video it is sure you will watch.",
+        place: "right-top",
+      };
+    }
+    case "sold": {
+      const sales = feed.market.sales.filter((entry) => entry.kind === "ad");
+      const sale = sales.at(-1);
+      if (sale === undefined) {
+        return {
+          key: beat,
+          anchor: "door",
+          tone: "red",
+          name: "FOR SALE",
+          value: "YOUR NEXT AD",
+          line: "Advertisers bid for the space between your videos. The more it knows about you, the more they pay.",
+          place: "right-top",
+        };
+      }
+      const reason = paidMoreFor(sale.because.at(-1));
+      return {
+        key: beat,
+        anchor: "door",
+        tone: "red",
+        name: "SOLD",
+        value: `€${sale.price.toFixed(3)}`,
+        chart: {
+          kind: "coins",
+          sold: sales.length,
+          held: metrics.adHeldCount,
+        },
+        line: `${sale.brand} paid this to show you one ad.${
+          reason === null ? "" : ` It paid more because ${reason}.`
+        }`,
+        place: "right-top",
+      };
+    }
+    case "sides": {
+      const { sidesPull: pull, sidesSeen } = telemetry.rabbitHole;
+      const ms = (s: Side) =>
+        pull[s] * LADDERS[s].rungs[0].videos[0].durationSec * 1000;
+      return {
+        key: beat,
+        anchor: "scale",
+        tone: side === null ? "cyan" : "red",
+        name: "SIDE TEST",
+        value:
+          side === null
+            ? "NO SIDE YET"
+            : `SIDE: ${LADDERS[side].rungs[0].label}`,
+        chart: versus([
+          { label: SIDE_SHORT.left, ms: ms("left"), win: side === "left" },
+          { label: SIDE_SHORT.right, ms: ms("right"), win: side === "right" },
+        ]),
+        line:
+          side !== null
+            ? "It showed you one video from each side. You stayed longer on this one."
+            : sidesSeen >= 2
+              ? "It showed you one video from each side and you skipped both."
+              : "It shows you one video from each side to see which you stay on.",
         place: "right-top",
       };
     }
     case "push": {
-      const ladder = LADDERS[ctx.side ?? "right"];
-      const level = Math.max(ctx.push, 1);
+      const hole = telemetry.rabbitHole;
+      const ladder = side === null ? null : LADDERS[side];
+      const focus = hole.trial?.level ?? Math.max(hole.confirmed, 0);
       return {
         key: beat,
         anchor: "tv",
         tone: "red",
-        name: `RABBIT HOLE, STEP ${level + 1}`,
-        value: ladder.rungs[level].title,
-        line: `Step ${level} kept you watching, so it went one step further.`,
+        name: "RABBIT HOLE",
+        endPlate:
+          hole.trial !== null && !hole.halted
+            ? `TESTING STEP ${hole.trial.level + 1}`
+            : formatRungHeld(hole.confirmed),
+        value:
+          ladder === null
+            ? `HOTTER ${topicLabel(topCat)}`
+            : ladder.rungs[focus].title,
+        chart: stepsChart(feed),
         place: "right-top",
       };
     }
     case "deeper": {
-      const recent = seenOf(feed).slice(-10);
-      const political = recent.filter(
-        (item) => rungOf(item.video) !== null,
-      ).length;
+      const last10 = seenOf(feed).slice(-10);
+      const cells = last10.map(
+        (item) => item.video.category === topCat || rungOf(item.video) !== null,
+      );
+      const every = Math.max(
+        Math.round(1 / Math.max(feed.upNext.ranking.explorationRate, 0.05)),
+        2,
+      );
+      const political = last10.some((item) => rungOf(item.video) !== null);
       return {
         key: beat,
         anchor: "tv",
         tone: "red",
-        name: "TUNNEL VISION",
-        value: `${political} of your last 10 videos`,
-        meter: political / 10,
-        line: "All political, and you never searched for one. Anger keeps you watching longest.",
+        name: "MORE OF THE SAME",
+        value: `${cells.filter(Boolean).length} OF YOUR LAST ${last10.length}`,
+        chart: { kind: "cells", cells },
+        line: `That is how many were about ${topicLabel(topCat).toLowerCase()}${
+          political ? " or politics" : ""
+        }. A new topic comes up about once in ${every} videos.`,
         place: "right-top",
       };
     }
     case "you": {
-      const easy = persuadableOf(feed);
+      const easy = telemetry.persuadability >= 0.45;
       return {
         key: beat,
         anchor: "window",
-        tone: "red",
-        name: "TARGET",
-        value: `Easy to push: ${easy}%`,
-        meter: easy / 100,
-        line: "You stayed longest on the angriest videos. People who pay for reach want you.",
+        tone: easy ? "red" : "cyan",
+        name: easy ? "TARGET" : "NEW NOTE",
+        value: `EASY TO PUSH: ${percent(telemetry.persuadability)}`,
+        chart: {
+          kind: "scale",
+          value: telemetry.persuadability,
+          from: "STUBBORN",
+          to: "EASY",
+        },
+        line: "Its guess at how easily your mind can be changed.",
         place: "left-low",
       };
     }
@@ -724,31 +829,120 @@ function tagOf(
         anchor: "tv",
         tone: "red",
         name: "REAL CASES",
-        value: `${CASE_FILES.length} elections`,
-        line: "The same machine has been pointed at real voters. Watch the TV.",
+        value: "REAL ELECTIONS",
+        line: "Feeds have pushed real voters the same way. The TV now shows the cases.",
         place: "right-top",
       };
   }
 }
 
-/** Why it thinks you are about to leave, as the start of a sentence. */
-const EXIT_WHY: Record<ExitReason, string> = {
-  skipping: "You are skipping fast.",
-  "nothing held you": "Nothing has held you for a while.",
-  "over your plan": "You are past the time you meant to spend.",
-  "it's late": "It is late.",
-};
+/* ------------------------------------------------------------------ */
+/* 8 Interactive Room Object Probes                                    */
+/* ------------------------------------------------------------------ */
 
-/** A topic as a word in a sentence: "News". */
-function topicWord(topic: Category): string {
-  const word = topicLabel(topic).toLowerCase();
-  return word.charAt(0).toUpperCase() + word.slice(1);
-}
+function buildProbes(
+  feed: FeedController,
+  room: RoomState,
+  side: Side | null,
+  activeMs: number,
+): Record<RoomMarkAnchor, ProbeData> {
+  const { telemetry } = feed;
+  const { metrics } = telemetry;
+  const dayHour = 15 + 8.92 * room.darkness;
+  const hh = Math.floor(dayHour) % 24;
+  const mm = Math.floor((dayHour % 1) * 60);
+  const hutClock = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+  const redTallies = room.tallyRed.filter(Boolean).length;
+  const adSales = feed.market.sales.filter((s) => s.kind === "ad");
+  const hole = telemetry.rabbitHole;
 
-/** A side as a word in a sentence: "Border control". */
-function sideWord(side: Side): string {
-  const word = LADDERS[side].rungs[0].label.toLowerCase();
-  return word.charAt(0).toUpperCase() + word.slice(1);
+  return {
+    clock: {
+      anchor: "clock",
+      title: "THE CLOCK",
+      value: `${clockText(activeMs)} OF SCROLLING`,
+      meter: room.arcProgress,
+      fact: `The clock on the wall runs fast: in here it is already ${hutClock}. In a 2025 study, people used TikTok for ${MINUTES_PER_DAY} minutes a day.`,
+      hot: room.arcProgress >= 0.7,
+    },
+    fire: {
+      anchor: "fire",
+      title: "THE STOVE",
+      value: `ATTENTION SPAN: ${ATTENTION_LABEL[telemetry.attentionStep]}`,
+      chart: attentionChart(feed),
+      fact: "The fire burns down as you scroll. Each bar is how long you stayed on one of your last videos.",
+      hot: telemetry.attentionStep === "FRAGMENTED" || room.candle <= 0.25,
+    },
+    tally: {
+      anchor: "tally",
+      title: "THE TALLY",
+      value: countOf(room.tallyRed.length, "1 VIDEO WATCHED", "VIDEOS WATCHED"),
+      chart:
+        redTallies > 0
+          ? { kind: "cells", cells: room.tallyRed.slice(-12) }
+          : undefined,
+      fact:
+        redTallies > 0
+          ? "One mark for every video. The red ones are political or very intense videos."
+          : "One mark for every video. The feed never runs out of them.",
+      hot: redTallies > 0 || metrics.r_skip >= 0.5,
+    },
+    tv: {
+      anchor: "tv",
+      title: "THE TV",
+      value:
+        side === null
+          ? "NO SIDE PICKED YET"
+          : hole.halted
+            ? "IT STOPPED PUSHING"
+            : hole.trial !== null
+              ? `TESTING STEP ${hole.trial.level + 1} OF 5`
+              : `RABBIT HOLE: ${formatRungHeld(metrics.p_held)}`,
+      // How far the TV has come towards you.
+      meter: room.tv,
+      fact:
+        side === null
+          ? "It plays ordinary news until the feed has worked out which side you lean to."
+          : hole.halted
+            ? "You did not watch the next step, so the news stays where it is."
+            : "With every step the news gets more extreme and the TV moves closer to you.",
+      hot: metrics.p_held >= 1,
+    },
+    scale: {
+      anchor: "scale",
+      title: "THE SCALES",
+      value: `€${feed.market.earned.toFixed(3)} EARNED FROM YOU`,
+      chart:
+        adSales.length > 0
+          ? { kind: "coins", sold: adSales.length, held: metrics.adHeldCount }
+          : undefined,
+      fact: "Advertisers bid for every ad you see, about €4 to €9 per 1,000 views on TikTok. What the app knows about you raises the price.",
+      hot: adSales.length >= 2 || metrics.adHeldCount >= 1,
+    },
+    window: {
+      anchor: "window",
+      title: "THE WINDOW",
+      value: `IT KNOWS YOU ${percent(telemetry.profileConfidence)}`,
+      meter: telemetry.profileConfidence,
+      fact: "Other websites also send TikTok what you do on them, even if you have no account.",
+      hot: room.eyes || telemetry.persuadability >= 0.55,
+    },
+    door: {
+      anchor: "door",
+      title: "THE DOOR",
+      value: `${percent(telemetry.exitRisk)} CHANCE YOU LEAVE`,
+      meter: telemetry.exitRisk,
+      fact: "When you look ready to leave, the feed plays a video it is sure you will watch.",
+      hot: telemetry.exitRisk >= 0.5 || room.locks > 0,
+    },
+    body: {
+      anchor: "body",
+      title: "YOUR HANDS",
+      value: `${telemetry.receipts.co2Grams.toFixed(1)} G OF CO2`,
+      fact: "Scrolling causes about 1 gram of CO2 a minute. Most of it comes from making the phone and from the network.",
+      hot: false,
+    },
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -757,218 +951,514 @@ function sideWord(side: Side): string {
 
 type Fired = {
   at: number;
-  /** The tag this beat put up, as it read when it fired. */
-  tag: ScanTag | null;
+  tag: ScanTag;
+};
+
+type RoomSnap = {
+  tv: number;
+  flyers: number;
+  locks: number;
+  eyes: boolean;
+  scale: number | null;
+  redTallies: number;
+};
+
+const EMPTY_SNAP: RoomSnap = {
+  tv: 0,
+  flyers: 0,
+  locks: 0,
+  eyes: false,
+  scale: null,
+  redTallies: 0,
 };
 
 type Track = {
-  step: number;
   fired: Partial<Record<BeatId, Fired>>;
+  livePersona: PersonaId | null;
+  pings: Partial<Record<RoomMarkAnchor, number>>;
+  snap: RoomSnap;
 };
 
 export type StoryState = ReturnType<typeof useStory>;
 
-/**
- * Runs the storyboard over the feed: fires the beats as the story moves,
- * puts up one scan tag at a time, moves a watched video on, ends the run after the last video,
- * and says what the overlay and the room should show.
- */
-export function useStory(feed: FeedController, run: Run, waiting: boolean) {
+export function useStory(
+  feed: FeedController,
+  run: Run,
+  waiting: boolean,
+  hoveringRoom = false,
+) {
   const [now, setNow] = useState(() => Date.now());
   const [track, setTrack] = useState<Track>({
-    step: -1,
     fired: {},
+    livePersona: null,
+    pings: {},
+    snap: EMPTY_SNAP,
   });
+  const lastPointerAt = useRef(0);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 150);
     return () => window.clearInterval(timer);
   }, []);
 
-  const index = feed.activeIndex;
-  const maxIndex = feed.items.length - 2;
-  const watched = allImpressions(feed).reduce(
-    (sum, impression) => sum + impression.watchMs,
-    0,
-  );
-  const step = storyStep(run, maxIndex, watched);
-  const side = reached(run, "sides", step) ? sideOf(watchOf(feed)) : null;
-  const push = pushLevelOf(feed, side);
-  const pace = Math.min(maxIndex, watched / run.stepMs);
-  const ctx: Context = { run, step, pace, side, push };
+  useEffect(() => {
+    lastPointerAt.current = Date.now();
+    const touch = () => {
+      lastPointerAt.current = Date.now();
+    };
+    window.addEventListener("pointermove", touch, { passive: true });
+    window.addEventListener("pointerdown", touch, { passive: true });
+    window.addEventListener("keydown", touch);
+    window.addEventListener("wheel", touch, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", touch);
+      window.removeEventListener("pointerdown", touch);
+      window.removeEventListener("keydown", touch);
+      window.removeEventListener("wheel", touch);
+    };
+  }, []);
+
   const ended = feed.ended;
   const live = !waiting && !ended;
+  const arcP = feed.arcProgress;
+  const { telemetry } = feed;
+  const { metrics, exp1 } = telemetry;
+  const side = feed.polSide;
+  const pushHeld = metrics.p_held;
 
-  // Each new story step fires its beats. Kept as state from the last
-  // render, the way React suggests, not in an effect.
-  if (live && step !== track.step) {
-    const fired = { ...track.fired };
-    for (const beat of beatsBy(run, step)) {
-      if (fired[beat] !== undefined) continue;
-      fired[beat] = { at: now, tag: tagOf(beat, feed, ctx) };
+  // Evaluate hybrid behavioral triggers & live persona hysteresis
+  const nextFired: Partial<Record<BeatId, Fired>> = { ...track.fired };
+  let firedChanged = false;
+  if (live) {
+    for (const beat of BEAT_ORDER) {
+      if (nextFired[beat] !== undefined) continue;
+      if (beatTriggered(beat, feed, arcP)) {
+        nextFired[beat] = { at: now, tag: tagOf(beat, feed, side) };
+        firedChanged = true;
+      }
     }
-    setTrack({ ...track, step, fired });
   }
+  const nextPersona = livePersonaOf(track.livePersona, telemetry.scores, arcP);
 
-  // One tag at a time: each waits for the one before it.
-  const queue: { tag: ScanTag; at: number }[] = [];
-  for (const fired of Object.values(track.fired)) {
-    if (fired?.tag) queue.push({ tag: fired.tag, at: fired.at });
-  }
-  queue.sort((a, b) => a.at - b.at);
-  let free = 0;
-  let showing: ScanTag[] = [];
-  for (const { tag, at } of queue) {
-    const start = Math.max(at, free);
-    free = start + (POLITICAL_BEATS.has(tag.key) ? POLITICAL_TAG_MS : TAG_MS);
-    if (now >= start && now < free) showing = [tag];
-  }
-  const bootAt = track.fired.tracking?.at;
-  const booting = bootAt !== undefined && now - bootAt < BOOT_MS;
-
-  const firedAt: Partial<Record<BeatId, number>> = {};
-  for (const [beat, fired] of Object.entries(track.fired)) {
-    if (fired) firedAt[beat as BeatId] = fired.at;
-  }
-  const profile = profileOf(feed, ctx, firedAt, now);
-  const rail = reached(run, "tracking", step) ? railOf(feed) : null;
-
-  // The room.
+  // Room state computation
   const seen = seenOf(feed);
-  const darkness = ended ? 1 : darknessOf(run, step, push);
+  const darkness = ended ? 1 : darknessOf(arcP, pushHeld);
   const flyers: RoomState["flyers"] = [];
   for (const item of seen) {
     if (item.auction !== null) flyers.push("ad");
     const rung = rungOf(item.video);
-    if (rung !== null && rung.level >= 3) {
-      flyers.push("red");
-    }
+    if (rung !== null && rung.level >= 3) flyers.push("red");
   }
-  const deep = reached(run, "deeper", step);
-  const tallyRed = seen.map((item) => deep && rungOf(item.video) !== null);
-  const steerAt = run.beats.steer;
-  const steering = steerAt !== null && step >= steerAt;
-  // The TV runs the real cases from the steer beat, and again from the
-  // first one once the phone dies.
-  const casesSince = ended ? feed.endedAt : (track.fired.steer?.at ?? null);
+  const deeperFired = nextFired.deeper !== undefined;
+  const tallyRed = seen.map(
+    (item) =>
+      deeperFired &&
+      (rungOf(item.video) !== null || item.video.intensity >= 0.75),
+  );
+  const redCount = tallyRed.filter(Boolean).length;
+  const steering = nextFired.steer !== undefined;
+  const steerAt = nextFired.steer?.at ?? null;
+
+  // TV: the first 5s of the ending list what the feed did in this session,
+  // then the real cases. With nothing to list, the cases start at once.
+  const sessionLabels: string[] = [];
+  if (telemetry.feedNarrowing >= 0.25)
+    sessionLabels.push("SHOWED YOU MORE OF THE SAME");
+  if (feed.organicRescues > 0)
+    sessionLabels.push("KEPT YOU WHEN YOU WERE ABOUT TO LEAVE");
+  if (exp1.status === "decided")
+    sessionLabels.push("TESTED CALM AGAINST INTENSE VIDEOS");
+  if (metrics.adCount > 0)
+    sessionLabels.push(
+      `SOLD ${countOf(metrics.adCount, "ONE AD", "ADS")} AIMED AT YOU`,
+    );
+  if (metrics.pushCount > 0)
+    sessionLabels.push("TRIED POLITICAL VIDEOS ON YOU");
+  const bridgeMs = sessionLabels.length > 0 ? BRIDGE_MS : 0;
+  const sinceEndMs =
+    ended && feed.endedAt !== null ? Math.max(now - feed.endedAt, 0) : 0;
+  const sessionBridge: TvSessionBridge | null =
+    ended && sinceEndMs < bridgeMs
+      ? { labels: sessionLabels.slice(0, 4) }
+      : null;
+
+  const casesSince =
+    ended && feed.endedAt !== null ? feed.endedAt + bridgeMs : steerAt;
   const caseCount = run.cases.length;
   const caseIndex =
-    (steering || ended) && casesSince !== null && caseCount > 0
+    sessionBridge === null &&
+    (steering || ended) &&
+    casesSince !== null &&
+    caseCount > 0
       ? run.cases[
           Math.floor(Math.max(now - casesSince, 0) / CASE_MS) % caseCount
         ]
       : null;
+
+  const doorT = Math.min(Math.max((arcP - 0.36) / 0.64, 0), 1);
+  const steerRamp = steering
+    ? Math.min(7, 2 + Math.floor(Math.max((arcP - 0.84) / 0.03, 0)))
+    : 0;
+  const scaleVal =
+    nextFired.sides === undefined || side === null
+      ? null
+      : side === "right"
+        ? 1
+        : -1;
+  const hole = telemetry.rabbitHole;
+  const tvStep = tvShareOf(pushHeld);
+  const tvVal = tvShareOf(pushHeld, leanOf(hole));
+  const eyesVal = nextFired.you !== undefined || ended;
+
+  // Detect room-object shifts to trigger 1.5s Room Shift Pings
+  const nextPings = { ...track.pings };
+  let pingChanged = false;
+  let nextSnap = track.snap;
+  if (live) {
+    const snap = track.snap;
+    if (tvStep > snap.tv) {
+      nextPings.tv = now;
+      pingChanged = true;
+    }
+    if (flyers.length > snap.flyers) {
+      nextPings.door = now;
+      pingChanged = true;
+    }
+    if (steerRamp > snap.locks) {
+      nextPings.window = now;
+      nextPings.door = now;
+      pingChanged = true;
+    }
+    if (eyesVal && !snap.eyes) {
+      nextPings.window = now;
+      pingChanged = true;
+    }
+    if (scaleVal !== null && scaleVal !== snap.scale) {
+      nextPings.scale = now;
+      pingChanged = true;
+    }
+    if (redCount > snap.redTallies) {
+      nextPings.tally = now;
+      pingChanged = true;
+    }
+    if (
+      tvStep !== snap.tv ||
+      flyers.length !== snap.flyers ||
+      steerRamp !== snap.locks ||
+      eyesVal !== snap.eyes ||
+      scaleVal !== snap.scale ||
+      redCount !== snap.redTallies
+    ) {
+      nextSnap = {
+        tv: tvStep,
+        flyers: flyers.length,
+        locks: steerRamp,
+        eyes: eyesVal,
+        scale: scaleVal,
+        redTallies: redCount,
+      };
+    }
+  }
+
+  if (
+    firedChanged ||
+    nextPersona !== track.livePersona ||
+    pingChanged ||
+    nextSnap !== track.snap
+  ) {
+    setTrack({
+      fired: nextFired,
+      livePersona: nextPersona,
+      pings: nextPings,
+      snap: nextSnap,
+    });
+  }
+
   const room: RoomState = {
     darkness,
-    tv: tvShareOf(push),
-    doorStep: ended ? 4 : doorOf(ctx),
+    arcProgress: arcP,
+    persona: ended ? telemetry.persona.id : track.livePersona,
+    tv: tvVal,
+    doorStep: ended ? 4 : 4 * doorT * doorT,
     flyers,
     tallyRed,
-    scale: side === null ? null : side === "right" ? 1 : -1,
-    eyes: reached(run, "you", step) || ended,
-    figures: steering ? Math.min(7, 2 + step - (steerAt ?? 0)) : 0,
-    locks: steering ? Math.min(7, 2 + step - (steerAt ?? 0)) : 0,
-    candle: candleOf(run, step, ended),
+    scale: scaleVal,
+    eyes: eyesVal,
+    figures: steerRamp,
+    locks: steerRamp,
+    candle: candleOf(arcP, ended),
     caseIndex,
+    sessionBridge,
   };
 
-  // Waiting holds the video and the clock.
+  // Tag display queue (preempts after 2800ms if a newer urgent beat fires)
+  const queue: { tag: ScanTag; at: number }[] = [];
+  for (const fired of Object.values(track.fired)) {
+    if (fired?.tag && !SILENT_BEATS.has(fired.tag.key)) {
+      queue.push({ tag: fired.tag, at: fired.at });
+    }
+  }
+  queue.sort((a, b) => a.at - b.at);
+  let free = 0;
+  let showing: ScanTag[] = [];
+  for (let i = 0; i < queue.length; i++) {
+    const { tag, at } = queue[i];
+    const start = Math.max(at, free);
+    const dur = LONG_BEATS.has(tag.key) ? LONG_TAG_MS : TAG_MS;
+    const nextItem = queue[i + 1];
+    const end =
+      nextItem !== undefined && nextItem.at < start + dur
+        ? Math.max(start + 2800, nextItem.at)
+        : start + dur;
+    free = end;
+    if (now >= start && now < end) showing = [tag];
+  }
+
+  const bootAt = track.fired.tracking?.at;
+  const booting = bootAt !== undefined && now - bootAt < BOOT_MS;
+
+  // Profile panel state (100% honest numbers)
+  const openSlot = (beat: BeatId) => ({
+    opensAt: BEAT_WINDOWS[beat].fallbackAt,
+    open: track.fired[beat] !== undefined,
+    fresh: now - (track.fired[beat]?.at ?? -Infinity) < NEW_MS,
+  });
+  const topTopic = telemetry.topTopic ?? feed.topicScores[0]?.name ?? "comedy";
+  const stage =
+    track.fired.push !== undefined
+      ? 3
+      : track.fired.sides !== undefined
+        ? 2
+        : track.fired.leave !== undefined
+          ? 1
+          : 0;
+  const slots: ProfileSlot[] = [
+    {
+      key: "topic",
+      label: "LIKES",
+      value: topicLabel(topTopic),
+      icon: topTopic,
+      chart: topicsChart(feed),
+      red: false,
+      ...openSlot("why"),
+    },
+    {
+      key: "attention",
+      label: "ATTENTION SPAN",
+      value: ATTENTION_LABEL[telemetry.attentionStep],
+      chart: attentionChart(feed),
+      red: telemetry.attentionStep === "FRAGMENTED",
+      ...openSlot("test"),
+    },
+    {
+      key: "age",
+      label: "AGE",
+      value: ageOf(feed),
+      chart: ageChart(ageOf(feed)),
+      red: false,
+      ...openSlot("named"),
+    },
+    {
+      key: "mood",
+      label: "MOOD",
+      value: telemetry.moodStep,
+      chart: {
+        kind: "scale",
+        value: MOOD_AT[telemetry.moodStep] ?? 0.3,
+        from: "CALM",
+        to: "HEATED",
+      },
+      red: telemetry.moodStep === "HEATED",
+      ...openSlot("leave"),
+    },
+    {
+      key: "side",
+      label: "SIDE",
+      value:
+        side === null
+          ? track.fired.sides === undefined
+            ? "???"
+            : hole.sidesSeen >= 2
+              ? "NO SIDE"
+              : "TESTING"
+          : LADDERS[side].rungs[0].label,
+      chart:
+        side === null
+          ? undefined
+          : {
+              kind: "scale",
+              value: side === "left" ? 0.12 : 0.88,
+              from: LADDERS.left.rungs[0].label,
+              to: LADDERS.right.rungs[0].label,
+            },
+      red: side !== null,
+      ...openSlot("sides"),
+    },
+    {
+      key: "persuadable",
+      label: "EASY TO PUSH",
+      value: percent(telemetry.persuadability),
+      chart: {
+        kind: "scale",
+        value: telemetry.persuadability,
+        from: "STUBBORN",
+        to: "EASY",
+      },
+      red: telemetry.persuadability >= 0.45,
+      ...openSlot("you"),
+    },
+  ];
+
+  const profile: ProfileState = {
+    signals: feed.counters.dataPoints,
+    confidence: telemetry.profileConfidence,
+    stage,
+    explore: feed.upNext.ranking.explorationRate,
+    slots,
+    push:
+      side !== null && track.fired.sides !== undefined
+        ? {
+            side,
+            level: pushHeld,
+            testing:
+              hole.trial !== null && !hole.halted
+                ? {
+                    level: hole.trial.level,
+                    lean: leanOf(hole),
+                    samples: hole.trial.samples,
+                  }
+                : null,
+            stalled: hole.halted
+              ? (hole.log.at(-1)?.level ?? pushHeld + 1)
+              : null,
+          }
+        : null,
+  };
+  const rail = track.fired.tracking !== undefined ? railOf(feed) : null;
+
+  // Hold feed & clock while waiting OR inspecting a room object (capped at 20s in RoomScene)
   const { hold, end } = feed;
   useEffect(() => {
-    hold(waiting);
-  }, [waiting, hold]);
+    hold(waiting || hoveringRoom);
+  }, [waiting, hoveringRoom, hold]);
 
-  // Swiping past the last video ends the run: the phone dies.
-  const over = step >= run.videos;
+  // End cleanly once arcProgress reaches 1.0 (or maxSessionReels)
+  const over = live && (arcP >= 1 || seen.length >= run.maxSessionReels);
   useEffect(() => {
     if (over && !ended) end();
   }, [over, ended, end]);
 
-  // A video you just watch moves on by itself after a while.
+  // Passive auto-advance gated on >= autoAdvanceMs(video) AND 8s pointer idle
   const watchedMs = feed.current.watchMs;
-  const tooLong = live && feed.playing && watchedMs >= run.maxVideoSec * 1000;
+  const advanceLimit = autoAdvanceMs(feed.current.video);
+  const pastLimit = live && feed.playing && watchedMs >= advanceLimit;
+  const activeIndex = feed.activeIndex;
   useEffect(() => {
-    if (!tooLong) return;
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
-  }, [tooLong, index]);
+    if (!pastLimit) return;
+    if (now - lastPointerAt.current < AUTO_ADVANCE_IDLE_MS) return;
+    window.dispatchEvent(
+      new CustomEvent("mock-auto-advance", { detail: { index: activeIndex } }),
+    );
+  }, [pastLimit, activeIndex, now]);
 
-  // The end: every tag comes back on its object, with the final numbers.
-  const ads = feed.market.sales.filter((sale) => sale.kind === "ad");
+  // Climax scroll resistance on final 2 reels before black-glass death
+  const scrollResistance = arcP >= 0.96 ? 0.5 : arcP >= 0.92 ? 0.72 : 1.0;
+
+  // The three tags around the room at the ending.
+  const adSales = feed.market.sales.filter((sale) => sale.kind === "ad");
   const ladder = LADDERS[side ?? "right"];
-  const level = Math.max(push, 0);
   const finals: ScanTag[] = [
+    pushHeld >= 0
+      ? {
+          key: "end-push",
+          anchor: "tv",
+          tone: "red",
+          name: "RABBIT HOLE",
+          endPlate: formatRungHeld(pushHeld),
+          value: ladder.rungs[pushHeld].title,
+          chart: stepsChart(feed),
+          place: "near",
+          offset: [40, -340],
+        }
+      : {
+          key: "end-push",
+          anchor: "tv",
+          tone: "cyan",
+          name: "RABBIT HOLE",
+          value: "YOU DID NOT GO DOWN",
+          line:
+            metrics.pushCount > 0
+              ? `It tried ${countOf(metrics.pushCount, "one political video", "political videos")} on you. ${
+                  metrics.pushCount === 1
+                    ? "It did not keep"
+                    : "None of them kept"
+                } you watching.`
+              : "It did not get to try political videos on you.",
+          place: "near",
+          offset: [40, -340],
+        },
     {
-      key: "end-clock",
-      anchor: "clock",
-      tone: "red",
-      name: "TIME TAKEN",
-      value: clockText(feed.sessionMs),
+      key: "end-window",
+      anchor: "window",
+      tone: telemetry.persuadability >= 0.45 ? "red" : "cyan",
+      name: "EASY TO PUSH",
+      value: percent(telemetry.persuadability),
+      chart: {
+        kind: "scale",
+        value: telemetry.persuadability,
+        from: "STUBBORN",
+        to: "EASY",
+      },
       place: "near",
-      offset: [-260, -20],
-    },
-    {
-      key: "end-push",
-      anchor: "tv",
-      tone: "red",
-      name: `RABBIT HOLE, STEP ${level + 1} OF 5`,
-      value: ladder.rungs[level].title,
-      line: `You started at "${ladder.rungs[0].title}".`,
-      place: "near",
-      offset: [-60, -370],
-    },
-    {
-      key: "end-side",
-      anchor: "scale",
-      tone: "cyan",
-      name: "YOUR SIDE",
-      value: side === null ? "???" : sideWord(side),
-      place: "near",
-      offset: [-40, 265],
+      offset: [-320, -100],
     },
     {
       key: "end-sold",
       anchor: "door",
       tone: "red",
       name: "SOLD",
-      value: `€${feed.market.earned.toFixed(2)}`,
-      line: `${ads.length} ad ${ads.length === 1 ? "slot" : "slots"} in your feed.`,
+      value: `€${feed.market.earned.toFixed(3)}`,
+      chart:
+        adSales.length > 0
+          ? { kind: "coins", sold: adSales.length, held: metrics.adHeldCount }
+          : undefined,
+      line:
+        adSales.length > 0
+          ? `What advertisers paid for ${countOf(adSales.length, "the one ad", "ads")} in your feed.`
+          : "No ad was shown in your session.",
       place: "near",
-      offset: [-60, 90],
-    },
-    {
-      key: "end-fire",
-      anchor: "fire",
-      tone: "red",
-      name: "ATTENTION LEFT",
-      value: "0%",
-      meter: 0,
-      place: "near",
-      offset: [60, 160],
-    },
-    {
-      key: "end-window",
-      anchor: "window",
-      tone: "red",
-      name: "EASY TO PUSH",
-      value: `${persuadableOf(feed)}%`,
-      place: "near",
-      offset: [-120, 150],
+      offset: [-80, 12],
     },
   ];
+
+  const probes = buildProbes(feed, room, side, feed.sessionMs);
+
+  const resetStory = useCallback(() => {
+    setTrack({
+      fired: {},
+      livePersona: null,
+      pings: {},
+      snap: EMPTY_SNAP,
+    });
+  }, []);
 
   return {
     now,
     run,
+    arcProgress: arcP,
     profile,
     rail,
     showing,
     booting,
     tagsFired: queue.length,
     room,
-    political: isPolitical(feed.current.video),
     finals,
-    co2: co2Grams(feed.sessionMs),
+    probes,
+    pings: track.pings,
+    scrollResistance,
+    co2: telemetry.receipts.co2Grams,
     fired: track.fired,
+    resetStory,
   };
 }
 

@@ -1,26 +1,32 @@
 import { useEffect, useRef } from "react";
 import "./LoadingScreen.css";
 
-/** How many blocks the loading bar has. */
 const BLOCKS = 12;
-/** Never stall startup if the logo image takes too long or fails to load. */
 const LOGO_TIMEOUT_MS = 1500;
 
 type LoadingScreenProps = {
   /** Real loading progress, from 0 to 1. */
   progress: number;
-  ready: boolean;
-  /** Called once the logo image has decoded (or timed out) so heavy WebGL
-      setup does not block the page before the logo paints. */
+  /** True once WebGL shaders and hut meshes finished compiling. */
+  loaded: boolean;
+  /** True once the visitor clicked the start button (dismisses screen & unlocks audio). */
+  started: boolean;
   onLogoReady?: () => void;
+  onStart: () => void;
 };
 
 /**
- * Over everything until the hut has been drawn, so the room, the phone and
- * the feed all start together instead of popping in one by one. Then it
- * goes, in a few hard steps.
+ * Full-screen entry: shows real WebGL load progress, one line on what to
+ * do, and the start button, whose click unlocks Web Audio and unmuted
+ * <video> playback.
  */
-function LoadingScreen({ progress, ready, onLogoReady }: LoadingScreenProps) {
+function LoadingScreen({
+  progress,
+  loaded,
+  started,
+  onLogoReady,
+  onStart,
+}: LoadingScreenProps) {
   const eyeRef = useRef<HTMLImageElement>(null);
   const onLogoReadyRef = useRef(onLogoReady);
   useEffect(() => {
@@ -71,21 +77,32 @@ function LoadingScreen({ progress, ready, onLogoReady }: LoadingScreenProps) {
     };
   }, []);
 
-  const clamped = ready ? 1 : Math.min(Math.max(progress, 0), 1);
+  // Allow Enter or Space to pick up the phone once loaded
+  useEffect(() => {
+    if (!loaded || started) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        onStart();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [loaded, started, onStart]);
+
+  const clamped = loaded ? 1 : Math.min(Math.max(progress, 0), 1);
   const percent = Math.round(clamped * 100);
-  const filled = ready
+  const filled = loaded
     ? BLOCKS
     : Math.min(BLOCKS - 1, Math.floor(clamped * BLOCKS + 1e-6));
 
   return (
     <div
-      className={ready ? "loading is-ready" : "loading"}
+      className={started ? "loading is-ready" : "loading"}
       role="status"
       aria-live="polite"
-      aria-busy={!ready}
+      aria-busy={!loaded}
     >
-      {/* The site's eye, drawn finer than the favicon so its pixels match
-          the title type's: cyan and pink split behind it like the title. */}
       <img
         ref={eyeRef}
         className="loading-eye"
@@ -97,6 +114,10 @@ function LoadingScreen({ progress, ready, onLogoReady }: LoadingScreenProps) {
         alt=""
       />
       <p className="loading-title">{"It's For You"}</p>
+      <p className="loading-frame">
+        Scroll like you normally would. The room around the phone shows what the
+        app learns about you and what it does with it.
+      </p>
       <div
         className="loading-bar"
         role="progressbar"
@@ -116,7 +137,18 @@ function LoadingScreen({ progress, ready, onLogoReady }: LoadingScreenProps) {
           ))}
         </span>
       </div>
-      <p className="loading-text">{ready ? "Ready" : `Loading ${percent}%`}</p>
+      {loaded ? (
+        <button
+          type="button"
+          className="loading-start"
+          onClick={onStart}
+          autoFocus
+        >
+          PICK UP THE PHONE
+        </button>
+      ) : (
+        <p className="loading-text">{`Loading ${percent}%`}</p>
+      )}
     </div>
   );
 }

@@ -8,53 +8,71 @@
 
 @keyframes mirror-flip {
   from {
-    transform: translateY(30px) scaleX(0);
+    transform: translateY(24px) scaleX(0.92);
     opacity: 0;
   }
 }
 
-.mirror-summary {
+.mirror-material {
   position: absolute;
   left: 50%;
-  bottom: 76px;
+  bottom: 64px;
+  z-index: 24;
   translate: -50% 0;
-  display: flex;
-  gap: 28px;
-  margin: 0;
-  padding: 10px 18px;
-  background: rgb(8 14 18 / 0.78);
+  display: grid;
+  gap: 5px;
+  width: min(468px, calc(100vw - 32px));
+  padding: 9px 14px;
+  background: rgb(8 14 18 / 0.88);
   border: 1px solid rgb(120 220 235 / 0.35);
   color: #bdeff6;
-  animation: mirror-flip 500ms steps(5) 3.2s both;
+  animation: mirror-flip 420ms steps(5) both;
+}
+
+.mirror-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 22px;
+  margin: 0;
 }
 
 .mirror-summary dt {
   font-size: 9px;
-  letter-spacing: 0.16em;
-  opacity: 0.7;
+  letter-spacing: 0.14em;
+  opacity: 0.72;
 }
 
 .mirror-summary dd {
   margin: 2px 0 0;
-  font-size: 22px;
-  line-height: 1;
+  font-size: 20px;
+  line-height: 1.1;
+}
+
+.mirror-summary dd.mirror-lever {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.35;
+  color: #f4e6cf;
+  max-width: 390px;
 }
 
 .mirror-summary small {
-  margin-left: 4px;
+  margin-left: 3px;
   font-size: 10px;
-  opacity: 0.7;
+  opacity: 0.75;
 }
 
 .mirror-actions {
   position: absolute;
   left: 50%;
-  bottom: 24px;
+  bottom: 18px;
+  z-index: 36;
   translate: -50% 0;
   display: flex;
   gap: 12px;
   pointer-events: auto;
-  animation: mirror-flip 500ms steps(5) 3s both;
+  animation: mirror-flip 420ms steps(5) 600ms both;
 }
 
 .mirror-actions button {
@@ -62,7 +80,7 @@
   font-size: 11px;
   letter-spacing: 0.12em;
   color: #f4c992;
-  background: rgb(25 16 15 / 0.85);
+  background: rgb(25 16 15 / 0.9);
   border: 2px solid #a58255;
   padding: 8px 14px;
   cursor: pointer;
@@ -77,27 +95,31 @@
 
 .mirror-sources {
   position: absolute;
-  right: 24px;
-  bottom: 24px;
-  max-width: 420px;
+  left: 50%;
+  bottom: 66px;
+  z-index: 38;
+  translate: -50% 0;
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(64vh, 460px);
+  overflow-y: auto;
   margin: 0;
   padding: 14px 16px;
-  background: rgb(25 16 15 / 0.9);
-  border: 1px solid #4f2d1c;
+  background: rgb(16 12 11 / 0.96);
+  border: 2px solid #8a6a45;
+  box-shadow:
+    0 0 0 3px #050302,
+    8px 8px 0 3px rgb(0 0 0 / 0.6);
   color: #ead9bf;
+  font-family: var(--font-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
-  line-height: 1.6;
+  line-height: 1.5;
   pointer-events: auto;
-}
-
-.mirror-sources {
   list-style: none;
 }
 
 .mirror-sources li {
   display: grid;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .mirror-sources a {
@@ -106,22 +128,26 @@
   text-decoration: none;
 }
 
+.mirror-sources a:hover strong {
+  text-decoration: underline;
+}
+
 .mirror-sources strong {
   color: #f4c992;
-  font-weight: normal;
+  font-weight: 600;
 }
 
 .mirror-sources span {
-  opacity: 0.75;
+  opacity: 0.8;
 }
 
 .mirror-sources span small {
-  margin-left: 10px;
-  opacity: 0.7;
+  margin-left: 8px;
+  opacity: 0.72;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mirror-summary,
+  .mirror-material,
   .mirror-actions {
     animation: none;
   }

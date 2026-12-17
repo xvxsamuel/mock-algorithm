@@ -1,36 +1,27 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Anchor, ScanTag as ScanTagData } from "../hooks/useStory";
+import {
+  ROOM_MARK_ANCHORS,
+  type Anchor,
+  type ProbeData,
+  type ScanTag as ScanTagData,
+} from "../hooks/useStory";
+import ObjectProbe from "./ObjectProbe";
 import ScanTag from "./ScanTag";
 
-/** Every thing a tag can point at, for the boot sweep. */
-const ALL_ANCHORS: readonly Anchor[] = [
-  "phone",
-  "clock",
-  "tv",
-  "window",
-  "fire",
-];
+/** All 9 room anchors (phone + 8 hoverable room objects) for the boot sweep. */
+const ALL_ANCHORS: readonly Anchor[] = ["phone", ...ROOM_MARK_ANCHORS];
 
-/** Keeps a box this far inside the page's edges. */
 const EDGE = 16;
-/** The groups beside the phone sit this far from its edges. */
 const GAP = 28;
-/** The chips above and below the phone sit this far from it. */
 const NEAR = 10;
-/** Room for the name plates on the windows' top edges. */
 const PLATE = 14;
-/** Room for the buttons in the bottom right corner of the screen. */
 const CORNER = 34;
-/** A tag that goes folds away for this long, so the boxes under it slide
-    up instead of jumping. */
 const LEAVE_MS = 360;
 
-/** A box in one of the columns beside the phone. */
 export type DockItem = { key: string; node: ReactNode };
 
 type Rect = { left: number; top: number; right: number; bottom: number };
 
-/** Where an anchor is on the page right now, or null if out of view. */
 function anchorRect(anchor: Anchor, origin: DOMRect): Rect | null {
   const element =
     anchor === "phone"
@@ -48,7 +39,6 @@ function anchorRect(anchor: Anchor, origin: DOMRect): Rect | null {
   };
 }
 
-/** Corner brackets around a box, as one SVG path. */
 function bracketsOf(r: Rect): string {
   const l = Math.min(14, (r.right - r.left) / 3, (r.bottom - r.top) / 3);
   return [
@@ -59,8 +49,6 @@ function bracketsOf(r: Rect): string {
   ].join("");
 }
 
-/** A line from the box to the nearest point of what it points at: on the
-    diagonal first, then straight. */
 function leaderOf(box: Rect, target: Rect): string {
   const targetMiddle = (target.left + target.right) / 2;
   const boxMiddle = (box.left + box.right) / 2;
@@ -79,19 +67,14 @@ function leaderOf(box: Rect, target: Rect): string {
 
 type ScanLayerProps = {
   tags: readonly ScanTagData[];
-  /** Brackets sweep over everything it watches, once. */
+  /** Live hover/focus metric probe over a 3D room object, or null. */
+  probe?: ProbeData | null;
   booting?: boolean;
-  /** Tags snap in one after the other, this far apart (ms). */
   stagger?: number;
-  /** Near the top of the screen: your file and what comes next (left),
-      and the pop-ups (right, over the TV). */
   topLeft?: readonly DockItem[];
   topRight?: readonly DockItem[];
-  /** You right now, level with the phone's bottom (left, under its
-      tags), and the rabbit hole in the bottom right corner. */
   bottomLeft?: readonly DockItem[];
   bottomRight?: readonly DockItem[];
-  /** Centred right above and right below the phone. */
   above?: readonly DockItem[];
   below?: readonly DockItem[];
   className?: string;
@@ -101,21 +84,15 @@ type Dock = "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
 
 type Leaving = { tag: ScanTagData; batch: number };
 
-/** Which group a tag joins, or null if it sits next to what it points
-    at. */
 function dockOf(tag: ScanTagData): Dock | null {
   if (tag.place === "right-top") return "topRight";
   if (tag.place === "left-low") return "bottomLeft";
   return null;
 }
 
-/**
- * Draws scan tags over the hut: each box, the line from it to what it
- * points at, and brackets around that thing. Things in the room move as
- * you look around, so the lines are redrawn every frame.
- */
 function ScanLayer({
   tags,
+  probe = null,
   booting = false,
   stagger = 0,
   topLeft = [],
@@ -131,9 +108,10 @@ function ScanLayer({
   const lines = useRef(new Map<string, SVGPathElement>());
   const marks = useRef(new Map<string, SVGPathElement>());
   const docks = useRef(new Map<string, HTMLDivElement>());
-  const latest = useRef({ tags, booting });
+  const probeBox = useRef<HTMLDivElement>(null);
+  const probeLine = useRef<SVGPathElement>(null);
+  const latest = useRef({ tags, booting, probe });
 
-  // Tags that just went: kept a moment, folding away. State, the React way.
   const [seen, setSeen] = useState<{
     tags: readonly ScanTagData[];
     leaving: Leaving[];
@@ -171,7 +149,7 @@ function ScanLayer({
   }, [batch]);
 
   useEffect(() => {
-    latest.current = { tags, booting };
+    latest.current = { tags, booting, probe };
   });
 
   useEffect(() => {
@@ -181,7 +159,7 @@ function ScanLayer({
       const layer = root.current;
       if (layer === null) return;
       const origin = layer.getBoundingClientRect();
-      const { tags: now, booting: sweep } = latest.current;
+      const { tags: now, booting: sweep, probe: activeProbe } = latest.current;
       const rects = new Map<Anchor, Rect | null>();
       const rectOf = (anchor: Anchor) => {
         if (!rects.has(anchor)) rects.set(anchor, anchorRect(anchor, origin));
@@ -193,8 +171,6 @@ function ScanLayer({
         const line = lines.current.get(tag.key);
         const target = rectOf(tag.anchor);
         if (!box || !line) continue;
-        // A tag that sits next to something hidden or out of view goes
-        // too, instead of piling up in the corner.
         if (tag.place === "near") {
           box.style.visibility = target === null ? "hidden" : "";
         }
@@ -205,7 +181,10 @@ function ScanLayer({
           const w = box.offsetWidth;
           const h = box.offsetHeight;
           const x = Math.min(Math.max(cx, EDGE), origin.width - w - EDGE);
-          const y = Math.min(Math.max(cy, EDGE), origin.height - h - EDGE);
+          const y = Math.min(
+            Math.max(cy, EDGE + PLATE),
+            origin.height - h - EDGE,
+          );
           box.style.left = `${x.toFixed(0)}px`;
           box.style.top = `${y.toFixed(0)}px`;
         }
@@ -228,7 +207,91 @@ function ScanLayer({
         );
       }
 
+      const phone = rectOf("phone");
+
+      // Position hovered ObjectProbe cleanly beside its target without overlapping the phone
+      const pBox = probeBox.current;
+      const pLine = probeLine.current;
+      if (activeProbe && pBox && pLine) {
+        const target = rectOf(activeProbe.anchor);
+        if (target === null) {
+          pBox.style.visibility = "hidden";
+          pLine.setAttribute("d", "");
+        } else {
+          pBox.style.visibility = "visible";
+          const w = pBox.offsetWidth || 312;
+          const h = pBox.offsetHeight || 220;
+          const clampX = (vx: number) =>
+            Math.min(Math.max(vx, EDGE), origin.width - w - EDGE);
+          const clampY = (vy: number) =>
+            Math.min(Math.max(vy, EDGE + PLATE), origin.height - h - EDGE);
+          const overlaps = (a: Rect, b: Rect, pad = 10) =>
+            a.left < b.right + pad &&
+            a.right > b.left - pad &&
+            a.top < b.bottom + pad &&
+            a.bottom > b.top - pad;
+
+          const targetMidX = (target.left + target.right) / 2;
+          const phoneMidX = phone
+            ? (phone.left + phone.right) / 2
+            : origin.width / 2;
+          const rightOfPhone = targetMidX >= phoneMidX;
+
+          const candidates: readonly [number, number][] = rightOfPhone
+            ? [
+                [target.right + 18, target.top - 8],
+                [origin.width - w - EDGE, target.bottom + 18],
+                [origin.width - w - EDGE, target.top - h - 18],
+                [target.left - w - 18, target.top - 8],
+              ]
+            : [
+                [target.left - w - 18, target.top - 8],
+                [EDGE, target.bottom + 18],
+                [EDGE, target.top - h - 18],
+                [target.right + 18, target.top - 8],
+              ];
+
+          let chosenX = clampX(rightOfPhone ? origin.width - w - EDGE : EDGE);
+          let chosenY = clampY(target.top - 8);
+          for (const [cx, cy] of candidates) {
+            const x = clampX(cx);
+            const y = clampY(cy);
+            const boxRect: Rect = {
+              left: x,
+              top: y,
+              right: x + w,
+              bottom: y + h,
+            };
+            const hitsPhone = phone !== null && overlaps(boxRect, phone, 14);
+            const hitsTarget = overlaps(boxRect, target, 6);
+            if (!hitsPhone && !hitsTarget) {
+              chosenX = x;
+              chosenY = y;
+              break;
+            }
+          }
+
+          pBox.style.left = `${chosenX.toFixed(0)}px`;
+          pBox.style.top = `${chosenY.toFixed(0)}px`;
+          pLine.setAttribute(
+            "d",
+            leaderOf(
+              {
+                left: chosenX,
+                top: chosenY,
+                right: chosenX + w,
+                bottom: chosenY + h,
+              },
+              target,
+            ),
+          );
+        }
+      } else if (pLine) {
+        pLine.setAttribute("d", "");
+      }
+
       const wanted = new Set<Anchor>(now.map((tag) => tag.anchor));
+      if (activeProbe) wanted.add(activeProbe.anchor);
       if (sweep) for (const anchor of ALL_ANCHORS) wanted.add(anchor);
       for (const [anchor, path] of marks.current) {
         const target = wanted.has(anchor as Anchor)
@@ -237,10 +300,6 @@ function ScanLayer({
         path.setAttribute("d", target === null ? "" : bracketsOf(target));
       }
 
-      // The groups sit beside the phone: two level with its top, two with its
-      // bottom (pushed down if the top ones grow into them), and the chips
-      // right above and below it.
-      const phone = rectOf("phone");
       if (phone) {
         const place = (name: string, x: number, y: number) => {
           const element = docks.current.get(name);
@@ -253,11 +312,6 @@ function ScanLayer({
             ? { w: element.offsetWidth, h: element.offsetHeight }
             : { w: 0, h: 0 };
         };
-        // Both columns start near the top of the screen, and the right one
-        // keeps to the screen's edge, so the TV beside the phone stays in
-        // view. The left one holds your file and what comes next; under
-        // it, level with the phone's bottom, you right now. The rabbit
-        // hole sits in the bottom right corner, under the TV.
         const top = EDGE + PLATE;
         const columns: [string, string, number][] = [
           ["topLeft", "bottomLeft", -1],
@@ -271,10 +325,11 @@ function ScanLayer({
               ? Math.max(phone.left - GAP - w, EDGE)
               : Math.max(phone.right + GAP, origin.width - w - EDGE);
           place(upper, x(a.w), top);
-          const below = a.h > 0 ? top + a.h + NEAR : top;
+          const belowY = a.h > 0 ? top + a.h + NEAR : top;
           const bottom =
             side < 0 ? phone.bottom - b.h : origin.height - b.h - EDGE - CORNER;
-          place(lower, x(b.w), Math.max(bottom, below));
+          const maxY = Math.max(top, origin.height - b.h - EDGE);
+          place(lower, x(b.w), Math.min(Math.max(bottom, belowY), maxY));
         }
         const middle = (phone.left + phone.right) / 2;
         const centred = (w: number) =>
@@ -293,7 +348,6 @@ function ScanLayer({
     return () => cancelAnimationFrame(request);
   }, []);
 
-  /** The tags in one group, newest on top, and the ones folding away. */
   const docked = (side: Dock) => [
     ...tags
       .filter((tag) => dockOf(tag) === side)
@@ -321,17 +375,20 @@ function ScanLayer({
       )),
   ];
 
-  const red = new Set(
+  const red = new Set<Anchor>(
     tags.filter((t) => t.tone === "red").map((t) => t.anchor),
   );
+  if (probe?.hot) red.add(probe.anchor);
 
   return (
     <div
-      className={["scan-layer", className].filter(Boolean).join(" ")}
+      className={["scan-layer", probe && "is-probing", className]
+        .filter(Boolean)
+        .join(" ")}
       ref={root}
     >
       <svg className="scan-lines" aria-hidden="true">
-        {ALL_ANCHORS.concat(["scale", "door"]).map((anchor) => (
+        {ALL_ANCHORS.map((anchor) => (
           <path
             key={anchor}
             className={red.has(anchor) ? "scan-mark is-red" : "scan-mark"}
@@ -352,6 +409,10 @@ function ScanLayer({
             }}
           />
         ))}
+        <path
+          className={probe?.hot ? "scan-line is-red" : "scan-line"}
+          ref={probeLine}
+        />
       </svg>
       {tags.map((tag, i) =>
         dockOf(tag) === null ? (
@@ -367,6 +428,7 @@ function ScanLayer({
           />
         ) : null,
       )}
+      {probe && <ObjectProbe ref={probeBox} probe={probe} />}
       {(
         [
           ["topLeft", null, topLeft],

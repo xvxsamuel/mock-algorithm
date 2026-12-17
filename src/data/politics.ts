@@ -358,6 +358,7 @@ export type CaseFile = {
   ticker: readonly string[];
   stamp: string | null;
   source: string;
+  url: string;
 };
 
 export const CASE_FILES: readonly CaseFile[] = [
@@ -378,6 +379,7 @@ export const CASE_FILES: readonly CaseFile[] = [
     ],
     stamp: "ROUND ANNULLED",
     source: "WILSON CENTER",
+    url: "https://www.wilsoncenter.org/blog-post/search-russias-digital-trace-romanias-political-crisis",
   },
   {
     place: "SLOVAKIA",
@@ -392,6 +394,7 @@ export const CASE_FILES: readonly CaseFile[] = [
     ticker: ["SPREAD DURING VOTE MORATORIUM", "POLL LEADER LOST"],
     stamp: "ONE FACTOR OF MANY",
     source: "HKS MISINFORMATION REVIEW",
+    url: "https://misinforeview.hks.harvard.edu/article/beyond-the-deepfake-hype-ai-democracy-and-the-slovak-case/",
   },
   {
     place: "GERMANY",
@@ -406,6 +409,7 @@ export const CASE_FILES: readonly CaseFile[] = [
     ticker: ["PARTISAN CONTENT SHOWN TO NEW USERS", "X FEED: 64%"],
     stamp: null,
     source: "GLOBAL WITNESS",
+    url: "https://globalwitness.org/en/press-releases/x-and-tiktok-algorithms-push-pro-afd-content-to-non-partisan-german-users-new-analysis",
   },
   {
     place: "USA, ON X",
@@ -420,6 +424,7 @@ export const CASE_FILES: readonly CaseFile[] = [
     ticker: ["AFTER ENDORSEMENT", "JUL 2024"],
     stamp: "PREPRINT",
     source: "QUT",
+    url: "https://eprints.qut.edu.au/253211/",
   },
   {
     place: "USA, ON TIKTOK",
@@ -434,6 +439,7 @@ export const CASE_FILES: readonly CaseFile[] = [
     ticker: ["323 TEST ACCOUNTS"],
     stamp: null,
     source: "PSYPOST",
+    url: "https://www.psypost.org/tiktoks-algorithm-exhibited-pro-republican-bias-during-2024-presidential-race-study-finds/",
   },
   {
     place: "UK AND USA",
@@ -448,5 +454,6 @@ export const CASE_FILES: readonly CaseFile[] = [
     ticker: ["+50% PURCHASES", "MATCHED ADS", "RELATED STUDY"],
     stamp: null,
     source: "STANFORD GSB",
+    url: "https://www.pnas.org/doi/10.1073/pnas.1710966114",
   },
 ];

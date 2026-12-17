@@ -48,6 +48,11 @@
   --tone: var(--engine);
 }
 
+.strip-cell.is-bridge,
+.strip-legend .is-bridge {
+  --tone: #6fe3b5;
+}
+
 .strip-cell.is-rescue,
 .strip-legend .is-rescue {
   --tone: var(--take);

@@ -3,16 +3,6 @@ import HudWindow from "./HudWindow";
 import { Meter } from "./ScanTag";
 import ScanSlotValue from "./ScanSlotValue";
 
-/** What each line is, in a sentence: "Next to unlock: your age". */
-const UNLOCKS: Record<string, string> = {
-  topic: "what you like",
-  attention: "your attention span",
-  age: "your age",
-  mood: "your mood",
-  side: "your side",
-  persuadable: "how easy you are to push",
-};
-
 /** A pixel bust: the person it is building out of you. */
 function Portrait() {
   return (
@@ -31,17 +21,17 @@ function Portrait() {
 /**
  * Top left: your file, as a character sheet it is filling in. Plain facts
  * in cream, the one number it acts on in red, how well it knows you in
- * cyan, and what it is working out next.
+ * cyan. Each line stays empty until a pop-up has announced it.
  */
 function ScanProfile({ profile }: { profile: ProfileState }) {
   const slot = (key: string) => profile.slots.find((s) => s.key === key);
   const rows = [
     ["AGE", slot("age")],
     ["LIKES", slot("topic")],
+    ["MOOD", slot("mood")],
     ["SIDE", slot("side")],
   ] as const;
   const easy = slot("persuadable");
-  const next = profile.slots.find((s) => !s.open);
   const sure = Math.round(profile.confidence * 100);
   return (
     <HudWindow
@@ -76,12 +66,6 @@ function ScanProfile({ profile }: { profile: ProfileState }) {
         <b>{sure}%</b>
       </div>
       <Meter value={profile.confidence} blocks={20} />
-      {next && (
-        <p className="hud-next">
-          <span className="hud-k">NEXT TO UNLOCK</span>{" "}
-          {UNLOCKS[next.key] ?? next.label.toLowerCase()}
-        </p>
-      )}
     </HudWindow>
   );
 }

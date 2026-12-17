@@ -1,9 +1,8 @@
 /*
- * The hut's sounds. Every one is made right here in the browser with the
- * Web Audio API (noise, filters and oscillators), so there are no audio
- * files to license or credit. A real clip can replace any of them: drop
- * `<name>.mp3` (or .ogg / .wav) into src/assets/sounds/ and it is used
- * instead.
+ * The hut's diegetic sounds. Synthesized in the browser with Web Audio API
+ * plus StereoPannerNode spatial positioning (window left = -0.55, TV right =
+ * +0.50, door right = +0.65, scale right = +0.55). Drop a real clip into
+ * src/assets/sounds/<name>.mp3 to override any synth.
  */
 
 export type SoundName =
@@ -15,7 +14,11 @@ export type SoundName =
   | "deal"
   | "lock"
   | "thud"
-  | "scrape";
+  | "scrape"
+  | "servo"
+  | "clink"
+  | "scratch"
+  | "ember";
 
 const CLIPS = import.meta.glob<string>("../assets/sounds/*.{mp3,ogg,wav}", {
   eager: true,
@@ -36,7 +39,7 @@ let master: GainNode | null = null;
 let drone: { gain: GainNode; filter: BiquadFilterNode } | null = null;
 let muted = false;
 
-/** Starts audio. Browsers only allow it after a click or a key. */
+/** Starts audio. Browsers only allow it after a click or a key (e.g. PICK UP PHONE). */
 export function unlockSound(): void {
   if (context !== null) {
     if (context.state === "suspended") void context.resume();
@@ -62,7 +65,6 @@ export function isMuted(): boolean {
   return muted;
 }
 
-/** A low hum under everything that grows as the hut gets darker. */
 function startDrone(ctx: AudioContext, out: AudioNode): void {
   const gain = ctx.createGain();
   gain.gain.value = 0;
@@ -85,7 +87,6 @@ function startDrone(ctx: AudioContext, out: AudioNode): void {
   drone = { gain, filter };
 }
 
-/** 0 (sunny, silent) to 1 (dark, a heavy hum). */
 export function setDarkness(darkness: number): void {
   if (context === null || drone === null) return;
   const t = context.currentTime;
@@ -155,7 +156,6 @@ function tone(
   osc.stop(at + length + 0.05);
 }
 
-/** A door hinge: a rasping, wobbling squeal. */
 function creak(ctx: AudioContext, out: AudioNode, at: number): void {
   const osc = ctx.createOscillator();
   osc.type = "sawtooth";
@@ -217,8 +217,6 @@ const SYNTHS: Record<
       tone(ctx, out, at + offset, 0.16, 120, 118, 0.2, "square");
     }
   },
-  // The TV dragged a little closer across the boards. A stand-in until
-  // src/assets/sounds/scrape.mp3 is dropped in.
   scrape: (ctx, out, at) => {
     const filter = noise(ctx, out, at, 1.3, "bandpass", 220, 0.4, 0.2);
     filter.frequency.exponentialRampToValueAtTime(120, at + 1.2);
@@ -228,10 +226,30 @@ const SYNTHS: Record<
     tone(ctx, out, at, 0.05, 2400, 1800, 0.25, "square");
     tone(ctx, out, at + 0.06, 0.08, 1600, 900, 0.25, "square");
   },
+  /** Window surveillance camera servo whir + tiny lens focus click. */
+  servo: (ctx, out, at) => {
+    tone(ctx, out, at, 0.24, 340, 520, 0.14, "sawtooth");
+    tone(ctx, out, at + 0.24, 0.04, 1800, 1100, 0.16, "square");
+  },
+  /** Brass balance scale tilt clink. */
+  clink: (ctx, out, at) => {
+    tone(ctx, out, at, 0.28, 1680, 1640, 0.18, "sine");
+    tone(ctx, out, at + 0.04, 0.22, 2420, 2390, 0.1, "triangle");
+  },
+  /** Wall tally mark scratched into wood. */
+  scratch: (ctx, out, at) => {
+    const filter = noise(ctx, out, at, 0.16, "bandpass", 3200, 0.2, 0.015);
+    filter.frequency.exponentialRampToValueAtTime(1400, at + 0.15);
+  },
+  /** Soft dying fireplace ember pop. */
+  ember: (ctx, out, at) => {
+    noise(ctx, out, at, 0.06, "highpass", 2200, 0.15, 0.004);
+    tone(ctx, out, at + 0.02, 0.14, 180, 75, 0.16, "sine");
+  },
 };
 
-/** Plays a sound now (or nothing, before the first click). */
-export function play(name: SoundName): void {
+/** Plays a sound with optional stereo pan (-1 left .. +1 right). */
+export function play(name: SoundName, pan = 0): void {
   if (context === null || master === null || muted) return;
   const clip = clipFor(name);
   if (clip !== null) {
@@ -240,5 +258,15 @@ export function play(name: SoundName): void {
     void audio.play().catch(() => undefined);
     return;
   }
-  SYNTHS[name](context, master, context.currentTime + 0.01);
+  let target: AudioNode = master;
+  if (
+    Math.abs(pan) > 0.01 &&
+    typeof context.createStereoPanner === "function"
+  ) {
+    const panner = context.createStereoPanner();
+    panner.pan.value = Math.min(Math.max(pan, -1), 1);
+    panner.connect(master);
+    target = panner;
+  }
+  SYNTHS[name](context, target, context.currentTime + 0.01);
 }

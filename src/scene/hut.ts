@@ -2830,6 +2830,8 @@ function addTallyGroup(
   g: number,
   strokes: number,
   paint: Paint,
+  redPaint: Paint,
+  reds: readonly boolean[],
 ): void {
   const spot = tallySpot(g);
   // How far gone the counting is: nothing for the first row, all the way
@@ -2858,6 +2860,7 @@ function addTallyGroup(
     const wide = 3.5 * (1 + (random(r + 0.9) - 0.5) * mess * 0.6);
     const sag = (random(r + 0.4) - 0.5) * wobble;
     const middle: Vec3 = across ? [23, -24, 0.4] : [4 + i * 13, -24 + sag, 0];
+    const strokePaint = reds[r] ? redPaint : paint;
     withTransform(
       mesh,
       multiply(group, multiply(translation(middle), rotationZ(lean))),
@@ -2868,7 +2871,7 @@ function addTallyGroup(
           [wide, -half, 0],
           [wide * (1 - 0.3 * mess), half, 0],
           [-wide * (1 - 0.3 * mess), half, 0],
-          paint,
+          strokePaint,
         ),
     );
   }
@@ -2887,12 +2890,19 @@ export function buildProps(
   addTvScrapes(mesh, state.tv);
 
   // The tally: one stroke scratched into the wall for every reel you
-  // pulled, in groups of five, beside the clock first and then round the
-  // room (see tallySpot).
+  // pulled, in groups of five. Political / tunnel strokes turn crimson.
   const scratch = mark([0.2, 0.16, 0.13]);
+  const crimson = mark([0.62, 0.14, 0.16]);
   const videos = tally.length;
   for (let g = 0; g * 5 < videos; g++) {
-    addTallyGroup(mesh, g, Math.min(videos - g * 5, 5), scratch);
+    addTallyGroup(
+      mesh,
+      g,
+      Math.min(videos - g * 5, 5),
+      scratch,
+      crimson,
+      tally,
+    );
   }
 
   // The hands of the clock.

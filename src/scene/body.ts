@@ -1,3 +1,4 @@
+import type { PersonaId } from "../algorithm/reflection";
 import { ARM, EYE, HOLD_DEG } from "./layout";
 import {
   add,
@@ -15,19 +16,14 @@ import {
   type Vec3,
 } from "./math";
 import { addTriangle, type Mesh, type Paint } from "./mesh";
+import { blendedBodyVisuals } from "./personaStyle";
 import { MATERIAL } from "./shaders";
 
-/* The body you look down at: an old man sunk into the couch, in a moss
-   green cardigan, brown tweed trousers and worn slippers. It is built in
-   the hut's own space, low-poly on purpose: few faces, each flat.
+/* The seated body under your eyes in static hut-space: starts in an everyday
+   charcoal crewneck and denim, then morphs smoothly into the emerging persona's
+   clothes as `turned` ramps from 0 -> 1. Drawn in its own hut-space Layer in
+   renderer.ts so looking up never drags the torso forward. */
 
-   The hut is not quite to scale (your eyes are close to the seat), so the
-   body is fitted to it rather than to a real person: shoulders just under
-   your eyes, the lap on the seat, the knees past its front edge, the feet
-   on the floor. */
-
-/** Where the phone is held when you are not looking up, without the
-    slight sway of a living hand. The hand is built around it. */
 export function restingPhone(): Mat4 {
   const dip = radians(HOLD_DEG);
   return multiply(
@@ -40,25 +36,14 @@ export function restingPhone(): Mat4 {
   );
 }
 
-/** Where the hand's sleeve ends, in the phone's space: the right elbow. */
 export const ELBOW: Vec3 = [40, -135, 44];
 
-const CARDIGAN: Vec3 = [0.3, 0.34, 0.2];
-const CARDIGAN_DARK: Vec3 = [0.22, 0.25, 0.15];
-const TROUSERS: Vec3 = [0.42, 0.39, 0.33];
-const SLIPPER: Vec3 = [0.32, 0.13, 0.11];
-const SOCK: Vec3 = [0.5, 0.48, 0.44];
-const BUTTON: Vec3 = [0.55, 0.45, 0.3];
-
-/** Two directions square to `axis` and to each other. */
 function sidesOf(axis: Vec3): [Vec3, Vec3] {
   const helper: Vec3 = Math.abs(axis[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
   const u = normalize(cross(axis, helper));
   return [u, cross(axis, u)];
 }
 
-/** A stick with flat sides from `a` to `b`, `ra` and `rb` thick, with flat
-    ends. `twist` turns its sides so that two sticks do not line up. */
 export function addFacetStick(
   mesh: Mesh,
   a: Vec3,
@@ -93,7 +78,6 @@ export function addFacetStick(
   }
 }
 
-/** A lump with flat faces: a ball squashed to `radii`. */
 export function addFacetLump(
   mesh: Mesh,
   center: Vec3,
@@ -104,7 +88,6 @@ export function addFacetLump(
 ): void {
   const at = (band: number, side: number): Vec3 => {
     const tilt = Math.PI * (band / bands);
-    // Every other band is turned half a side, so the faces stagger.
     const turn = ((side + (band % 2) * 0.5) / sides) * Math.PI * 2;
     return [
       center[0] + Math.sin(tilt) * Math.cos(turn) * radii[0],
@@ -125,14 +108,13 @@ export function addFacetLump(
   }
 }
 
-/** One leg, hip to slipper. `side` is -1 for the left leg, 1 the right. */
 function addLeg(
   mesh: Mesh,
   x: number,
   side: number,
   cloth: Paint,
   sock: Paint,
-  slipper: Paint,
+  shoe: Paint,
 ): void {
   const hip: Vec3 = [x, 246, 372];
   const knee: Vec3 = [x + side * 12, 262, 196];
@@ -140,19 +122,17 @@ function addLeg(
   addFacetStick(mesh, hip, knee, 34, 25, cloth, 7, side * 0.25);
   addFacetLump(mesh, knee, [26, 24, 25], cloth, 6, 3);
   addFacetStick(mesh, knee, mix(knee, ankle, 0.86), 22, 17, cloth, 6, 0.5);
-  // A grey sock between the turn-up and the slipper.
   addFacetStick(mesh, mix(knee, ankle, 0.86), ankle, 11, 10, sock, 5);
   addFacetLump(
     mesh,
     [ankle[0] + side * 2, 13, ankle[2] - 30],
     [16, 13, 38],
-    slipper,
+    shoe,
     6,
     3,
   );
 }
 
-/** One of your hands, at rest: a flat palm and four short fingers. */
 function addRestingHand(
   mesh: Mesh,
   wrist: Vec3,
@@ -173,7 +153,6 @@ function addRestingHand(
     addFacetStick(mesh, root, joint, 3.2, 3, skin, 5, i * 0.3);
     addFacetStick(mesh, joint, tip, 3, 2.5, skin, 5, i * 0.3 + 0.5);
   }
-  // The thumb, tucked along the inside.
   const thumbRoot = add(palm, scale(across, -13));
   addFacetStick(
     mesh,
@@ -186,32 +165,33 @@ function addRestingHand(
   );
 }
 
-/**
- * The body under your eyes, in the hut's space. `skin` is the same paint
- * as the hand that holds the phone, so both hands turn together.
- */
-export function buildBody(mesh: Mesh, skin: Paint): void {
-  const knit: Paint = { color: CARDIGAN, material: MATERIAL.dusty };
-  const knitDark: Paint = { ...knit, color: CARDIGAN_DARK };
-  const tweed: Paint = {
-    color: TROUSERS,
+/** The seated body in static hut-space, sharing the hand's skin & persona palette. */
+export function buildBody(
+  mesh: Mesh,
+  skin: Paint,
+  persona: PersonaId | null = null,
+  turned = 0,
+): void {
+  const palette = blendedBodyVisuals(persona, turned);
+  const knit: Paint = { color: palette.top, material: MATERIAL.dusty };
+  const knitDark: Paint = { ...knit, color: palette.topDark };
+  const trousers: Paint = {
+    color: palette.trousers,
     material: MATERIAL.fabric,
     extra: [2, 0],
   };
-  const sock: Paint = { color: SOCK, material: MATERIAL.dusty };
-  const slipper: Paint = {
-    color: SLIPPER,
+  const sock: Paint = { color: palette.sock, material: MATERIAL.dusty };
+  const shoe: Paint = {
+    color: palette.shoe,
     material: MATERIAL.fabric,
     extra: [0, 0],
   };
-  const button: Paint = { color: BUTTON, material: MATERIAL.plain };
+  const button: Paint = { color: palette.button, material: MATERIAL.plain };
   const mid = EYE[0];
 
-  // Hips sunk into the seat, a soft belly, a narrow chest, round shoulders.
-  addFacetLump(mesh, [mid, 250, 382], [66, 34, 54], tweed, 8, 4);
+  addFacetLump(mesh, [mid, 250, 382], [66, 34, 54], trousers, 8, 4);
   addFacetLump(mesh, [mid, 300, 340], [62, 46, 50], knit, 8, 4);
   addFacetLump(mesh, [mid, 360, 348], [70, 40, 42], knit, 8, 4);
-  // The cardigan hangs open a little down the middle, with its buttons.
   addFacetStick(mesh, [mid, 394, 308], [mid, 262, 296], 5, 6, knitDark, 4);
   for (let i = 0; i < 4; i++) {
     const y = 372 - i * 30;
@@ -219,18 +199,14 @@ export function buildBody(mesh: Mesh, skin: Paint): void {
     addFacetLump(mesh, [mid + 7, y, z], [3, 3, 2], button, 5, 2);
   }
 
-  addLeg(mesh, mid - 44, -1, tweed, sock, slipper);
-  addLeg(mesh, mid + 44, 1, tweed, sock, slipper);
+  addLeg(mesh, mid - 44, -1, trousers, sock, shoe);
+  addLeg(mesh, mid + 44, 1, trousers, sock, shoe);
 
-  // The right arm comes down from the shoulder to the elbow, where the
-  // sleeve of the hand that holds the phone takes over.
   const rightShoulder: Vec3 = [mid + 72, 378, 362];
   const elbow = transformPoint(restingPhone(), ELBOW);
   addFacetLump(mesh, rightShoulder, [22, 20, 22], knit, 6, 3);
   addFacetStick(mesh, rightShoulder, elbow, 19, 16, knit, 6);
 
-  // The left arm hangs by your side, and its hand lies on top of your
-  // thigh, the fingers flat along it towards the knee.
   const leftShoulder: Vec3 = [mid - 72, 378, 362];
   const leftElbow: Vec3 = [mid - 86, 304, 352];
   const leftWrist: Vec3 = [mid - 62, 298, 262];
