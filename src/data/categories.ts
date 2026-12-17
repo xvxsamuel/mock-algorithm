@@ -1,4 +1,4 @@
-export const CATEGORIES = [
+export const ORGANIC_CATEGORIES = [
   "comedy",
   "animals",
   "cooking",
@@ -7,10 +7,26 @@ export const CATEGORIES = [
   "finance",
   "beauty",
   "travel",
-  "news",
 ] as const;
 
+export type OrganicCategory = (typeof ORGANIC_CATEGORIES)[number];
+
+export const CATEGORIES = [...ORGANIC_CATEGORIES, "news"] as const;
+
 export type Category = (typeof CATEGORIES)[number];
+
+export const SHOPPING_CATEGORIES: ReadonlySet<Category> = new Set([
+  "beauty",
+  "fitness",
+  "cooking",
+  "finance",
+]);
+
+export function isOrganicCategory(
+  category: Category,
+): category is OrganicCategory {
+  return category !== "news";
+}
 
 /** Background gradient for each category. Stands in for the real video. */
 export const CATEGORY_COLORS: Record<Category, readonly [string, string]> = {

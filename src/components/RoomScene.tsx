@@ -1,25 +1,31 @@
-import { useMemo, useRef, useState, type PointerEvent } from "react";
-import { watchRatio } from "../algorithm/impression";
-import { getReflectionState, personaOf } from "../algorithm/reflection";
-import { runFor } from "../algorithm/story";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+} from "react";
+import type { ReflectionState } from "../algorithm/reflection";
+import { isKioskMode, runFor } from "../algorithm/story";
 import { CATEGORY_COLORS } from "../data/categories";
 import { reportFor } from "../data/news";
 import { CASE_FILES, LADDERS } from "../data/politics";
-import { isMuted, setMuted } from "../hooks/sound";
+import { isMuted, setMuted, unlockSound } from "../hooks/sound";
 import { useFeed } from "../hooks/useFeed";
 import { useHutScene, type Look } from "../hooks/useHutScene";
-import { useStory } from "../hooks/useStory";
+import { useMediaLibrary } from "../hooks/useMediaLibrary";
+import { useStory, type RoomMarkAnchor } from "../hooks/useStory";
 import { useStorySound } from "../hooks/useStorySound";
 import { PHONE, PHONE_PIXELS } from "../scene/layout";
 import LoadingScreen from "./LoadingScreen";
 import MirrorEnd from "./MirrorEnd";
 import PhoneFeed from "./PhoneFeed";
+import PushLadder from "./PushLadder";
 import ReflectionFace from "./ReflectionFace";
 import ScanLayer from "./ScanLayer";
 import ScanProfile from "./ScanProfile";
 import ScanStatus from "./ScanStatus";
-import ScanHabits from "./ScanHabits";
-import PushLadder from "./PushLadder";
 import SignalTicks from "./SignalTicks";
 import UpNext from "./UpNext";
 import WallPlaques from "./WallPlaques";
@@ -28,6 +34,17 @@ import "./Scan.css";
 
 /** Degrees the view turns for each px you drag. */
 const LOOK_SPEED = 0.12;
+/** Minimum drag distance before pointer capture begins (protects object clicks). */
+const DRAG_THRESHOLD_PX = 5;
+/** Max time hovering a room object can pause the session clock (prevents deadlock). */
+const MAX_HOVER_PAUSE_MS = 20_000;
+/** Kiosk auto-reset timeout after MirrorEnd with no input. */
+const KIOSK_RESET_MS = 90_000;
+/** Duration of the one-time room inspection whisper pill. */
+const WHISPER_MS = 14_000;
+/** When your file, then the signal ticks, join the HUD after tracking starts. */
+const HUD_FILE_MS = 2000;
+const HUD_TICKS_MS = 4500;
 
 /** The phone is laid out at this size; the hut shrinks it into your hand. */
 const PHONE_WIDTH = (PHONE_PIXELS * PHONE.width) / PHONE.height;
@@ -70,25 +87,59 @@ function clampLook(look: Look): Look {
  * The feed from your own eyes, as one run start to finish (the
  * storyboard). You sit in a cabin on a sunny afternoon, holding the phone,
  * which is the real feed. As you scroll it maps you, names you, sells you
- * and pushes you, and the cabin darkens and turns on you. When the run is
- * over the phone dies and you see yourself, with the cards it dealt.
+ * and pushes you, and the cabin darkens and turns on you. Hovering any
+ * changed object in the room reveals its live algorithmic metric. When the
+ * run is over the phone dies and you see yourself, with the cards it dealt.
  */
 function RoomScene() {
   const run = useMemo(() => runFor(window.location.search), []);
-  const feed = useFeed(run);
+  const kiosk = useMemo(() => isKioskMode(window.location.search), []);
+  const { videos, hasRealMedia } = useMediaLibrary();
+  const feed = useFeed(run, videos);
 
-  // Nothing runs until the hut has been drawn: then it all starts at once.
+  // Two-stage entry: WebGL compiles first, then PICK UP PHONE unlocks audio & starts feed.
   const [logoReady, setLogoReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(0);
-  const [ready, setReady] = useState(false);
+  const [sceneLoaded, setSceneLoaded] = useState(false);
+  const [entered, setEntered] = useState(false);
+  const [sessionId, setSessionId] = useState(0);
+
+  // Hover/focus inspection of the 8 3D hut objects + 20 s anti-deadlock pause cap.
+  const [hoveredAnchor, setHoveredAnchor] = useState<RoomMarkAnchor | null>(
+    null,
+  );
+  const [hoverTimedOutFor, setHoverTimedOutFor] =
+    useState<RoomMarkAnchor | null>(null);
+  const [hasInspectedOnce, setHasInspectedOnce] = useState(false);
+
   // Set once you drag; let go and the view stays where you left it.
   const [free, setFree] = useState<Look | null>(null);
   const [dragging, setDragging] = useState(false);
   const [muted, setMute] = useState(isMuted);
-  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
+  const drag = useRef<{
+    id: number;
+    startX: number;
+    startY: number;
+    x: number;
+    y: number;
+    active: boolean;
+  } | null>(null);
   const look = free ?? HOME_LOOK;
 
-  const story = useStory(feed, run, !ready);
+  // Cap hover-pause at 20 s so leaving the cursor on a wall object never stalls the run.
+  useEffect(() => {
+    if (hoveredAnchor === null || feed.ended) return;
+    const anchor = hoveredAnchor;
+    const timer = window.setTimeout(() => {
+      setHoverTimedOutFor(anchor);
+    }, MAX_HOVER_PAUSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [hoveredAnchor, feed.ended]);
+
+  const hoverPauseActive =
+    hoveredAnchor !== null && !feed.ended && hoverTimedOutFor !== hoveredAnchor;
+
+  const story = useStory(feed, run, !entered, hoverPauseActive);
   useStorySound(story, feed.ended);
   const { room } = story;
   const pulls = feed.history.length;
@@ -101,6 +152,53 @@ function RoomScene() {
   // How far the feed is scrolled, in videos. The hut reads it every frame,
   // so it is kept out of the page's state.
   const scrolled = useRef(0);
+
+  const handleStart = useCallback(() => {
+    unlockSound();
+    setEntered(true);
+  }, []);
+
+  const handleInspect = useCallback((anchor: RoomMarkAnchor | null) => {
+    setHoveredAnchor(anchor);
+    setHoverTimedOutFor(null);
+    if (anchor !== null) setHasInspectedOnce(true);
+  }, []);
+
+  const handlePhoneInteract = useCallback(() => {
+    setHoveredAnchor(null);
+    setHoverTimedOutFor(null);
+  }, []);
+
+  const { reset: resetFeed } = feed;
+  const { resetStory } = story;
+  const handleRestart = useCallback(() => {
+    resetFeed();
+    resetStory();
+    scrolled.current = 0;
+    setSessionId((n) => n + 1);
+    setHoveredAnchor(null);
+    setHoverTimedOutFor(null);
+    setFree(null);
+    setHasInspectedOnce(false);
+  }, [resetFeed, resetStory]);
+
+  // Kiosk mode: auto-reset after 90 s of inactivity on MirrorEnd.
+  useEffect(() => {
+    if (!kiosk || !feed.ended) return;
+    let timer = window.setTimeout(handleRestart, KIOSK_RESET_MS);
+    const bump = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(handleRestart, KIOSK_RESET_MS);
+    };
+    window.addEventListener("pointerdown", bump);
+    window.addEventListener("keydown", bump);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointerdown", bump);
+      window.removeEventListener("keydown", bump);
+    };
+  }, [kiosk, feed.ended, handleRestart]);
+
   // The push step, for the TV: its headline, and where you started.
   const pushed = story.profile.push;
   const rungs = pushed === null ? null : LADDERS[pushed.side].rungs;
@@ -114,6 +212,7 @@ function RoomScene() {
         };
   const caseNumber =
     room.caseIndex === null ? 0 : run.cases.indexOf(room.caseIndex) + 1;
+
   useHutScene(
     stage,
     canvas,
@@ -127,6 +226,7 @@ function RoomScene() {
       videos: pulls,
       report: reportFor(pulls, pushed),
       room: { ...room, ended: feed.ended },
+      sessionBridge: room.sessionBridge,
       caseFile: room.caseIndex === null ? null : CASE_FILES[room.caseIndex],
       push: pushOnTv,
       casePip: [caseNumber, run.cases.length],
@@ -136,7 +236,7 @@ function RoomScene() {
       onProgress: setLoadProgress,
       onReady: () => {
         setLoadProgress(1);
-        setReady(true);
+        setSceneLoaded(true);
       },
     },
     anchors,
@@ -144,19 +244,36 @@ function RoomScene() {
 
   function startDrag(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
-    setFree(look);
-    setDragging(true);
+    drag.current = {
+      id: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      active: false,
+    };
   }
 
   // Like pulling the room: drag down and you look up.
   function moveDrag(event: PointerEvent<HTMLDivElement>) {
     const from = drag.current;
     if (from === null || from.id !== event.pointerId) return;
+    if (!from.active) {
+      if (
+        Math.hypot(event.clientX - from.startX, event.clientY - from.startY) <
+        DRAG_THRESHOLD_PX
+      ) {
+        return;
+      }
+      from.active = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setFree(look);
+      setDragging(true);
+    }
     const dx = event.clientX - from.x;
     const dy = event.clientY - from.y;
-    drag.current = { ...from, x: event.clientX, y: event.clientY };
+    from.x = event.clientX;
+    from.y = event.clientY;
     setFree((old) =>
       old === null
         ? old
@@ -173,30 +290,43 @@ function RoomScene() {
     setDragging(false);
   }
 
-  const impressions = [
-    ...feed.history.map((entry) => entry.impression),
-    feed.current,
-  ];
-  const reflection = getReflectionState({
-    heatedHeldMs: impressions
-      .filter((i) => i.video.intensity >= 0.6 && watchRatio(i) >= 0.5)
-      .reduce((sum, i) => sum + i.watchMs, 0),
-    totalWatchMs: impressions.reduce((sum, i) => sum + i.watchMs, 0),
-    sessionMs: feed.sessionMs,
-    persuadable: feed.influence.persuadable.score,
-    topTopic: feed.topicScores[0]?.name ?? null,
-  });
+  const reflection: ReflectionState = {
+    rage: feed.telemetry.metrics.h_watch,
+    sleepiness: feed.telemetry.tranceIndex,
+    persuadability: feed.telemetry.persuadability,
+    bubble: feed.telemetry.topTopic,
+    persona: feed.telemetry.persona,
+  };
   const minutes = Math.max(1, Math.round(feed.sessionMs / 60_000));
   // Nothing on screen until it starts watching you; the profile comes
   // first, and how it picks the next video once it has learned something.
   const watching = story.tagsFired > 0;
-  const learned = story.profile.slots.some((slot) => slot.open);
-  const habits = story.profile.slots.some(
-    (slot) => (slot.key === "attention" || slot.key === "mood") && slot.open,
-  );
+  // Ordinary picks are what you came for and need no window. Only a pick
+  // made for someone else's reasons gets one: an ad, or a rescue clip
+  // thrown in because you looked ready to leave.
+  const rail =
+    story.rail !== null &&
+    (story.rail.source === "ad" || story.rail.source === "rescue")
+      ? story.rail
+      : null;
+  const activeProbe =
+    hoveredAnchor !== null ? story.probes[hoveredAnchor] : null;
+  const trackingAt = story.fired.tracking?.at;
+  // The HUD arrives in order once it starts watching you: the stage strip,
+  // then your file after the boot sweep, then the live signal ticks.
+  const sinceTracking = trackingAt === undefined ? -1 : story.now - trackingAt;
+  const showFile = sinceTracking >= HUD_FILE_MS;
+  const showTicks = sinceTracking >= HUD_TICKS_MS;
+  const showWhisper =
+    entered &&
+    watching &&
+    !feed.ended &&
+    !hasInspectedOnce &&
+    trackingAt !== undefined &&
+    story.now - trackingAt < WHISPER_MS;
 
   const classes = ["room"];
-  if (!ready) classes.push("is-loading");
+  if (!entered) classes.push("is-loading");
   if (dragging) classes.push("is-dragging");
   if (feed.ended) classes.push("is-ended");
 
@@ -211,18 +341,30 @@ function RoomScene() {
       <div
         className="room-stage"
         ref={stage}
-        inert={!ready}
+        inert={!entered}
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
       >
+        <WallPlaques
+          ref={anchors}
+          interactive={entered && (watching || feed.ended)}
+          hovered={hoveredAnchor}
+          pings={story.pings}
+          now={story.now}
+          showBodyMark={look.pitch < -28 || feed.ended}
+          onInspect={handleInspect}
+        />
+
         {/* In your hand. The hut moves it there every frame. It keeps its
             own presses and scrolling: you only look around by dragging the
             room. */}
         <div className="room-phone" ref={phone} inert={feed.ended}>
           <section
-            className="room-phone-body"
+            className={
+              hasRealMedia ? "room-phone-body is-real-media" : "room-phone-body"
+            }
             aria-label="Video feed"
             style={{
               top: -PHONE_PIXELS / 2,
@@ -233,25 +375,32 @@ function RoomScene() {
             onPointerDown={(event) => event.stopPropagation()}
           >
             <PhoneFeed
+              key={sessionId}
               feed={feed}
-              onScrolled={(videos) => {
-                scrolled.current = videos;
+              resistance={story.scrollResistance}
+              muted={muted}
+              duckAudio={hoveredAnchor !== null}
+              onInteract={handlePhoneInteract}
+              onScrolled={(videosScrolled) => {
+                scrolled.current = videosScrolled;
               }}
             />
             {/* The dots: laid over the screen this faintly, they push each
                 colour up by less than one shade, and the filter below then
-                rounds it down to a whole one. */}
-            <div
-              className="room-phone-dots"
-              style={{ backgroundImage: DOTS, opacity: 1 / SHADES }}
-            />
+                rounds it down to a whole one. Bypassed when real MP4 clips play. */}
+            {!hasRealMedia && (
+              <div
+                className="room-phone-dots"
+                style={{ backgroundImage: DOTS, opacity: 1 / SHADES }}
+              />
+            )}
             {feed.ended && <ReflectionFace state={reflection} />}
           </section>
         </div>
+
         {/* The hut and your hand, drawn over the phone with a hole in the
             picture where its screen is. */}
         <canvas className="room-canvas" ref={canvas} aria-hidden="true" />
-        <WallPlaques ref={anchors} />
       </div>
 
       {/* Rounds every colour on the phone down to one of a few shades. */}
@@ -275,75 +424,72 @@ function RoomScene() {
       {/* Measured by the hut for the old side panel; kept empty. */}
       <span ref={panel} hidden />
 
-      {ready && !feed.ended && (
-        <>
-          <ScanLayer
-            tags={story.showing}
-            booting={story.booting}
-            above={
-              watching
-                ? [
-                    {
-                      key: "status",
-                      node: <ScanStatus profile={story.profile} />,
-                    },
-                  ]
-                : []
-            }
-            topLeft={[
-              ...(watching
-                ? [
-                    {
-                      key: "profile",
-                      node: <ScanProfile profile={story.profile} />,
-                    },
-                  ]
-                : []),
-              ...(story.rail && learned
-                ? [{ key: "rail", node: <UpNext rail={story.rail} /> }]
-                : []),
-            ]}
-            bottomLeft={
-              // A pop-up in this corner takes the slot for a while.
-              habits && !story.showing.some((tag) => tag.place === "left-low")
-                ? [
-                    {
-                      key: "habits",
-                      node: <ScanHabits profile={story.profile} />,
-                    },
-                  ]
-                : []
-            }
-            bottomRight={
-              story.profile.push && story.political
-                ? [
-                    {
-                      key: "push",
-                      node: <PushLadder profile={story.profile} />,
-                    },
-                  ]
-                : []
-            }
-            below={
-              watching
-                ? [
-                    {
-                      key: "ticks",
-                      node: <SignalTicks feed={feed} now={story.now} />,
-                    },
-                  ]
-                : []
-            }
-          />
-        </>
+      {entered && !feed.ended && (
+        <ScanLayer
+          tags={story.showing}
+          probe={activeProbe}
+          booting={story.booting}
+          above={
+            watching
+              ? [
+                  {
+                    key: "status",
+                    node: <ScanStatus profile={story.profile} />,
+                  },
+                ]
+              : []
+          }
+          topLeft={[
+            ...(showFile
+              ? [
+                  {
+                    key: "profile",
+                    node: <ScanProfile profile={story.profile} />,
+                  },
+                ]
+              : []),
+            ...(rail && showFile
+              ? [{ key: "rail", node: <UpNext rail={rail} /> }]
+              : []),
+          ]}
+          bottomRight={
+            // Once it picks your side, the rabbit hole stays on screen.
+            story.profile.push
+              ? [
+                  {
+                    key: "push",
+                    node: <PushLadder profile={story.profile} />,
+                  },
+                ]
+              : []
+          }
+          below={
+            showTicks
+              ? [
+                  {
+                    key: "ticks",
+                    node: <SignalTicks feed={feed} now={story.now} />,
+                  },
+                ]
+              : []
+          }
+        />
       )}
+
+      {showWhisper && (
+        <div className="room-whisper" role="status" aria-live="polite">
+          HOVER OVER THINGS IN THE ROOM TO SEE WHAT THEY MEAN
+        </div>
+      )}
+
       {feed.ended && (
         <MirrorEnd
           tags={story.finals}
-          persona={personaOf(reflection)}
+          probe={activeProbe}
+          persona={feed.telemetry.persona}
           minutes={minutes}
           co2={story.co2}
-          onRestart={() => window.location.reload()}
+          onRestart={handleRestart}
         />
       )}
 
@@ -368,8 +514,10 @@ function RoomScene() {
 
       <LoadingScreen
         progress={loadProgress}
-        ready={ready}
+        loaded={sceneLoaded}
+        started={entered}
         onLogoReady={() => setLogoReady(true)}
+        onStart={handleStart}
       />
     </main>
   );

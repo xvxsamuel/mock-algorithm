@@ -1,5 +1,6 @@
 import { forwardRef, type CSSProperties } from "react";
 import type { ScanTag as ScanTagData } from "../hooks/useStory";
+import SlotChart from "./SlotChart";
 
 /** A row of square blocks, filled `value` of the way (0 to 1). */
 export function Meter({
@@ -28,10 +29,8 @@ type ScanTagProps = {
 };
 
 /**
- * A pop-up: a game window whose plate names what happened, one big thing,
- * and one plain sentence saying why. Red when it does something to you,
- * a cyan plate when it learned something. The line to what it points at
- * is drawn by the layer around it.
+ * A pop-up: a game window whose plate names what happened, optional right-edge
+ * badge (`endPlate`), one big value, optional rows and a plain sentence.
  */
 const ScanTag = forwardRef<HTMLDivElement, ScanTagProps>(function ScanTag(
   { tag, style, className },
@@ -50,8 +49,10 @@ const ScanTag = forwardRef<HTMLDivElement, ScanTagProps>(function ScanTag(
     >
       <i className="hud-rivets" aria-hidden="true" />
       <span className="hud-plate">{tag.name}</span>
+      {tag.endPlate && <span className="hud-plate is-end">{tag.endPlate}</span>}
       <strong className="scan-value">{tag.value}</strong>
       {tag.meter !== undefined && <Meter value={tag.meter} red={red} />}
+      {tag.chart && <SlotChart chart={tag.chart} />}
       {tag.rows && tag.rows.length > 0 && (
         <dl className="scan-rows">
           {tag.rows.map((row) => (

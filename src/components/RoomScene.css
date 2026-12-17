@@ -12,6 +12,8 @@
 .room-stage {
   position: absolute;
   inset: 0;
+  z-index: 0;
+  isolation: isolate;
   cursor: grab;
   user-select: none;
   touch-action: none;
@@ -21,11 +23,13 @@
   cursor: grabbing;
 }
 
-/* A press goes through the picture: to the phone, or else to the stage,
-   which drags the view. */
+/* A press goes through the picture: to the phone, to hoverable room marks,
+   or else to the stage, which drags the view.
+   Locked z-index stack: wall-plaques (1) < room-phone (2) < room-canvas (3) < scan-layer (25) < room-corner (40). */
 .room-canvas {
   position: absolute;
   inset: 0;
+  z-index: 3;
   width: 100%;
   height: 100%;
   pointer-events: none;
@@ -39,6 +43,7 @@
   position: absolute;
   top: 50%;
   left: 50%;
+  z-index: 2;
   width: 0;
   height: 0;
   transform: scale(0);
@@ -49,6 +54,10 @@
   cursor: auto;
   /* Few shades of each colour, like the hut (the filter is in RoomScene). */
   filter: url("#room-shades");
+}
+
+.room-phone-body.is-real-media {
+  filter: none;
 }
 
 /* The pattern of dots that goes with it. The hut sets how big one is. */

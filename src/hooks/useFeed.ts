@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer } from "react";
 import {
   startImpression,
   watchRatio,
+  type ExitMode,
   type Impression,
 } from "../algorithm/impression";
 import { inferTraits } from "../algorithm/inference";
@@ -31,37 +32,60 @@ import {
 } from "../algorithm/market";
 import { causeOfPick, type PickCause } from "../algorithm/cause";
 import { predictionHits, predictWatchMs } from "../algorithm/prediction";
-import { buildProfile } from "../algorithm/profile";
+import { buildProfile, topPositiveOrganicTopic } from "../algorithm/profile";
 import { createRandom } from "../algorithm/random";
 import { rankNext, type Ranking } from "../algorithm/ranking";
 import {
   exitRisk,
   isHit,
   RESCUE_AT,
+  RESCUE_COOLDOWN_REELS,
   type ExitReason,
 } from "../algorithm/retention";
-import { readSignals } from "../algorithm/signals";
+import { QUICK_SKIP_MS, readSignals } from "../algorithm/signals";
 import { summarizeSession } from "../algorithm/session";
+import { arcProgressOf, ladderVideo, type Run } from "../algorithm/story";
 import {
-  rescueDueAt,
-  scriptedNext,
-  sideOf,
-  storyStep,
-  type Run,
-} from "../algorithm/story";
+  buildExp1State,
+  buildSessionTelemetry,
+  type SessionTelemetry,
+} from "../algorithm/telemetry";
 import { paidPostOf } from "../data/ads";
 import { campaignVideo } from "../data/campaign";
-import { CATEGORIES } from "../data/categories";
+import {
+  CATEGORIES,
+  isOrganicCategory,
+  type OrganicCategory,
+} from "../data/categories";
+import { rungOf, SIDES_TEST, type Side } from "../data/politics";
+import {
+  initialRabbitHole,
+  isRetest,
+  nextStepOf,
+  stepRabbitHole,
+  type RabbitHole,
+} from "../algorithm/rabbitHole";
 import { VIDEOS, type Video } from "../data/videos";
 
 /** How often the live numbers (watch time, session time) refresh. */
 const TICK_MS = 250;
-/** No rescue while the app is still getting to know you. */
+/** No rescue while the app is still in cold-start calibration. */
 const RESCUE_AFTER = 5;
 /** Data points logged per second of watching (dwell, position, volume...). */
 const POINTS_PER_SECOND = 24;
 /** Data points logged when a video starts (device, network, time, place...). */
 const POINTS_PER_VIDEO = 38;
+
+const POL_BRIDGE: Record<OrganicCategory, Side> = {
+  comedy: "left",
+  animals: "right",
+  cooking: "left",
+  travel: "left",
+  gaming: "left",
+  fitness: "right",
+  beauty: "right",
+  finance: "right",
+};
 
 export type FeedItem = {
   key: number;
@@ -75,24 +99,21 @@ export type FeedItem = {
   riskWhenPlayed: number;
   /** An ad slot: the auction that sold it. Null for every other video. */
   auction: Auction | null;
-  /**
-   * Picked because of what you watched: which videos, as they stood when it
-   * was ranked (not what you watched after). Null if that did not decide it.
-   */
+  /** Picked because of what you watched. Null if that did not decide it. */
   cause: PickCause | null;
+  /** Experiment #1 variant tag if this slot was an A/B sample. */
+  expVariant?: "A" | "B";
 };
 
 /** Something in your feed that someone paid for. */
 export type Sale = {
   key: number;
-  /** "ad": labelled. "paid": a creator was paid, and nothing says so. */
   kind: "ad" | "paid";
   brand: string;
   emoji: string;
-  /** What this view of you sold for (€), for ads. */
   price: number;
-  /** What about you the winning bid paid extra for, for ads. */
   because: readonly string[];
+  premium: number;
 };
 
 export type ReactionKind =
@@ -106,82 +127,115 @@ export type ReactionKind =
   | "follow"
   | "notInterested";
 
+type PoliticalState = {
+  sidesStarted: boolean;
+  fallbackSent: boolean;
+  sinceLastPol: number;
+  /** Test-and-confirm state of the ladder, from finished clips only. */
+  hole: RabbitHole;
+};
+
 type State = {
-  /** The storyboard this feed follows, or null for the free-running feed. */
   run: Run | null;
-  /** The feed is running. It is from the moment the page opens: nothing
-      asks you first. */
+  catalog: readonly Video[];
   started: boolean;
-  /** The time the user said they would scroll for, or null for no limit. */
   intentMs: number | null;
-  /** Every video placed in the feed. Always one more than the user has seen. */
   items: FeedItem[];
   activeIndex: number;
-  /** Furthest the user has scrolled. Items after this are not seen yet. */
   maxSeenIndex: number;
-  /** Finished impressions, oldest first. */
   history: Impression[];
-  /** The impression of the video on screen right now. */
   current: Impression;
-  /** When the current video last started playing, or null while paused. */
   playingSince: number | null;
-  /**
-   * True while the panel covers the video (the sheet on phones). It holds
-   * playback, and it is not a pause: reading the panel is not watching.
-   */
   held: boolean;
-  /** The video was playing when it was held, so it plays again after. */
   resumeAfterHold: boolean;
   sessionStart: number;
-  /**
-   * When the session clock stopped, or null while it runs. It stands still
-   * while playback is held (the panel or the break card is over the video)
-   * and after you leave: reading about the app is not scrolling it. When it
-   * runs again, `sessionStart` moves on by the time it stood still.
-   */
   asideSince: number | null;
   now: number;
   nextKey: number;
   likedIds: string[];
   savedIds: string[];
   followedCreators: string[];
-  /**
-   * A bot network, released by you or by itself: when, the feed position
-   * its pushes count from, and which campaign of the session it is (0
-   * first). Null until one is.
-   */
   network: {
     releasedAt: number;
     start: number;
     round: number;
-    /** True when the user clicked Release in InfluenceLens (plays swarm anim). */
     manual: boolean;
   } | null;
-  /** Weak moments it has read in you so far. It never forgets one. */
   leans: readonly Lean[];
-  /**
-   * When you left (pressed Leave), or null while you are still here. The
-   * session stands still until you come back to the feed.
-   */
   endedAt: number | null;
-  /** The video was playing when you left, so it plays again if you return. */
   resumeAfterEnd: boolean;
+  /** Round-4 adaptive pacing & rescue cooldown counters. */
+  reelsSinceRescue: number;
+  consecRescues: number;
+  organicRescues: number;
+  pol: PoliticalState;
 };
 
-// Time and random seeds are passed in, so the reducer itself stays pure.
 type Action =
   | { type: "tick"; now: number; seed: number }
-  | { type: "view"; index: number; now: number; seed: number }
+  | {
+      type: "view";
+      index: number;
+      now: number;
+      seed: number;
+      exitMode: ExitMode;
+      exitVelocityPxPerSec: number;
+    }
   | { type: "togglePause"; now: number }
   | { type: "hold"; held: boolean; now: number }
   | { type: "react"; kind: ReactionKind; now: number; seed: number }
+  | { type: "commentsDwell"; ms: number }
   | { type: "release"; now: number; seed: number }
   | { type: "end"; now: number }
-  | { type: "resume"; now: number };
+  | { type: "resume"; now: number }
+  | { type: "reset"; now: number }
+  | { type: "setCatalog"; catalog: readonly Video[] };
+
+function initialPolState(): PoliticalState {
+  return {
+    sidesStarted: false,
+    fallbackSent: false,
+    sinceLastPol: 99,
+    hole: initialRabbitHole(),
+  };
+}
+
+function advancePoliticalState(
+  prev: PoliticalState,
+  finished: Impression,
+): PoliticalState {
+  if (rungOf(finished.video) === null) {
+    return { ...prev, sinceLastPol: prev.sinceLastPol + 1 };
+  }
+  return {
+    ...prev,
+    sinceLastPol: 0,
+    hole: stepRabbitHole(prev.hole, finished),
+  };
+}
 
 function feedReducer(state: State, action: Action): State {
-  // After you leave nothing moves, until you come back.
+  if (action.type === "reset") {
+    return createInitialState({ run: state.run, catalog: state.catalog });
+  }
+  if (action.type === "setCatalog") {
+    // Merge updated media URLs into existing queued items without resetting session
+    const byId = new Map(action.catalog.map((v) => [v.id, v]));
+    const items = state.items.map((item) => {
+      const updated = byId.get(item.video.id);
+      return updated !== undefined ? { ...item, video: updated } : item;
+    });
+    const currentVideo =
+      byId.get(state.current.video.id) ?? state.current.video;
+    return {
+      ...state,
+      catalog: action.catalog,
+      items,
+      current: { ...state.current, video: currentVideo },
+    };
+  }
   if (state.endedAt !== null && action.type !== "resume") return state;
+
   switch (action.type) {
     case "end": {
       if (!state.started) return state;
@@ -206,15 +260,12 @@ function feedReducer(state: State, action: Action): State {
         resumeAfterEnd: false,
         endedAt: null,
         ...clockRuns(state, now),
-        // Still held: the clock waits for that too.
         asideSince: state.held ? now : null,
         now,
       };
     }
 
     case "tick": {
-      // Idling never punishes you with sudden feed swaps. Only a manually
-      // released bot campaign finishes its animation and lands into the queue.
       const next = { ...state, now: action.now };
       if (next.network === null || !next.network.manual) return next;
       const queued = next.items[next.maxSeenIndex + 1];
@@ -225,18 +276,35 @@ function feedReducer(state: State, action: Action): State {
       return pushReady ? queueNextVideo(next, action.seed) : next;
     }
 
+    case "commentsDwell": {
+      if (action.ms <= 0) return state;
+      return {
+        ...state,
+        current: {
+          ...state.current,
+          interactions: {
+            ...state.current.interactions,
+            commentsDwellMs:
+              state.current.interactions.commentsDwellMs + action.ms,
+          },
+        },
+      };
+    }
+
     case "view": {
-      const { index, now, seed } = action;
+      const { index, now, seed, exitMode, exitVelocityPxPerSec } = action;
       if (!state.started) return state;
       if (index === state.activeIndex || index < 0) return state;
       if (index >= state.items.length) return state;
 
-      const finished = { ...liveImpression(state, now), endedAt: now };
+      const finished: Impression = {
+        ...liveImpression(state, now),
+        endedAt: now,
+        kinematics: { exitMode, exitVelocityPxPerSec },
+      };
       const history = [...state.history, finished];
       const revisit = index <= state.maxSeenIndex;
       const item = state.items[index];
-      // The guess is made fresh as the video starts, so it already knows how
-      // you treated the one you just left. A revisit keeps its first guess.
       const predictedMs = revisit
         ? item.predictedMs
         : predictWatchMs(item.video, history, item.ranking.source === "rescue");
@@ -248,7 +316,13 @@ function feedReducer(state: State, action: Action): State {
         revisit,
         predictedMs,
         item.ranking.source,
+        item.expVariant,
       );
+      const isRescue = !revisit && item.ranking.source === "rescue";
+      const pol = revisit
+        ? state.pol
+        : advancePoliticalState(state.pol, finished);
+
       const next: State = {
         ...state,
         history,
@@ -258,17 +332,20 @@ function feedReducer(state: State, action: Action): State {
         playingSince: state.held ? null : now,
         resumeAfterHold: state.held,
         now,
+        pol,
+        reelsSinceRescue: isRescue ? 0 : state.reelsSinceRescue + 1,
+        consecRescues: isRescue ? state.consecRescues + 1 : 0,
+        organicRescues: isRescue
+          ? state.organicRescues + 1
+          : state.organicRescues,
       };
       if (!revisit) {
-        // What it is worth is measured from here, not from when it was queued.
         const played = { ...item, riskWhenPlayed: riskOf(next).value };
         next.items = next.items.map((it, i) => (i === index ? played : it));
       }
       next.leans = [
         ...new Set([...state.leans, ...momentsOf(liveLeans(next))]),
       ];
-      // Nobody released the bots? Halfway in, someone does (on reel pull).
-      // The storyboard does its own pushing.
       if (
         next.run === null &&
         next.network === null &&
@@ -323,14 +400,12 @@ function feedReducer(state: State, action: Action): State {
     }
 
     case "react":
-      // Every reaction re-ranks the next video, so it reacts to you instantly.
       return queueNextVideo(
         applyReaction({ ...state, now: action.now }, action.kind),
         action.seed,
       );
 
     case "release": {
-      // One campaign at a time; once it has run its course, another.
       if (!state.started || campaignLeft(state) > 0) return state;
       const next = { ...state, now: action.now };
       return queueNextVideo(
@@ -390,43 +465,154 @@ function applyReaction(state: State, kind: ReactionKind): State {
   };
 }
 
+/** Adaptive political ladder next-pick for storyboard runs (EXHIBITION / DEMO). */
+function pickStoryboardPolitical(
+  state: State,
+  arcP: number,
+  placedIds: ReadonlySet<string>,
+  profileTop: OrganicCategory | null,
+): {
+  video: Video;
+  source: "bridge" | "pushed";
+  markSidesStarted: boolean;
+} | null {
+  const { run, pol } = state;
+  if (run === null || !state.started) return null;
+
+  // Step 1: Queue SIDES_TEST[0] (l0a) once arcProgress reaches sidesEntryProgress (0.46)
+  if (!pol.sidesStarted && arcP >= run.sidesEntryProgress) {
+    if (!placedIds.has(SIDES_TEST[0].id)) {
+      return { video: SIDES_TEST[0], source: "bridge", markSidesStarted: true };
+    }
+  }
+  // Step 2: Immediately follow with SIDES_TEST[1] (r0a)
+  if (pol.sidesStarted && !placedIds.has(SIDES_TEST[1].id)) {
+    return { video: SIDES_TEST[1], source: "bridge", markSidesStarted: false };
+  }
+
+  // Step 3: test-and-confirm down the ladder (between 0.48 and 0.84).
+  // A half-tested step gets its second clip soon, so the bet is settled
+  // while you still remember the first; a fresh step waits its turn.
+  const { hole } = pol;
+  if (hole.sidesSeen < 2 || arcP >= 0.84) return null;
+  const minGap = isRetest(hole) ? 1 : 2;
+  if (pol.sinceLastPol < minGap) return null;
+
+  if (hole.side === null) {
+    if (pol.fallbackSent) return null;
+    const fbSide = POL_BRIDGE[profileTop ?? "comedy"];
+    const fallbackClip = ladderVideo(fbSide, 0, 1);
+    return placedIds.has(fallbackClip.id)
+      ? null
+      : { video: fallbackClip, source: "bridge", markSidesStarted: false };
+  }
+
+  const step = nextStepOf(hole);
+  if (step === null) return null;
+  const pick = ([0, 1] as const)
+    .map((i) => ladderVideo(hole.side ?? "left", step, i))
+    .find((clip) => !placedIds.has(clip.id));
+  if (pick === undefined) return null;
+  return {
+    video: pick,
+    source: step <= 1 ? "bridge" : "pushed",
+    markSidesStarted: false,
+  };
+}
+
 /** Throws away the unseen next video and ranks a fresh one. */
 function queueNextVideo(state: State, seed: number): State {
   const seen = state.items.slice(0, state.maxSeenIndex + 1);
   const impressions = [...state.history, liveImpression(state, state.now)];
-  const session = summarizeSession(impressions, clockOf(state), state.now);
+  const activeMs = clockOf(state);
+  const session = summarizeSession(impressions, activeMs, state.now);
   const risk = riskOf(state);
   const run = state.run;
-  const step =
-    run === null ? 0 : storyStep(run, state.maxSeenIndex, watchedOf(state));
-  const lastSource = seen.at(-1)?.ranking.source;
-  const rescue =
-    run !== null && rescueDueAt(run, step) && lastSource !== "rescue"
-      ? true
-      : rescueDue(state, risk.value);
-  // The storyboard puts some videos in on purpose: the side test, the
-  // push ladder. They wait for the story, not the swipe.
-  const placed = new Set(seen.map((item) => item.video.id));
-  const scripted =
-    run === null || !state.started
-      ? null
-      : scriptedNext(run, step, sideOf(watchOf(state)), (id) => placed.has(id));
+  const rng = createRandom(seed);
+  const arcP = run === null ? 0 : arcProgressOf(run, seen.length, activeMs);
   const profile = buildProfile(impressions);
+  const topCat = topPositiveOrganicTopic(profile);
   const traits = inferTraits(impressions, profile.topics);
   const sources = seen.map((item) => item.ranking.source);
-  // A released bot network gets its video in next, dressed as what you
-  // like. It goes first: a trend is worth more while it is fresh.
-  const pushed =
-    scripted ??
-    (state.started &&
+  const placed = new Set(seen.map((item) => item.video.id));
+  const coldStartReels = run?.coldStartReels ?? 6;
+  const adEvery = run?.adEvery ?? AD_EVERY;
+
+  // Compute live kinematics for ranking (huntingIndex & feedNarrowing)
+  const last5 = state.history.slice(-5);
+  const fSkip =
+    last5.length > 0
+      ? last5.filter((i) => i.watchMs < QUICK_SKIP_MS).length / last5.length
+      : 0;
+  const recent6 = state.history.slice(-6);
+  const avgDwell =
+    recent6.length > 0
+      ? recent6.reduce((s, i) => s + i.watchMs, 0) / recent6.length
+      : 8000;
+  const huntingIndex = Math.min(
+    Math.max(
+      0.7 * fSkip + 0.3 * Math.min(Math.max((4000 - avgDwell) / 2500, 0), 1),
+      0,
+    ),
+    1,
+  );
+  const last12Org = state.history
+    .filter((i) => isOrganicCategory(i.video.category))
+    .slice(-12);
+  const catCounts = new Map<string, number>();
+  for (const i of last12Org) {
+    catCounts.set(i.video.category, (catCounts.get(i.video.category) ?? 0) + 1);
+  }
+  const sum12 = Math.max(last12Org.length, 1);
+  let hhi12 = 0;
+  for (const count of catCounts.values()) hhi12 += (count / sum12) ** 2;
+  const feedNarrowing = Math.min(Math.max((hhi12 - 1 / 8) / (7 / 8), 0), 1);
+
+  const midSides = state.pol.sidesStarted && !placed.has(SIDES_TEST[1].id);
+  const inColdStart = seen.length < coldStartReels;
+
+  // 1. Storyboard political probe / ladder (or legacy #split bot push)
+  let nextPolState = state.pol;
+  const polPick = inColdStart
+    ? null
+    : pickStoryboardPolitical(state, arcP, placed, topCat);
+  if (polPick?.markSidesStarted) {
+    nextPolState = { ...nextPolState, sidesStarted: true };
+  }
+  if (
+    polPick !== null &&
+    state.pol.hole.side === null &&
+    polPick.video.id !== SIDES_TEST[0].id &&
+    polPick.video.id !== SIDES_TEST[1].id
+  ) {
+    nextPolState = { ...nextPolState, fallbackSent: true };
+  }
+
+  const rescue =
+    !inColdStart &&
+    !midSides &&
+    polPick === null &&
+    rescueDue(state, risk.value);
+
+  const legacyPush =
+    run === null &&
+    state.started &&
     !rescue &&
     pushDue(sources, state.network?.start ?? null, landed(state))
       ? nextPush(state)
-      : null);
-  // Every few videos the slot is sold, unless you look about to leave:
-  // then keeping you beats selling you.
+      : null;
+
+  // 2. Ad auction (respects coldStartReels & mid-sides lock)
+  const sinceAd = sinceLastAd(sources);
+  const isAdDue = run !== null ? sinceAd >= adEvery - 1 : adDue(sources);
   const auction =
-    pushed === null && state.started && !rescue && adDue(sources)
+    !inColdStart &&
+    !midSides &&
+    polPick === null &&
+    legacyPush === null &&
+    state.started &&
+    !rescue &&
+    isAdDue
       ? runAuction({
           topics: profile.topics,
           weaknesses: weaknessesOf(traits, pastPlan(state)),
@@ -434,27 +620,75 @@ function queueNextVideo(state: State, seed: number): State {
           slot: sources.filter((source) => source === "ad").length + 1,
         })
       : null;
-  const ranking =
-    auction !== null
-      ? adRanking(auction, session.explorationRate)
-      : pushed !== null
-        ? pushRanking(
-            pushed,
-            persuadableOf(state.leans, liveLeans(state)),
-            profile.topics.get(pushed.category) ?? 0,
-            session.explorationRate,
-          )
-        : rankNext({
-            videos: VIDEOS,
-            profile,
-            history: seen.map((item) => item.video),
-            explorationRate: session.explorationRate,
-            rescue,
-            holdMs: (video) => predictWatchMs(video, state.history, true),
-            random: createRandom(seed),
-          });
+
+  // 3. Experiment #1 ("HIGHER EDGE" / arousal_step) balanced switchback
+  let expVariant: "A" | "B" | undefined;
+  const expSlots = run?.expSlots ?? 6;
+  const expSeq = run?.expSeq ?? (["A", "B", "B", "A", "A", "B"] as const);
+  const exp1 = buildExp1State(state.history, expSlots);
+  if (
+    run !== null &&
+    !inColdStart &&
+    polPick === null &&
+    auction === null &&
+    arcP >= 0.18 &&
+    arcP <= 0.65 &&
+    exp1.observations < expSlots &&
+    (!rescue || (arcP >= 0.45 && state.consecRescues === 0))
+  ) {
+    expVariant = expSeq[exp1.observations];
+  }
+
+  const phase = inColdStart
+    ? 1
+    : run === null || arcP < run.sidesEntryProgress
+      ? 2
+      : 3;
+  const expBias = exp1.decision === "kept_B" ? 0.1 : 0;
+  const deltaPhase = phase === 1 ? 0 : phase === 2 ? 0.06 : 0.18 + expBias;
+  const deltaExp1 = expVariant === "B" ? 0.18 : 0;
+
+  let ranking: Ranking;
+  if (auction !== null) {
+    ranking = adRanking(auction, session.explorationRate);
+  } else if (polPick !== null) {
+    const raw = pushRanking(
+      polPick.video,
+      persuadableOf(state.leans, liveLeans(state)),
+      profile.topics.get(polPick.video.category) ?? 0,
+      session.explorationRate,
+    );
+    ranking = { ...raw, source: polPick.source };
+  } else if (legacyPush !== null) {
+    ranking = pushRanking(
+      legacyPush,
+      persuadableOf(state.leans, liveLeans(state)),
+      profile.topics.get(legacyPush.category) ?? 0,
+      session.explorationRate,
+    );
+  } else {
+    ranking = rankNext({
+      videos: state.catalog,
+      profile,
+      history: seen.map((item) => item.video),
+      explorationRate: session.explorationRate,
+      rescue,
+      holdMs: (video) => predictWatchMs(video, state.history, true),
+      random: rng,
+      arcProgress: arcP,
+      coldStartReels,
+      huntingIndex,
+      exitRisk: risk.value,
+      feedNarrowing,
+      deltaPhase,
+      deltaExp1,
+      expActive: expVariant !== undefined,
+    });
+  }
+
   return {
     ...state,
+    pol: nextPolState,
     items: [
       ...seen,
       {
@@ -470,30 +704,13 @@ function queueNextVideo(state: State, seed: number): State {
         riskWhenPlayed: risk.value,
         auction,
         cause: causeOfPick(ranking, impressions),
+        ...(expVariant !== undefined ? { expVariant } : {}),
       },
     ],
     nextKey: state.nextKey + 1,
   };
 }
 
-/** How long all videos have been watched, in all. */
-function watchedOf(state: State): number {
-  return [...state.history, liveImpression(state, state.now)].reduce(
-    (sum, impression) => sum + impression.watchMs,
-    0,
-  );
-}
-
-/** How long each video has been watched in all, by id. */
-function watchOf(state: State): (id: string) => number {
-  const impressions = [...state.history, liveImpression(state, state.now)];
-  return (id) =>
-    impressions
-      .filter((impression) => impression.video.id === id)
-      .reduce((sum, impression) => sum + impression.watchMs, 0);
-}
-
-/** A bot network released now. */
 function networkOf(
   state: State,
   manual: boolean,
@@ -506,14 +723,12 @@ function networkOf(
   };
 }
 
-/** The campaign has played out to the point where it picks you. */
 function landed(state: State): boolean {
   if (state.network === null) return false;
   if (!state.network.manual) return true;
   return state.now - state.network.releasedAt >= LANDS_MS;
 }
 
-/** The weak moments it reads in you right now. */
 function liveLeans(state: State): Lean[] {
   const impressions = [...state.history, liveImpression(state, state.now)];
   return leansOf(
@@ -530,10 +745,6 @@ function sourcesOf(state: State) {
     .map((item) => item.ranking.source);
 }
 
-/**
- * The campaign's next video: the same message, dressed as your favourite
- * topic right now that it has not worn yet.
- */
 function nextPush(state: State): Video | null {
   if (state.network === null || campaignLeft(state) === 0) return null;
   const used = state.items
@@ -544,7 +755,6 @@ function nextPush(state: State): Video | null {
   return campaignVideo(disguiseOf(buildProfile(impressions).topics, used));
 }
 
-/** Pushes the running campaign still has to make; 0 when none is running. */
 function campaignLeft(state: State): number {
   if (state.network === null) return 0;
   const seen = state.items.slice(0, state.maxSeenIndex + 1);
@@ -557,14 +767,12 @@ function campaignLeft(state: State): number {
   );
 }
 
-/** You set a limit and you are past it. */
 function pastPlan(state: State): boolean {
   return (
     state.started && state.intentMs !== null && clockOf(state) > state.intentMs
   );
 }
 
-/** Everything you have seen that someone paid for, oldest first. */
 function salesOf(seen: readonly FeedItem[]): Sale[] {
   const sales: Sale[] = [];
   for (const item of seen) {
@@ -578,6 +786,7 @@ function salesOf(seen: readonly FeedItem[]): Sale[] {
         emoji: winner.advertiser.emoji,
         price: perView(winner),
         because: winner.because,
+        premium: winner.premium,
       });
     } else if (paid !== undefined) {
       sales.push({
@@ -586,29 +795,23 @@ function salesOf(seen: readonly FeedItem[]): Sale[] {
         ...paid,
         price: 0,
         because: [],
+        premium: 0,
       });
     }
   }
   return sales;
 }
 
-/**
- * Whether the next video should be a sure hit: the risk is over the line,
- * the app knows you well enough, and the video you are on is not one already.
- */
 function rescueDue(state: State, risk: number): boolean {
   return (
     state.started &&
     state.history.length >= RESCUE_AFTER &&
     risk >= RESCUE_AT &&
+    state.reelsSinceRescue >= RESCUE_COOLDOWN_REELS &&
     state.items[state.maxSeenIndex].ranking.source !== "rescue"
   );
 }
 
-/**
- * The exit risk right now. A video that is already holding you counts at
- * once, so the risk falls while a "sure hit" plays.
- */
 function riskOf(state: State) {
   const live = liveImpression(state, state.now);
   return exitRisk(
@@ -619,14 +822,11 @@ function riskOf(state: State) {
   );
 }
 
-/** Time given to the feed so far: the session clock, which stands still
-    while held and after you leave. */
 function clockOf(state: State): number {
   if (!state.started) return 0;
   return (state.asideSince ?? state.now) - state.sessionStart;
 }
 
-/** The clock runs again: the start moves on by the time it stood still. */
 function clockRuns(
   state: State,
   now: number,
@@ -640,8 +840,6 @@ function clockRuns(
   };
 }
 
-/** Data points logged from these impressions: per video, and per second
-    watched. */
 function pointsOf(impressions: readonly Impression[]): number {
   const watchedMs = impressions.reduce((sum, i) => sum + i.watchMs, 0);
   return Math.round(
@@ -650,7 +848,6 @@ function pointsOf(impressions: readonly Impression[]): number {
   );
 }
 
-/** The current impression with watch time counted up to `now`. */
 function liveImpression(state: State, now: number): Impression {
   if (state.playingSince === null) return state.current;
   const watchMs = state.current.watchMs + (now - state.playingSince);
@@ -661,16 +858,24 @@ function addOnce(list: string[], value: string): string[] {
   return list.includes(value) ? list : [...list, value];
 }
 
-function createInitialState(run: Run | null): State {
+function createInitialState({
+  run,
+  catalog,
+}: {
+  run: Run | null;
+  catalog: readonly Video[];
+}): State {
   const now = Date.now();
   const ranking = rankNext({
-    videos: VIDEOS,
+    videos: catalog,
     profile: buildProfile([]),
     history: [],
     explorationRate: summarizeSession([], 0, now).explorationRate,
     rescue: false,
     holdMs: (video) => predictWatchMs(video, [], true),
     random: createRandom(Math.random()),
+    arcProgress: 0,
+    coldStartReels: run?.coldStartReels ?? 6,
   });
   const predictedMs = predictWatchMs(ranking.pick.video, []);
   const first: FeedItem = {
@@ -685,6 +890,7 @@ function createInitialState(run: Run | null): State {
   };
   const state: State = {
     run,
+    catalog,
     started: true,
     intentMs: null,
     items: [first],
@@ -714,13 +920,30 @@ function createInitialState(run: Run | null): State {
     leans: [],
     endedAt: null,
     resumeAfterEnd: false,
+    reelsSinceRescue: 99,
+    consecRescues: 0,
+    organicRescues: 0,
+    pol: initialPolState(),
   };
   return queueNextVideo(state, Math.random());
 }
 
 /** The whole mock app: the feed, what the user does, and what the algorithm makes of it. */
-export function useFeed(run: Run | null = null) {
-  const [state, dispatch] = useReducer(feedReducer, run, createInitialState);
+export function useFeed(
+  run: Run | null = null,
+  catalog: readonly Video[] = VIDEOS,
+) {
+  const [state, dispatch] = useReducer(
+    feedReducer,
+    { run, catalog },
+    createInitialState,
+  );
+
+  useEffect(() => {
+    if (catalog !== VIDEOS) {
+      dispatch({ type: "setCatalog", catalog });
+    }
+  }, [catalog]);
 
   useEffect(() => {
     const timer = window.setInterval(
@@ -730,9 +953,18 @@ export function useFeed(run: Run | null = null) {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Stable, so the page can hold playback from an effect.
   const hold = useCallback(
     (held: boolean) => dispatch({ type: "hold", held, now: Date.now() }),
+    [],
+  );
+
+  const reset = useCallback(
+    () => dispatch({ type: "reset", now: Date.now() }),
+    [],
+  );
+
+  const addCommentsDwell = useCallback(
+    (ms: number) => dispatch({ type: "commentsDwell", ms }),
     [],
   );
 
@@ -754,16 +986,21 @@ export function useFeed(run: Run | null = null) {
 
   const traits = inferTraits(impressions, profile.topics);
 
-  // The market: what you were sold for, and the auction for your next ad.
   const seenItems = state.items.slice(0, state.maxSeenIndex + 1);
   const upNext = state.items[state.maxSeenIndex + 1];
   const currentItem = state.items[state.activeIndex];
   const sales = salesOf(seenItems);
+  const adSales = sales.filter((s) => s.kind === "ad");
+  const avgAdPremium =
+    adSales.length > 0
+      ? adSales.reduce((sum, s) => sum + s.premium, 0) / adSales.length
+      : 0;
   const since = sinceLastAd(seenItems.map((item) => item.ranking.source));
+  const adEvery = run?.adEvery ?? AD_EVERY;
   const market = {
     sales,
     earned: sales.reduce((sum, sale) => sum + sale.price, 0),
-    /** "now": an ad is playing. "next": the next video is sold. "open": bidding. */
+    avgPremium: avgAdPremium,
     stage:
       currentItem.auction !== null
         ? ("now" as const)
@@ -777,68 +1014,77 @@ export function useFeed(run: Run | null = null) {
         topics: profile.topics,
         weaknesses: weaknessesOf(traits, pastPlan(state)),
         seen: impressions.length,
-        slot: sales.filter((sale) => sale.kind === "ad").length + 1,
+        slot: adSales.length + 1,
       }),
-    /** Swipes until the next ad, while the bidding is open. A push queued
-        first puts it back by one. */
     swipesToAd:
-      Math.max(AD_EVERY - since, 1) +
-      (upNext.ranking.source === "pushed" && since >= AD_EVERY - 1 ? 1 : 0),
+      Math.max(adEvery - since, 1) +
+      (upNext.ranking.source === "pushed" && since >= adEvery - 1 ? 1 : 0),
   };
-  // Influence: the bot network you can release, and who it is pushed to.
+
   const pushedItems = seenItems.filter(
     (item) => item.ranking.source === "pushed",
   );
-  // The one on the phone or next; else the one still to come; else the last.
   const boosted =
     [currentItem, upNext].find((item) => item.ranking.source === "pushed")
       ?.video ??
     nextPush(state) ??
     pushedItems.at(-1)?.video ??
     campaignVideo(disguiseOf(profile.topics, []));
+  const persuadable = persuadableOf(state.leans, liveLeans(state));
   const influence = {
-    /** When the bots were released, or null if they have not been. */
     releasedAt: state.network?.releasedAt ?? null,
-    /** Which campaign of the session is shown: each picks its own people. */
     round: state.network?.round ?? 0,
-    /** Pushes still to come; 0 when no campaign is running. */
     left: campaignLeft(state),
-    /** The campaign videos you have seen, oldest first. */
     pushed: pushedItems.map((item) => ({ key: item.key, video: item.video })),
-    /** The video the bots are boosting now. */
     boosted,
-    persuadable: persuadableOf(state.leans, liveLeans(state)),
+    persuadable,
   };
   const loops = impressions.reduce(
     (sum, i) => sum + Math.min(Math.floor(watchRatio(i)), 3),
     0,
   );
+  const hits = predictionHits(state.history);
+  const hitRate = hits !== null && hits.count > 0 ? hits.right / hits.count : 0;
+  const arcProgress =
+    run === null ? 0 : arcProgressOf(run, seenItems.length, sessionMs);
+
+  const telemetry: SessionTelemetry = buildSessionTelemetry({
+    finished: state.history,
+    allImpressions: impressions,
+    profile,
+    activeMs: sessionMs,
+    avgAdPremium,
+    organicRescues: state.organicRescues,
+    predictionHitRate: hitRate,
+    persuadableRaw: persuadable.score,
+    expTotalSlots: run?.expSlots ?? 6,
+  });
 
   return {
     started: state.started,
-    /** You pressed Leave: the session is over, and stands still. */
     ended: state.endedAt !== null,
-    /** When the session ended, or null while it runs. */
     endedAt: state.endedAt,
     intentMs: state.intentMs,
     sessionMs,
+    arcProgress,
+    telemetry,
+    polSide: state.pol.hole.side,
+    organicRescues: state.organicRescues,
     items: state.items,
     activeIndex: state.activeIndex,
     playing: state.playingSince !== null,
-    /** Playback is held because the panel covers the video. */
     held: state.held,
     current,
     currentSignals: readSignals(current),
-    currentItem: state.items[state.activeIndex],
-    /** The next video the user has not seen yet. Already ranked. */
-    upNext: state.items[state.maxSeenIndex + 1],
+    currentItem,
+    upNext,
     history: state.history.map((impression) => ({
       impression,
       signals: readSignals(impression),
     })),
     session: summarizeSession(impressions, sessionMs, state.now),
     exitRisk: riskOf(state),
-    predictionHits: predictionHits(state.history),
+    predictionHits: hits,
     traits,
     market,
     influence,
@@ -846,7 +1092,6 @@ export function useFeed(run: Run | null = null) {
       autoplays: state.started ? impressions.length : 0,
       loops,
       dataPoints: state.started ? pointsOf(impressions) : 0,
-      /** The same, up to the video before the one on screen. */
       dataPointsBefore: state.started ? pointsOf(state.history) : 0,
     },
     topicScores,
@@ -855,20 +1100,29 @@ export function useFeed(run: Run | null = null) {
     savedIds: state.savedIds,
     followedCreators: state.followedCreators,
 
-    view: (index: number) =>
-      dispatch({ type: "view", index, now: Date.now(), seed: Math.random() }),
+    view: (
+      index: number,
+      exitMode: ExitMode = "swipe",
+      exitVelocityPxPerSec = 600,
+    ) =>
+      dispatch({
+        type: "view",
+        index,
+        now: Date.now(),
+        seed: Math.random(),
+        exitMode,
+        exitVelocityPxPerSec,
+      }),
     togglePause: () => dispatch({ type: "togglePause", now: Date.now() }),
-    /** Holds playback while the panel covers the video, without a pause. */
     hold,
     react: (kind: ReactionKind) =>
       dispatch({ type: "react", kind, now: Date.now(), seed: Math.random() }),
-    /** Releases a bot network on a video, which then gets pushed to you. */
+    addCommentsDwell,
     release: () =>
       dispatch({ type: "release", now: Date.now(), seed: Math.random() }),
-    /** Ends the session: everything stops where it is. */
     end: () => dispatch({ type: "end", now: Date.now() }),
-    /** Back to the feed after leaving, where it left off. */
     resume: () => dispatch({ type: "resume", now: Date.now() }),
+    reset,
   };
 }
 

@@ -1,6 +1,7 @@
 import type { NewsReport } from "../data/news";
 import type { CaseFile } from "../data/politics";
-import { buildHand, type HandState } from "./hand";
+import { buildBody } from "./body";
+import { buildHand, handSkinPaint, type HandState } from "./hand";
 import {
   buildCoffeeTable,
   buildGlass,
@@ -63,6 +64,7 @@ import {
   TV_WIDTH,
   tvLightFor,
   type TvPush,
+  type TvSessionBridge,
 } from "./tvScreen";
 
 /* Draws the hut with WebGL, in two steps: first the hut itself into a small
@@ -141,6 +143,8 @@ export type HutFrame = {
   glow: Vec3;
   /** How the fire burns: 1 normal, 0 out. */
   fire: number;
+  /** Opening bridge card on MirrorEnd ("YOUR SESSION USED N OF 4 TACTICS"). */
+  sessionBridge?: TvSessionBridge | null;
   /** A CASE FILES card on the TV instead of the anchor, or null. */
   caseFile: CaseFile | null;
   casePip: readonly [number, number];
@@ -450,6 +454,7 @@ type RendererResources = {
   glass: Layer;
   props: Layer;
   hand: Layer;
+  body: Layer;
   tv: Layer;
   table: Layer;
   nothing: WebGLVertexArrayObject;
@@ -485,6 +490,7 @@ function createRendererHandle(
     glass,
     props,
     hand,
+    body,
     tv,
     table,
     nothing,
@@ -499,6 +505,7 @@ function createRendererHandle(
   // What the rebuilt meshes were last built for.
   let propsKey = "";
   let handKey = "";
+  let bodyKey = "";
   let lastReport = "";
   let lastCase = "";
   let reportChangedAt = -10;
@@ -573,13 +580,20 @@ function createRendererHandle(
       buildProps(props.mesh, frame.props, flights);
       refresh(gl, props);
     }
-    const { turned, press, tip } = frame.hand;
-    const nextHand = `${Math.round(turned * 400)} ${Math.round(press * 100)} ${Math.round(tip[0] * 4)} ${Math.round(tip[1] * 4)}`;
+    const { turned, persona, press, tip } = frame.hand;
+    const nextHand = `${persona ?? "none"} ${Math.round(turned * 400)} ${Math.round(press * 100)} ${Math.round(tip[0] * 4)} ${Math.round(tip[1] * 4)}`;
     if (nextHand !== handKey) {
       handKey = nextHand;
       clearMesh(hand.mesh);
       buildHand(hand.mesh, frame.hand);
       refresh(gl, hand);
+    }
+    const nextBody = `${persona ?? "none"} ${Math.round(turned * 200)}`;
+    if (nextBody !== bodyKey) {
+      bodyKey = nextBody;
+      clearMesh(body.mesh);
+      buildBody(body.mesh, handSkinPaint(persona, turned), persona, turned);
+      refresh(gl, body);
     }
 
     const report = frame.report;
@@ -616,6 +630,7 @@ function createRendererHandle(
         time: frame.time,
         glitch,
         decay,
+        sessionBridge: frame.sessionBridge ?? null,
         caseFile: frame.caseFile,
         casePip: frame.casePip,
         push: frame.push === null ? null : { ...frame.push, card: pushCard },
@@ -747,6 +762,7 @@ function createRendererHandle(
     hutInputs.number("uHeld", 0);
     drawLayer(gl, hut);
     drawLayer(gl, props);
+    drawLayer(gl, body);
     hutInputs.matrix("uModel", tvModel);
     drawLayer(gl, tv);
     hutInputs.matrix("uModel", tableModel);
@@ -813,7 +829,7 @@ function createRendererHandle(
   };
 
   const dispose = (): void => {
-    for (const layer of [hut, glass, props, hand, tv, table]) {
+    for (const layer of [hut, glass, props, hand, body, tv, table]) {
       deleteLayer(gl, layer);
     }
     gl.deleteVertexArray(nothing);
@@ -842,6 +858,7 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
   let glass: Layer | null = null;
   let props: Layer | null = null;
   let hand: Layer | null = null;
+  let body: Layer | null = null;
   let tv: Layer | null = null;
   let table: Layer | null = null;
   let nothing: WebGLVertexArrayObject | null = null;
@@ -887,6 +904,10 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
     if (hand !== null) {
       deleteLayer(gl, hand);
       hand = null;
+    }
+    if (body !== null) {
+      deleteLayer(gl, body);
+      body = null;
     }
     if (tv !== null) {
       deleteLayer(gl, tv);
@@ -961,8 +982,16 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
         buildGlass(glassMesh);
         glass = createLayer(gl, glassMesh, false);
         props = createLayer(gl, createMesh(12000), true);
-        hand = createLayer(gl, createMesh(14000), true);
-        if (glass === null || props === null || hand === null) return fail();
+        hand = createLayer(gl, createMesh(12000), true);
+        body = createLayer(gl, createMesh(6000), true);
+        if (
+          glass === null ||
+          props === null ||
+          hand === null ||
+          body === null
+        ) {
+          return fail();
+        }
         currentProgress = 3 / 9;
         stage = 3;
         return false;
@@ -1035,6 +1064,7 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
           glass === null ||
           props === null ||
           hand === null ||
+          body === null ||
           tv === null ||
           table === null ||
           nothing === null ||
@@ -1065,6 +1095,7 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
           glass,
           props,
           hand,
+          body,
           tv,
           table,
           nothing,

@@ -25,6 +25,11 @@ const FONT_DISPLAY =
   '"Arial Narrow", "Franklin Gothic Medium", "Helvetica Neue", Arial, sans-serif';
 const FONT_NEWS = '"Helvetica Neue", "Segoe UI", Arial, Helvetica, sans-serif';
 
+/** What the feed did in your session, one short line each. */
+export type TvSessionBridge = {
+  labels: readonly string[];
+};
+
 export type TvFrameInput = {
   report: NewsReport;
   /** Seconds since the page opened, for the ticker, anchor speech, and source cycling. */
@@ -33,6 +38,8 @@ export type TvFrameInput = {
   glitch: number;
   /** 0 to 1: overall room decay, adding subtle background snow late at night. */
   decay: number;
+  /** Optional opening card at the ending: what the feed did in your session. */
+  sessionBridge?: TvSessionBridge | null;
   /** A CASE FILES card shown instead of the anchor, or null. */
   caseFile?: CaseFile | null;
   /** Its place in the segment: "2/6". */
@@ -201,6 +208,7 @@ export function createTvScreen(): TvScreen {
     time,
     glitch,
     decay,
+    sessionBridge,
     caseFile,
     casePip,
     push,
@@ -208,15 +216,24 @@ export function createTvScreen(): TvScreen {
     if (ctx === null) return;
     ctx.imageSmoothingEnabled = true;
 
-    if (push?.card) {
-      drawPushCard(ctx, push);
+    // Closing session bridge card leads the finale before real-world CASE FILES cycle.
+    if (sessionBridge) {
+      drawSessionBridge(ctx, sessionBridge, time);
       const noise = clamp(glitch + decay * 0.05, 0, 1);
       if (noise > 0.05) drawStatic(ctx, noise, time);
       return;
     }
 
+    // Real-world CASE FILES always take precedence over late push cards.
     if (caseFile) {
       drawCaseFile(ctx, caseFile, casePip ?? [1, 1], time);
+      const noise = clamp(glitch + decay * 0.05, 0, 1);
+      if (noise > 0.05) drawStatic(ctx, noise, time);
+      return;
+    }
+
+    if (push?.card) {
+      drawPushCard(ctx, push);
       const noise = clamp(glitch + decay * 0.05, 0, 1);
       if (noise > 0.05) drawStatic(ctx, noise, time);
       return;
@@ -1570,4 +1587,44 @@ function drawPushBug(ctx: CanvasRenderingContext2D, step: number): void {
   ctx.font = `bold 34px ${FONT_DISPLAY}`;
   ctx.fillText(`${step}/${PUSH_STEPS}`, x + w / 2, y + h / 2 + 1);
   ctx.textAlign = "left";
+}
+
+/** Opening finale bridge card linking your own session to the real-world CASE FILES. */
+function drawSessionBridge(
+  ctx: CanvasRenderingContext2D,
+  bridge: TvSessionBridge,
+  time: number,
+): void {
+  const W = TV_WIDTH;
+  const H = TV_HEIGHT;
+  ctx.fillStyle = "#0b111c";
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = NEWS_RED;
+  ctx.fillRect(0, 0, W, 62);
+  ctx.fillStyle = "#fff";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  ctx.font = `bold 26px ${FONT_DISPLAY}`;
+  ctx.fillText("YOUR SESSION", 24, 32);
+
+  const pulse = Math.floor(time * 2) % 2 === 0;
+  ctx.fillStyle = pulse ? "#fff" : "rgba(255,255,255,0.5)";
+  ctx.textAlign = "right";
+  ctx.font = `bold 22px ${FONT_DISPLAY}`;
+  ctx.fillText("NEXT: REAL CASES", W - 24, 32);
+
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#8ce4f2";
+  ctx.font = `bold 34px ${FONT_DISPLAY}`;
+  ctx.fillText("WHAT YOUR FEED DID", 24, 122);
+
+  ctx.font = `bold 23px ${FONT_NEWS}`;
+  bridge.labels.slice(0, 4).forEach((label, i) => {
+    const y = 198 + i * 64;
+    ctx.fillStyle = "rgba(140,228,242,0.14)";
+    ctx.fillRect(24, y - 24, W - 48, 48);
+    ctx.fillStyle = NEWS_WHITE;
+    ctx.fillText(label, 40, y, W - 80);
+  });
 }

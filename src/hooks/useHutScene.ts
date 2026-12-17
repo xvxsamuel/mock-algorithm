@@ -36,7 +36,10 @@ import {
 } from "../scene/renderer";
 import { buildLabel } from "../scene/anchors";
 import { leafletColor } from "../scene/hut";
-import { clockAfter } from "../scene/time";
+import { blendedHandVisuals, cabinForeshadowOf } from "../scene/personaStyle";
+import { clockAtDayHour } from "../scene/time";
+import type { PersonaId } from "../algorithm/reflection";
+import type { TvSessionBridge } from "../scene/tvScreen";
 import type { CaseFile } from "../data/politics";
 import type { NewsReport } from "../data/news";
 
@@ -60,6 +63,10 @@ export type HutPush = {
 /** What the storyboard wants the room to be. */
 export type HutRoom = {
   darkness: number;
+  /** Normalized hybrid arc progress (0..1), driving hand/body morph and daylight. */
+  arcProgress: number;
+  /** Emerging or final persona (null below arcProgress 0.30). */
+  persona: PersonaId | null;
   /** How far the TV has been shoved towards you, 0 to 1. */
   tv: number;
   doorStep: number;
@@ -82,12 +89,14 @@ type HutInput = {
   dragging: boolean;
   /** Lower the hand out of the way (e.g. when looking at the TV). */
   lowerHand: boolean;
-  /** Videos you have swiped past. Drives the clock's hands. */
+  /** Videos you have swiped past. */
   videos: number;
   /** The broadcast shown on the CRT television. */
   report: NewsReport;
   /** The room as the storyboard has it now. */
   room: HutRoom;
+  /** Opening bridge card on MirrorEnd, or null. */
+  sessionBridge?: TvSessionBridge | null;
   /** A CASE FILES card on the TV, or null for the anchor. */
   caseFile: CaseFile | null;
   casePip: readonly [number, number];
@@ -336,28 +345,31 @@ export function useHutScene(
       // withering glide imperceptibly slowly toward the reel count so there
       // is never a visible pop or flash as you scroll—and stopping freezes all.
       const room = want.room;
+      const foreshadow = cabinForeshadowOf(room.persona);
       const wantDark = room.ended ? 1 : room.darkness;
       const driftEase = calm
         ? 1
-        : 1 - Math.exp(-elapsed * (room.ended ? 1.6 : 0.2));
+        : 1 - Math.exp(-elapsed * (room.ended ? 1.6 : 0.25));
       darkness += (wantDark - darkness) * driftEase;
-      // The door creeps: it eases slowly towards where it should be, so
-      // it never jumps.
       door +=
         (room.doorStep - door) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.35));
-      // The TV scrapes towards you over a couple of seconds, never at once.
-      tv += (room.tv - tv) * (calm ? 1 : 1 - Math.exp(-elapsed * 1.6));
-      // The walls, the grime and the grey come in later than the dark, and
-      // softly: hardly at all through the first half, all of it at the end.
-      const decay = darkness ** 1.6;
-      // The fire burns down with every reel, like the candle, and faster
-      // still as the push darkens the room. It is embers at the end.
+      // Slow on purpose: the TV creeps in over a few seconds, never jumps.
+      tv += (room.tv - tv) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.45));
+      const baseDecay = darkness ** 1.6;
+      const decay = clamp(baseDecay * foreshadow.decayScale, 0, 1);
       const fire = room.ended
         ? 0.03
-        : Math.min(
-            0.12 + 0.88 * room.candle,
-            1 - 0.9 * smoothstep(0.1, 0.9, darkness),
+        : clamp(
+            Math.min(
+              0.12 + 0.88 * room.candle,
+              1 - 0.9 * smoothstep(0.1, 0.9, darkness),
+            ) * foreshadow.fireScale,
+            0.03,
+            1,
           );
+      const turned = room.ended ? 1 : smoothstep(0.3, 0.95, room.arcProgress);
+      const handVis = blendedHandVisuals(room.persona, turned);
+      const dayHour = lerp(15, 23.92, darkness);
 
       // Look up or switch to the TV and your hand drops, out of the way.
       const wantDrop = want.lowerHand
@@ -443,6 +455,20 @@ export function useHutScene(
         .map((value) => value.toFixed(6))
         .join(",")})`;
 
+      const tremorX =
+        !calm && handVis.tremor > 0.02
+          ? Math.sin(beat * 26) * handVis.tremor
+          : 0;
+      const tremorY =
+        !calm && handVis.tremor > 0.02
+          ? Math.cos(beat * 19) * handVis.tremor * 0.65
+          : 0;
+      const tipWithTremor: [number, number] = [
+        tip[0] + tremorX,
+        tip[1] + tremorY,
+      ];
+      const extraW = room.eyes ? foreshadow.extraWatchers : 0;
+
       renderer?.draw({
         width,
         height,
@@ -451,22 +477,23 @@ export function useHutScene(
         phone: held,
         props: {
           decay,
-          hour: clockAfter(want.videos),
+          hour: clockAtDayHour(dayHour),
           tally: room.tallyRed,
           leaflets: room.flyers.map(leafletColor),
           doorStep: door,
           scale: room.scale,
           eyes: room.eyes,
-          figures: room.figures,
-          locks: room.locks,
+          figures: Math.min(7, room.figures + extraW),
+          locks: Math.min(7, room.locks + extraW),
           candle: room.candle,
           tv,
         },
-        hand: { turned: smoothstep(0.3, 1, decay), press, tip },
-        dayHour: lerp(15, 23.6, darkness),
+        hand: { turned, persona: room.persona, press, tip: tipWithTremor },
+        dayHour,
         report: want.report,
-        glow: room.ended ? [0, 0, 0] : glow,
+        glow: room.ended ? [0, 0, 0] : scale(glow, foreshadow.glowScale),
         fire,
+        sessionBridge: want.sessionBridge ?? null,
         caseFile: want.caseFile,
         casePip: want.casePip,
         time: beat,

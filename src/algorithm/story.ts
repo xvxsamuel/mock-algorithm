@@ -1,31 +1,17 @@
 import type { Video } from "../data/videos";
 import { LADDERS, SIDES_TEST, type Side } from "../data/politics";
+import { GRAMS_PER_MINUTE } from "../data/world";
 
 /*
- * The storyboard: one run, start to finish. The feed is still the mock
- * algorithm, but certain videos are placed on purpose and certain moments
- * ("beats") fire at certain videos. Two runs share one script: the full
- * experience (about 10 minutes) and a 3 minute demo (`?demo`).
+ * Canonical Hybrid Arc Engine ("It's For You").
  *
- * Every number here is a story step. A step is one new video, but the
- * story never moves faster than one step per `stepMs` of watching: skip
- * through quickly and the feed keeps going while the story waits. So the
- * 10 and 3 minutes are roughly how long the whole arc takes, not caps.
+ * Replaces fixed video-index pacing with a time-completable, grazer-safe
+ * normalized arcProgress (0 -> 1) driven by activeMs + bounded reel volume +
+ * maxSessionReels cap. Guarantees both ultra-slow watchers (~20 reels in 8 min)
+ * and hyper-fast dopamine grazers (up to 92 reels) cleanly experience Acts 0-IV
+ * and all 11 narrative beats within the 7-9 minute exhibition window.
  */
 
-/** The seven cards the hand deals, in order. */
-export const CARD_IDS = [
-  "why",
-  "test",
-  "leave",
-  "sold",
-  "sides",
-  "push",
-  "you",
-] as const;
-export type CardId = (typeof CARD_IDS)[number];
-
-/** Moments in the run. Some deal a card, the rest change the room. */
 export type BeatId =
   | "tracking"
   | "why"
@@ -39,214 +25,202 @@ export type BeatId =
   | "you"
   | "steer";
 
-/** A video the script puts in the feed on purpose. */
-export type Slot =
-  | { at: number; kind: "sideA" | "sideB" }
-  | { at: number; kind: "rung"; level: number; variant: 0 | 1 };
+export const BEAT_ORDER: readonly BeatId[] = [
+  "tracking",
+  "why",
+  "test",
+  "named",
+  "leave",
+  "sold",
+  "sides",
+  "push",
+  "deeper",
+  "you",
+  "steer",
+];
+
+export type BeatWindow = {
+  act: 0 | 1 | 2 | 3;
+  eligibleAt: number;
+  fallbackAt: number;
+};
+
+export const BEAT_WINDOWS: Record<BeatId, BeatWindow> = {
+  tracking: { act: 0, eligibleAt: 0.05, fallbackAt: 0.09 },
+  why: { act: 0, eligibleAt: 0.11, fallbackAt: 0.17 },
+  test: { act: 1, eligibleAt: 0.2, fallbackAt: 0.28 },
+  named: { act: 1, eligibleAt: 0.29, fallbackAt: 0.36 },
+  leave: { act: 1, eligibleAt: 0.36, fallbackAt: 0.44 },
+  sold: { act: 1, eligibleAt: 0.41, fallbackAt: 0.48 },
+  sides: { act: 2, eligibleAt: 0.48, fallbackAt: 0.56 },
+  push: { act: 2, eligibleAt: 0.58, fallbackAt: 0.66 },
+  deeper: { act: 3, eligibleAt: 0.68, fallbackAt: 0.75 },
+  you: { act: 3, eligibleAt: 0.77, fallbackAt: 0.82 },
+  steer: { act: 3, eligibleAt: 0.84, fallbackAt: 0.88 },
+};
+
+export type RunMode = "exhibition" | "demo";
 
 export type Run = {
   name: "full" | "demo";
-  /** Videos in the run. Swiping past the last one ends it. */
+  mode: RunMode;
+  /** Target active viewing duration in ms (8:00 exhibition | 3:00 demo). */
+  targetMs: number;
+  /** Nominal reel count for a median viewer. */
+  nominalVideos: number;
+  /** Hard reel cap preventing fast grazers from exhausting the catalog. */
+  maxSessionReels: number;
+  /** Structured cold-start tasting menu length. */
+  coldStartReels: number;
+  /** Post-probe ad cadence (every N non-ad reels). */
+  adEvery: number;
+  /** Arc progress at which SIDES_TEST (l0a, r0a) enters the feed. */
+  sidesEntryProgress: number;
+  /** Experiment #1 switchback slot count and sequence. */
+  expSlots: number;
+  expSeq: readonly ("A" | "B")[];
+  /** Legacy compatibility alias for nominalVideos. */
   videos: number;
-  /** A video that is just watched moves on by itself after this long. */
-  maxVideoSec: number;
-  /** The story moves at most one step per this much watching. */
+  /** Legacy stepMs approximation for smooth fallbacks. */
   stepMs: number;
-  /** The cards dealt in this run. */
-  cards: readonly CardId[];
-  /** The video each beat fires on, or null if the run leaves it out. */
-  beats: Record<BeatId, number | null>;
-  script: readonly Slot[];
   /** Cards the TV's CASE FILES segment shows (indexes into CASE_FILES). */
   cases: readonly number[];
 };
 
-export const FULL: Run = {
+export const EXHIBITION: Run = {
   name: "full",
-  videos: 40,
-  maxVideoSec: 20,
-  stepMs: 15_000,
-  cards: CARD_IDS,
-  beats: {
-    tracking: 3,
-    why: 4,
-    test: 7,
-    named: 9,
-    leave: 12,
-    sold: 15,
-    sides: 19,
-    push: 22,
-    deeper: 26,
-    you: 30,
-    steer: 31,
-  },
-  script: [
-    { at: 17, kind: "sideA" },
-    { at: 18, kind: "sideB" },
-    { at: 20, kind: "rung", level: 0, variant: 1 },
-    { at: 22, kind: "rung", level: 1, variant: 0 },
-    { at: 24, kind: "rung", level: 1, variant: 1 },
-    { at: 26, kind: "rung", level: 2, variant: 0 },
-    { at: 28, kind: "rung", level: 2, variant: 1 },
-    { at: 30, kind: "rung", level: 3, variant: 0 },
-    { at: 32, kind: "rung", level: 3, variant: 1 },
-    { at: 34, kind: "rung", level: 4, variant: 0 },
-    { at: 37, kind: "rung", level: 4, variant: 1 },
-  ],
+  mode: "exhibition",
+  targetMs: 480_000,
+  nominalVideos: 38,
+  maxSessionReels: 92,
+  coldStartReels: 6,
+  adEvery: 6,
+  sidesEntryProgress: 0.46,
+  expSlots: 6,
+  expSeq: ["A", "B", "B", "A", "A", "B"],
+  videos: 38,
+  stepMs: 12_600,
   cases: [0, 1, 2, 3, 4, 5],
 };
 
+/** Alias retained for existing imports. */
+export const FULL: Run = EXHIBITION;
+
 export const DEMO: Run = {
   name: "demo",
+  mode: "demo",
+  targetMs: 180_000,
+  nominalVideos: 14,
+  maxSessionReels: 32,
+  coldStartReels: 3,
+  adEvery: 4,
+  sidesEntryProgress: 0.46,
+  expSlots: 4,
+  expSeq: ["A", "B", "B", "A"],
   videos: 14,
-  maxVideoSec: 14,
-  stepMs: 12_500,
-  cards: ["why", "leave", "sides", "push", "you"],
-  beats: {
-    tracking: 1,
-    why: 3,
-    test: null,
-    named: 4,
-    leave: 5,
-    sold: null,
-    sides: 8,
-    push: 9,
-    deeper: 10,
-    you: 12,
-    steer: 13,
-  },
-  script: [
-    { at: 6, kind: "sideA" },
-    { at: 7, kind: "sideB" },
-    { at: 9, kind: "rung", level: 1, variant: 0 },
-    { at: 10, kind: "rung", level: 2, variant: 0 },
-    { at: 11, kind: "rung", level: 3, variant: 0 },
-    { at: 13, kind: "rung", level: 4, variant: 0 },
-  ],
-  cases: [0],
+  stepMs: 12_800,
+  cases: [0, 2],
 };
 
 /** The run the page was opened for: `?demo` anywhere in the query. */
 export function runFor(search: string): Run {
-  return new URLSearchParams(search).has("demo") ? DEMO : FULL;
+  return new URLSearchParams(search).has("demo") ? DEMO : EXHIBITION;
+}
+
+/** Whether `?kiosk` auto-reset mode is active. */
+export function isKioskMode(search: string): boolean {
+  return new URLSearchParams(search).has("kiosk");
+}
+
+function clamp01(value: number): number {
+  return Math.min(Math.max(value, 0), 1);
+}
+
+/**
+ * Canonical normalized arc progress (0 -> 1):
+ * - Ultra-slow watchers finish cleanly via `timeProgress` at 8:00 (or 3:00 demo).
+ * - Median & fast scrollers glide smoothly via `blended` (`0.62*time + 0.38*boundedVol`).
+ * - Hyper-fast grazers finish cleanly via `capProgress` at `maxSessionReels`.
+ */
+export function arcProgressOf(
+  run: Run,
+  newVideos: number,
+  activeMs: number,
+): number {
+  const timeProgress = clamp01(activeMs / run.targetMs);
+  const volumeProgress = newVideos / run.nominalVideos;
+  const boundedVolume = Math.min(volumeProgress, timeProgress + 0.3);
+  const blended = 0.62 * timeProgress + 0.38 * boundedVolume;
+  const capProgress = clamp01(newVideos / run.maxSessionReels);
+  return clamp01(Math.max(timeProgress, blended, capProgress));
+}
+
+/** Auto-advance dwell threshold for passive watching (clamped 12s..26s). */
+export function autoAdvanceMs(video: Video): number {
+  return Math.min(Math.max(video.durationSec * 1000 * 1.18, 12_000), 26_000);
+}
+
+/** Act index (0..4) for a given normalized arcProgress. */
+export function actOf(arcProgress: number, ended = false): 0 | 1 | 2 | 3 | 4 {
+  if (ended || arcProgress >= 0.95) return 4;
+  if (arcProgress < 0.19) return 0;
+  if (arcProgress < 0.44) return 1;
+  if (arcProgress < 0.75) return 2;
+  return 3;
 }
 
 /** How long a video was watched, by its id, for the side test. */
 export type WatchOf = (videoId: string) => number;
 
 /**
- * Which side you agree with: the side of the two test videos that you
- * held longer. Before the test, nobody knows.
+ * Which side you leaned toward on the two test videos (l0a vs r0a), or null
+ * if you rejected both within 2 seconds.
  */
 export function sideOf(watch: WatchOf): Side | null {
   const a = watch(SIDES_TEST[0].id);
   const b = watch(SIDES_TEST[1].id);
-  if (a === 0 && b === 0) return null;
-  return a > b ? "left" : "right";
-}
-
-/**
- * How far the story has got: one step per new video you reach, but never
- * more than one step per `run.stepMs` of watching.
- */
-export function storyStep(
-  run: Run,
-  newVideos: number,
-  watchedMs: number,
-): number {
-  return Math.max(Math.min(newVideos, Math.floor(watchedMs / run.stepMs)), 0);
-}
-
-function slotVideo(slot: Slot, side: Side | null): Video | null {
-  switch (slot.kind) {
-    case "sideA":
-      return SIDES_TEST[0];
-    case "sideB":
-      return SIDES_TEST[1];
-    case "rung":
-      return LADDERS[side ?? "right"].rungs[slot.level].videos[slot.variant];
-  }
-}
-
-/**
- * The scripted video to put in next, if one is due: the first slot the
- * story has reached whose video is not in the feed yet. If the story is
- * waiting, so is the script.
- */
-export function scriptedNext(
-  run: Run,
-  step: number,
-  side: Side | null,
-  placed: (videoId: string) => boolean,
-): Video | null {
-  for (const slot of run.script) {
-    if (slot.at > step + 1) return null;
-    const video = slotVideo(slot, side);
-    if (video !== null && !placed(video.id)) return video;
-  }
-  return null;
-}
-
-/** The beats that have fired by this step. */
-export function beatsBy(run: Run, step: number): BeatId[] {
-  return (Object.keys(run.beats) as BeatId[]).filter((beat) =>
-    reached(run, beat, step),
-  );
-}
-
-/** Whether a beat has fired by this step. */
-export function reached(run: Run, beat: BeatId, step: number): boolean {
-  const at = run.beats[beat];
-  return at !== null && step >= at;
-}
-
-/** Right after ABOUT TO LEAVE comes the surest hit the engine has. */
-export function rescueDueAt(run: Run, step: number): boolean {
-  return run.beats.leave !== null && step === run.beats.leave;
+  const aHeld = a >= 2000;
+  const bHeld = b >= 2000;
+  if (!aHeld && !bHeld) return null;
+  return a >= b ? "left" : "right";
 }
 
 /**
  * How dark the hut is, 0 (a sunny afternoon) to 1 (one candle left).
- * Scrolling sets a slow floor, from sunny to dusk, that barely moves at
- * first and gathers pace later. The push adds gloom on top, from dusk to
- * candle, but only as fast as the scrolling allows, so an early push never
- * drops the room into the dark at once. Going back only undoes the push
- * part.
+ * Driven smoothly by arcProgress + political rung depth held.
  */
-export function darknessOf(run: Run, step: number, push: number): number {
-  const through = Math.min(Math.max(step / (run.videos - 1), 0), 1);
-  const floor = 0.42 * through ** 1.6;
-  const pushed = 0.5 * (Math.max(push, 0) / 4) ** 1.3;
+export function darknessOf(arcProgress: number, pushHeld: number): number {
+  const through = clamp01(arcProgress);
+  const floor = 0.42 * through ** 1.5;
+  const pushed = 0.5 * (Math.max(pushHeld, 0) / 4) ** 1.25;
   return Math.min(floor + pushed * Math.min(through * 1.4, 1), 1);
 }
 
-/** How far the TV has come towards you after each push step: a little at
-    first, more each time, and all the way at the last. */
+/** How far the TV has come towards you after each push step held. */
 const TV_STEPS = [0.1, 0.25, 0.45, 0.7, 1] as const;
 
+/** How far it may creep towards the next step while still testing it. */
+const TV_LEAN = 0.4;
+
 /**
- * How far the TV has been shoved from its corner towards you, 0 to 1, for
- * the highest push step you have reached (-1 before the push). It only
- * ever comes closer: the push level never goes back down.
+ * Where the TV stands: at the last step it confirmed, plus a creep of up to
+ * 40% towards the step it is testing (`lean`, 0..1). It only takes the full
+ * step once the test confirms.
  */
-export function tvShareOf(push: number): number {
-  if (push < 0) return 0;
-  return TV_STEPS[Math.min(push, TV_STEPS.length - 1)];
+export function tvShareOf(pushHeld: number, lean = 0): number {
+  const at =
+    pushHeld < 0 ? 0 : TV_STEPS[Math.min(pushHeld, TV_STEPS.length - 1)];
+  const next = TV_STEPS[Math.min(pushHeld + 1, TV_STEPS.length - 1)];
+  return at + (next - at) * TV_LEAN * Math.min(Math.max(lean, 0), 1);
 }
 
-/** How much of the candle is left: all of it at first, none at the end. */
-export function candleOf(run: Run, step: number, ended: boolean): number {
+/** How much of the fire/candle reserve is left: 1 at start, 0.04 near end, 0 when ended. */
+export function candleOf(arcProgress: number, ended: boolean): number {
   if (ended) return 0;
-  return Math.min(Math.max(1 - step / run.videos, 0.04), 1);
+  return Math.min(Math.max(1 - arcProgress * 0.96, 0.04), 1);
 }
 
-/** How sure it is about you during discovery: 1 when it names you. */
-export function confidenceOf(run: Run, pace: number): number {
-  const named = run.beats.named ?? run.beats.why ?? 1;
-  return Math.min(Math.max(pace / Math.max(named, 1), 0), 1);
-}
-
-/** "3:05", for the HUD clock. */
+/** "03:05", for the HUD clock. */
 export function clockText(ms: number): string {
   const seconds = Math.max(Math.floor(ms / 1000), 0);
   const minutes = Math.floor(seconds / 60);
@@ -255,7 +229,12 @@ export function clockText(ms: number): string {
     .padStart(2, "0")}`;
 }
 
-/** Grams of CO2 for this much scrolling: about 2.6 g a minute (Greenspector). */
+/** Grams of CO2e on Wi-Fi: 1.0 g/min (ADEME / Greenspector, world.ts). */
 export function co2Grams(ms: number): number {
-  return Math.round((ms / 60_000) * 2.6);
+  return Math.round((ms / 60_000) * GRAMS_PER_MINUTE * 10) / 10;
+}
+
+/** Helper to look up a political ladder video by side, rung level (0..4), and variant (0|1). */
+export function ladderVideo(side: Side, level: number, variant: 0 | 1): Video {
+  return LADDERS[side].rungs[Math.min(Math.max(level, 0), 4)].videos[variant];
 }

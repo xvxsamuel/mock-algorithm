@@ -1,0 +1,271 @@
+/* Small pictures inside the game windows. Same rules as the windows:
+   flat, square, stepped motion, cyan for what it learned, red for what it
+   is doing to you. Each part grows in on its own beat, never all at once. */
+
+.slot-chart {
+  margin: 10px 0 2px;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+  color: var(--scan-tan);
+}
+
+.slot-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  color: var(--scan-dim);
+}
+
+.slot-ends small {
+  font-size: 10px;
+}
+
+/* --- bars: label, then a track --- */
+
+.slot-bars li,
+.slot-versus li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  align-items: center;
+  margin-top: 5px;
+  animation: slot-rise 360ms steps(4) both;
+}
+
+.slot-bars li {
+  grid-template-columns: 12px 76px 1fr;
+}
+
+.slot-bars li > i,
+.slot-versus li > i {
+  position: relative;
+  display: block;
+  height: 8px;
+  background: var(--scan-off);
+}
+
+.slot-bars li > i > i,
+.slot-versus li > i > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--scan-cyan);
+  animation: slot-grow 640ms steps(8) both;
+  animation-delay: inherit;
+}
+
+/* --- versus: two arms of a test, the winner lit --- */
+
+.slot-versus li {
+  grid-template-columns: 64px 1fr 44px;
+}
+
+.slot-versus li > i > i {
+  background: var(--scan-dim);
+}
+
+.slot-versus li.is-win > i > i {
+  background: var(--scan-red);
+}
+
+.slot-versus li.is-win span,
+.slot-versus li.is-win em {
+  color: var(--scan-text);
+}
+
+.slot-versus em {
+  font-style: normal;
+  text-align: right;
+}
+
+/* --- spark: columns over time --- */
+
+.slot-cols {
+  display: flex;
+  gap: 2px;
+  align-items: flex-end;
+  height: 34px;
+}
+
+.slot-cols i {
+  flex: 1;
+  background: var(--scan-cyan);
+  transform-origin: bottom;
+  animation: slot-up 420ms steps(5) both;
+}
+
+/* --- scale / band: a marker between two ends --- */
+
+.slot-line {
+  position: relative;
+  display: block;
+  height: 8px;
+  background: var(--scan-off);
+}
+
+.slot-line i {
+  position: absolute;
+  top: -4px;
+  width: 6px;
+  height: 16px;
+  margin-left: -3px;
+  background: var(--scan-text);
+  animation: slot-slide 900ms steps(9) both;
+}
+
+.slot-line b {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--scan-cyan);
+  animation: slot-rise 360ms steps(4) both;
+}
+
+/* --- steps: the rabbit hole in miniature --- */
+
+.slot-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: center;
+  width: 150px;
+}
+
+/* A funnel: each step down is narrower than the one above. */
+.slot-steps li {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 10px;
+  box-sizing: border-box;
+  border: 2px solid var(--scan-frame);
+  background: #1b130f;
+  animation: slot-rise 300ms steps(3) both;
+}
+
+.slot-steps li.is-1 {
+  width: 82%;
+}
+
+.slot-steps li.is-2 {
+  width: 64%;
+}
+
+.slot-steps li.is-3 {
+  width: 46%;
+}
+
+.slot-steps li.is-4 {
+  width: 28%;
+}
+
+.slot-steps li.is-held {
+  border-color: var(--scan-red);
+  background: var(--scan-red);
+}
+
+.slot-steps li.is-testing {
+  border: 2px dashed var(--scan-red);
+}
+
+.slot-steps li b {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: #a3132f;
+}
+
+.slot-steps li.is-refused {
+  border-color: var(--scan-dim);
+  background: linear-gradient(
+    45deg,
+    transparent 40%,
+    var(--scan-dim) 40% 60%,
+    transparent 60%
+  );
+}
+
+/* --- coins: one per sold slot --- */
+
+.slot-coins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.slot-coins li {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--scan-frame);
+  color: var(--scan-dim);
+  font-size: 10px;
+  animation: slot-drop 320ms steps(4) both;
+}
+
+.slot-coins li.is-held {
+  border-color: #d9b45a;
+  background: #5a4317;
+  color: #ffe3a1;
+}
+
+/* --- cells: the last reels, lit when in your lane --- */
+
+.slot-cells {
+  display: flex;
+  gap: 3px;
+}
+
+.slot-cells li {
+  width: 14px;
+  height: 14px;
+  background: var(--scan-off);
+  animation: slot-rise 240ms steps(3) both;
+}
+
+.slot-cells li.is-on {
+  background: var(--scan-red);
+}
+
+@keyframes slot-rise {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes slot-grow {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes slot-up {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes slot-slide {
+  from {
+    left: 0;
+  }
+}
+
+@keyframes slot-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slot-chart *,
+  .slot-chart *::before {
+    animation: none !important;
+  }
+}
