@@ -5,8 +5,8 @@
  *
  *   - the room: each thing sounds from where it stands in the hut, turns
  *     with your head, and echoes in the same small room;
- *   - outside: birds in the trees, and steps and the camera dulled by the
- *     window glass;
+ *   - outside: birds in the trees, the wind around all four walls, and
+ *     steps and the camera dulled by the window glass;
  *   - the system: the feed's own machinery and the phone dying, dry and in
  *     the middle of your head, like the HUD.
  *
@@ -22,6 +22,7 @@ import {
   CAMERA_POLE,
   CLOCK,
   DOOR,
+  EAVE,
   EYE,
   HALF_DEPTH,
   HALF_WIDTH,
@@ -109,6 +110,8 @@ const LOOP_NAMES: readonly LoopName[] = [
 /** Where things sound from, in the hut's own units (scene/layout.ts). */
 export const SPOTS = {
   stove: [STOVE[0] + 60, 170, STOVE[2]],
+  /** The flue above the stove, where the wind rumbles. */
+  chimney: [STOVE[0], EAVE, STOVE[2]],
   clock: CLOCK,
   window: [
     (WINDOW.x0 + WINDOW.x1) / 2,
@@ -132,6 +135,18 @@ export const SPOTS = {
   /** The candle on the shelf (CANDLE in scene/hut.ts). */
   candle: [-150, 560, -HALF_DEPTH + 50],
 } as const satisfies Record<string, Vec3>;
+
+/** How far outside the walls the wind is heard from. */
+const OUT = 550;
+
+/** Outside the hut's four corners: front left and front right, then back
+    right and back left. */
+const CORNERS: readonly Vec3[] = [
+  [-HALF_WIDTH - OUT, EAVE, -HALF_DEPTH - OUT],
+  [HALF_WIDTH + OUT, EAVE, -HALF_DEPTH - OUT],
+  [HALF_WIDTH + OUT, EAVE, HALF_DEPTH + OUT],
+  [-HALF_WIDTH - OUT, EAVE, HALF_DEPTH + OUT],
+];
 
 /** The TV's speaker, when the TV has come `share` of the way to you. */
 export function tvSpot(share: number): Vec3 {
@@ -161,9 +176,10 @@ export type RoomMix = {
 
 type Loop = {
   seconds: number;
-  /** Where it stands; null is all around you. Two places are where the
-      left and the right side of a stereo file stand. */
-  at: Vec3 | readonly [Vec3, Vec3] | null;
+  /** Where it stands. Two places are where the left and the right side of
+      a stereo file stand. Four are two such pairs, each playing its own
+      stretch of the file: a sound that is all around you. */
+  at: Vec3 | readonly Vec3[];
   via: "room" | "glass" | "outdoors";
   /** How much of it the room echoes. */
   echo: number;
@@ -183,9 +199,9 @@ const LOOPS: Record<LoopName, Loop> = {
     echo: 0,
     tone: 4500,
   },
-  wind: { seconds: 30, at: null, via: "outdoors", echo: 0 },
+  wind: { seconds: 30, at: CORNERS, via: "outdoors", echo: 0 },
   whistle: { seconds: 30, at: SPOTS.door, via: "outdoors", echo: 0 },
-  rumble: { seconds: 20, at: null, via: "outdoors", echo: 0 },
+  rumble: { seconds: 20, at: SPOTS.chimney, via: "outdoors", echo: 0 },
   hum: { seconds: 4, at: tvSpot(0), via: "room", echo: 0.2 },
 };
 
@@ -405,7 +421,7 @@ function guard(ctx: AudioContext): AudioNode {
   return shrink;
 }
 
-function isPair(at: Vec3 | readonly [Vec3, Vec3]): at is readonly [Vec3, Vec3] {
+function isSpread(at: Vec3 | readonly Vec3[]): at is readonly Vec3[] {
   return typeof at[0] !== "number";
 }
 
@@ -417,22 +433,27 @@ function startLoop(made: Rig, name: LoopName): void {
   tone.frequency.value = plan.tone ?? 18_000;
   level.gain.value = 0;
   tone.connect(level);
-  if (plan.at === null) {
+  // What the file plays into: once for a sound in one place, and once for
+  // every two places of a sound that is spread out.
+  const inputs: AudioNode[] = [];
+  if (isSpread(plan.at)) {
+    for (let first = 0; first < plan.at.length; first += 2) {
+      // The file's left side from the one place, its right from the next.
+      const sides = ctx.createChannelSplitter(2);
+      plan.at.slice(first, first + 2).forEach((at, side) => {
+        const place = placed(ctx, at);
+        sides.connect(place, side);
+        place.connect(tone);
+      });
+      inputs.push(sides);
+    }
     level.connect(made[plan.via]);
-  } else if (isPair(plan.at)) {
-    // The file's left side from the one place, its right from the other.
-    const sides = ctx.createChannelSplitter(2);
-    level.connect(sides);
-    plan.at.forEach((at, side) => {
-      const place = placed(ctx, at);
-      sides.connect(place, side);
-      place.connect(made[plan.via]);
-    });
   } else {
     const place = placed(ctx, plan.at);
     level.connect(place);
     place.connect(made[plan.via]);
     if (name === "hum") made.hum = place;
+    inputs.push(tone);
   }
   if (plan.echo > 0) {
     const send = ctx.createGain();
@@ -442,14 +463,20 @@ function startLoop(made: Rig, name: LoopName): void {
   }
   void takesOf(ctx, `bed-${name}`).then(([buffer]) => {
     if (buffer === undefined) return;
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.loop = true;
-    source.loopStart = LOOP_PAD / 2;
-    source.loopEnd = LOOP_PAD / 2 + plan.seconds;
-    source.connect(tone);
     // Anywhere in the loop, so no two runs start on the same gust.
-    source.start(0, LOOP_PAD / 2 + Math.random() * plan.seconds);
+    const from = Math.random() * plan.seconds;
+    inputs.forEach((input, copy) => {
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.loopStart = LOOP_PAD / 2;
+      source.loopEnd = LOOP_PAD / 2 + plan.seconds;
+      source.connect(input);
+      // Each copy as far through the loop from the others as it can be, so
+      // no two places ever play the same gust.
+      const ahead = (copy / inputs.length) * plan.seconds;
+      source.start(0, LOOP_PAD / 2 + ((from + ahead) % plan.seconds));
+    });
   });
 }
 
@@ -543,8 +570,8 @@ function balance(made: Rig): void {
   aim(ctx, made.outdoors.gain, hushed ? 0.05 : 1, hushed ? 0.5 : 2.5);
 
   // Birds while there is daylight; the wind takes over as it gets dark.
-  // (Both sides of the birds reach both ears, so they need less than the
-  // other loops for the same loudness.)
+  // (Each of their places reaches both ears, so they need less than the
+  // other loops for the same loudness: the more places, the less.)
   aim(
     ctx,
     loops.birds.level.gain,
@@ -554,10 +581,10 @@ function balance(made: Rig): void {
   aim(
     ctx,
     loops.wind.level.gain,
-    0.47 * smoothstep(0.12, 0.9, darkness) * near("window"),
+    0.2 * smoothstep(0.12, 0.9, darkness) * near("window"),
     2,
   );
-  aim(ctx, loops.rumble.level.gain, 0.44 * darkness ** 1.6, 2);
+  aim(ctx, loops.rumble.level.gain, 0.48 * darkness ** 1.6, 2);
   // It whistles through the door as far as the door stands open.
   aim(
     ctx,
