@@ -1,0 +1,895 @@
+/* The overlay, drawn like a pixel game's windows: a muted frame with rivets
+   and a name plate on its top edge. The frames stay quiet so the content
+   leads. Colour order, loudest first:
+     red    what it is doing to you right now (at most one red thing a box)
+     cyan   what it has learned about you
+     cream  plain facts and titles (white for the one title that matters)
+     tan    labels, 13 px or bigger
+     brown  frames, done steps and empty slots
+   Nothing is separated by dots. Flat, no blur, no radius, stepped motion. */
+.room {
+  --scan-cyan: #25f4ee;
+  --scan-red: #fe2c55;
+  --scan-ink: #050302;
+  --scan-text: #f6eedc;
+  --scan-tan: #cbb995;
+  --scan-dim: #7f6e57;
+  --scan-frame: #7d6a4f;
+  --scan-wood: rgb(20 14 11 / 0.95);
+  --scan-off: #33261e;
+}
+
+.scan-layer,
+.scan-tag,
+.hud-win,
+.hud-stages,
+.scan-ticks {
+  font-family: var(--font-pixel);
+  letter-spacing: 0.04em;
+  color: var(--scan-text);
+}
+
+.scan-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+}
+
+/* --- Lines from a pop-up to what it points at --- */
+
+.scan-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.scan-line,
+.scan-mark {
+  fill: none;
+  stroke: var(--scan-cyan);
+  stroke-width: 2;
+}
+
+.scan-mark {
+  stroke-width: 3;
+  animation: scan-in 240ms steps(3) both;
+}
+
+.scan-line.is-red,
+.scan-mark.is-red {
+  stroke: var(--scan-red);
+}
+
+.scan-line {
+  stroke-dasharray: 1200;
+  animation: scan-draw 360ms steps(4) both;
+}
+
+@keyframes scan-draw {
+  from {
+    stroke-dashoffset: 1200;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes scan-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes scan-type {
+  from {
+    clip-path: inset(-20px 100% -20px -20px);
+  }
+  to {
+    clip-path: inset(-20px -20px -20px -20px);
+  }
+}
+
+/* --- A game window --- */
+
+.hud-win {
+  position: relative;
+  box-sizing: border-box;
+  padding: 24px 16px 14px;
+  background: var(--scan-wood);
+  border: 3px solid var(--scan-frame);
+  box-shadow:
+    0 0 0 3px var(--scan-ink),
+    inset 0 0 0 3px var(--scan-ink),
+    8px 8px 0 3px rgb(0 0 0 / 0.45);
+}
+
+/* The one thing that just happened. */
+.hud-win.is-hot {
+  border-color: var(--scan-red);
+}
+
+/* Rivets on the four corners of the frame. */
+.hud-rivets {
+  position: absolute;
+  inset: -3px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--scan-ink) 0 0) left top / 6px 6px no-repeat,
+    linear-gradient(var(--scan-ink) 0 0) right top / 6px 6px no-repeat,
+    linear-gradient(var(--scan-ink) 0 0) left bottom / 6px 6px no-repeat,
+    linear-gradient(var(--scan-ink) 0 0) right bottom / 6px 6px no-repeat;
+}
+
+/* The name plate, sitting on the frame's top edge. */
+.hud-plate {
+  position: absolute;
+  top: -16px;
+  left: 12px;
+  padding: 5px 10px 4px;
+  background: #2a1f18;
+  color: var(--scan-text);
+  font-size: 16px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  box-shadow:
+    0 0 0 3px var(--scan-ink),
+    inset 0 0 0 2px var(--scan-frame);
+}
+
+.hud-win.is-hot > .hud-plate:not(.is-end) {
+  background: var(--scan-red);
+  color: #fff;
+  box-shadow: 0 0 0 3px var(--scan-ink);
+}
+
+.hud-win.is-learned > .hud-plate:not(.is-end) {
+  background: var(--scan-cyan);
+  color: #071211;
+  box-shadow: 0 0 0 3px var(--scan-ink);
+}
+
+/* A second plate on the right: a count or a step. */
+.hud-plate.is-end {
+  left: auto;
+  right: 10px;
+  padding: 5px 8px 4px;
+  background: var(--scan-ink);
+  color: var(--scan-tan);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  box-shadow: 0 0 0 3px var(--scan-ink);
+}
+
+.hud-win:has(> .hud-plate.is-end) > .hud-plate:not(.is-end) {
+  left: 10px;
+  padding: 5px 8px 4px;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+}
+
+.hud-k {
+  color: var(--scan-tan);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+.hud-title {
+  display: block;
+  color: #fff;
+  font-weight: 400;
+  font-size: 19px;
+  line-height: 1.25;
+}
+
+.hud-next {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+/* --- Meters: square blocks --- */
+
+.scan-meter {
+  display: flex;
+  gap: 2px;
+}
+
+.scan-meter i {
+  flex: 1;
+  min-width: 6px;
+  height: 10px;
+  background: var(--scan-off);
+}
+
+.scan-meter i.is-on {
+  background: var(--scan-cyan);
+}
+
+.scan-meter.is-red i.is-on {
+  background: var(--scan-red);
+}
+
+/* --- A pop-up --- */
+
+.scan-tag {
+  position: absolute;
+  width: 280px;
+  animation: scan-type 320ms steps(5) 180ms backwards;
+}
+
+.scan-tag:has(> .hud-plate.is-end) {
+  width: 326px;
+}
+
+.scan-value {
+  display: block;
+  color: #fff;
+  font-weight: 400;
+  font-size: 21px;
+  line-height: 1.2;
+}
+
+.scan-tag .scan-meter {
+  margin-top: 8px;
+}
+
+.scan-line-text {
+  margin: 8px 0 0;
+  color: var(--scan-tan);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.scan-rows {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 0;
+}
+
+.scan-rows div {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.scan-rows dt {
+  color: var(--scan-tan);
+  font-size: 13px;
+}
+
+.scan-rows dd {
+  margin: 0;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+/* --- Diegetic room ObjectProbe (hover/focus micro-card) --- */
+
+.object-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 312px;
+  z-index: 30;
+  pointer-events: none;
+  animation: scan-type 220ms steps(4) backwards;
+}
+
+.object-probe-win {
+  width: 100%;
+}
+
+.probe-value {
+  display: block;
+  margin-top: 2px;
+  color: #fff;
+  font-weight: 400;
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.object-probe .scan-meter {
+  margin-top: 8px;
+}
+
+.probe-chart {
+  margin-top: 8px;
+}
+
+.probe-fact {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 2px solid var(--scan-off);
+  color: var(--scan-tan);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* One-time subtle discovery whisper after Beat 1 */
+.room-whisper {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  z-index: 32;
+  padding: 5px 12px;
+  border: 2px solid var(--scan-frame);
+  background: rgb(20 14 11 / 0.9);
+  box-shadow: 0 0 0 2px var(--scan-ink);
+  color: var(--scan-tan);
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: scan-in 260ms steps(3) both;
+}
+
+/* --- The groups around the phone ---
+   Two columns and the chips above and below the phone. Boxes stack in
+   them. A new one grows in and pushes the rest along; one that goes folds
+   away, so nothing jumps. The windows have different widths and sit at
+   different distances from the phone, so the column reads as separate
+   things, not one wall. */
+
+.scan-dock {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  align-content: start;
+  width: max-content;
+  transition: opacity 240ms steps(3);
+}
+
+/* Looking at one object: everything else on screen steps back. */
+.scan-layer.is-probing .scan-dock,
+.scan-layer.is-probing > .scan-tag {
+  opacity: 0.12;
+}
+
+.scan-dock.is-topLeft,
+.scan-dock.is-bottomLeft {
+  justify-items: end;
+}
+
+.scan-dock.is-above,
+.scan-dock.is-below {
+  justify-items: center;
+}
+
+.scan-dock .scan-tag {
+  position: relative;
+  inset: auto;
+}
+
+.scan-slot {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: scan-grow 480ms steps(8) both;
+}
+
+/* Room around each window for its plate, rivets and shadow. */
+.scan-slot > div {
+  min-height: 0;
+  padding: 18px 12px 18px 4px;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+
+.scan-dock.is-above .scan-slot > div,
+.scan-dock.is-below .scan-slot > div {
+  padding: 4px 12px 12px 4px;
+}
+
+.scan-slot.is-leaving {
+  animation: scan-fold 360ms steps(6) both;
+}
+
+@keyframes scan-grow {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+@keyframes scan-fold {
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+/* --- Stages, above the phone: a quest track --- */
+
+.hud-stages {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  filter: drop-shadow(4px 4px 0 rgb(0 0 0 / 0.5));
+}
+
+.hud-stages li {
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 36px;
+  margin-left: -8px;
+  background: #2a1f18;
+  color: var(--scan-dim);
+  font-size: 14px;
+  clip-path: polygon(0 0, 88% 0, 100% 50%, 88% 100%, 0 100%, 12% 50%);
+}
+
+.hud-stages li:first-child {
+  margin-left: 0;
+  clip-path: polygon(0 0, 88% 0, 100% 50%, 88% 100%, 0 100%);
+}
+
+.hud-stages li.is-done {
+  color: var(--scan-tan);
+}
+
+.hud-stages li.is-now {
+  width: 104px;
+  background: var(--scan-text);
+  color: #120c09;
+  font-size: 17px;
+}
+
+.hud-stages li.is-now.is-push {
+  background: var(--scan-red);
+  color: #fff;
+}
+
+/* --- Your file --- */
+
+.hud-file {
+  width: 300px;
+  margin-right: 84px;
+}
+
+.hud-file-top {
+  display: flex;
+  gap: 14px;
+}
+
+.hud-portrait {
+  flex: none;
+  width: 64px;
+  height: 76px;
+  padding: 4px 0 0;
+  background: #0c2524;
+  border: 3px solid var(--scan-ink);
+  box-shadow: inset 0 0 0 2px #1b5553;
+  box-sizing: border-box;
+}
+
+.hud-portrait svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--scan-cyan);
+}
+
+.hud-rows {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+
+.hud-rows div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 25px;
+}
+
+.hud-rows dt {
+  color: var(--scan-tan);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+.hud-rows dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.hud-rows div.is-fresh dd {
+  animation: scan-type 320ms steps(5) backwards;
+}
+
+.scan-slot-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 16px;
+  line-height: 1.1;
+  text-align: right;
+}
+
+.scan-slot-value em {
+  padding: 2px 5px 1px;
+  background: var(--scan-cyan);
+  color: #071211;
+  font-style: normal;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.scan-slot-lock {
+  color: var(--scan-dim);
+  font-size: 14px;
+}
+
+/* The one number it acts on: a red strip across the window. */
+.hud-stat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px -16px 0;
+  padding: 6px 16px;
+  background: rgb(254 44 85 / 0.12);
+  border-block: 2px solid rgb(254 44 85 / 0.35);
+}
+
+.hud-stat span {
+  color: #ffc2cd;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+}
+
+.hud-stat strong {
+  color: var(--scan-red);
+  font-weight: 400;
+  font-size: 28px;
+  line-height: 1;
+}
+
+.hud-know {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 10px 0 5px;
+}
+
+.hud-know b {
+  color: var(--scan-cyan);
+  font-weight: 400;
+  font-size: 15px;
+}
+
+/* --- Up next --- */
+
+.hud-upnext {
+  width: 288px;
+}
+
+.hud-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+/* The picked video, as a card drawn from a deck, one more behind it. */
+.hud-card {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 76px;
+  margin: 2px 8px 0 0;
+  background: linear-gradient(#20363a, #0d1a1c);
+  border: 3px solid var(--scan-text);
+  box-shadow:
+    0 0 0 2px var(--scan-ink),
+    7px 3px 0 -1px #2a1f18,
+    7px 3px 0 1px var(--scan-ink);
+  color: var(--scan-text);
+}
+
+.hud-card.is-red {
+  background: linear-gradient(#4a1427, #22080f);
+  border-color: var(--scan-red);
+}
+
+.hud-chip {
+  display: inline-block;
+  margin-bottom: 8px;
+  padding: 3px 8px 2px;
+  background: var(--scan-text);
+  color: #120c09;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  box-shadow: 0 0 0 2px var(--scan-ink);
+}
+
+.hud-chip.is-red {
+  background: var(--scan-red);
+  color: #fff;
+}
+
+.hud-sub {
+  display: block;
+  margin-top: 6px;
+  color: var(--scan-tan);
+  font-size: 13px;
+}
+
+.hud-why {
+  margin-top: 12px;
+}
+
+.hud-why ul {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-why li {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  align-items: center;
+  gap: 10px;
+  color: var(--scan-tan);
+  font-size: 15px;
+}
+
+.hud-why .scan-meter i.is-on {
+  background: var(--scan-tan);
+}
+
+/* The biggest reason: cream, so it reads first without adding colour. */
+.hud-why li.is-top {
+  color: var(--scan-text);
+}
+
+.hud-why li.is-top .scan-meter i.is-on {
+  background: var(--scan-text);
+}
+
+/* --- You right now --- */
+
+.hud-now {
+  width: 312px;
+  margin-right: 28px;
+}
+
+.hud-steps + .hud-steps {
+  margin-top: 8px;
+}
+
+.hud-steps ol {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 3px;
+  margin: 5px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-steps li {
+  display: grid;
+  place-items: center;
+  height: 25px;
+  padding: 0 2px;
+  background: #1b130f;
+  color: var(--scan-dim);
+  font-size: 9px;
+  letter-spacing: 0;
+  box-shadow: inset 0 0 0 1px #2a1f18;
+}
+
+.hud-steps li.is-now {
+  background: var(--scan-text);
+  color: #120c09;
+  font-size: 9.5px;
+}
+
+.hud-steps li.is-now.is-end {
+  background: var(--scan-red);
+  color: #fff;
+}
+
+/* --- The rabbit hole: a funnel that narrows as you go down --- */
+
+.hud-hole {
+  width: 300px;
+}
+
+.hud-funnel {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 2px 0 8px;
+  font-size: 17px;
+  shape-rendering: crispEdges;
+}
+
+.hud-band-wall {
+  fill: #33261e;
+  stroke: #4d3b2e;
+  stroke-width: 2;
+}
+
+/* Darker the deeper it goes. */
+.hud-band.is-step-1 .hud-band-wall {
+  fill: #2b2019;
+}
+
+.hud-band.is-step-2 .hud-band-wall {
+  fill: #231a14;
+}
+
+.hud-band.is-step-3 .hud-band-wall {
+  fill: #1b1410;
+}
+
+.hud-band.is-step-4 .hud-band-wall {
+  fill: #130d0a;
+}
+
+.hud-band text {
+  fill: var(--scan-dim);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.hud-band.is-done .hud-band-wall {
+  fill: #4a2a2c;
+  stroke: #6b3d41;
+}
+
+.hud-band.is-done text {
+  fill: #c99aa2;
+}
+
+.hud-band.is-now .hud-band-wall {
+  fill: var(--scan-red);
+  stroke: #fff;
+}
+
+.hud-band.is-now text {
+  fill: #fff;
+}
+
+/* The step under test: a glass that fills while you watch. When it is full
+   it commits and the band turns solid. */
+.hud-band.is-testing .hud-band-wall {
+  fill: #160f0c;
+  stroke: var(--scan-red);
+  stroke-dasharray: 6 4;
+  animation: hud-probe 1.6s steps(2) infinite;
+}
+
+.hud-band-fill {
+  fill: #c81c3c;
+}
+
+.hud-band.is-testing text {
+  fill: #ffd9df;
+}
+
+@keyframes hud-probe {
+  50% {
+    stroke: var(--scan-tan);
+  }
+}
+
+.hud-band.is-refused .hud-band-wall {
+  fill: #120d0a;
+  stroke: var(--scan-dim);
+}
+
+.hud-band.is-refused line {
+  stroke: var(--scan-dim);
+  stroke-width: 2;
+}
+
+/* You: on the rim at first, then in the band of the step you are on. */
+.hud-you {
+  fill: #fff;
+  transition: transform 500ms steps(5);
+}
+
+.hud-hole .hud-next {
+  color: var(--scan-tan);
+}
+
+/* --- Signal, one at a time under the phone --- */
+
+.scan-ticks {
+  display: grid;
+  min-width: 260px;
+}
+
+.scan-tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  background: var(--scan-wood);
+  border: 3px solid var(--scan-frame);
+  box-shadow:
+    0 0 0 3px var(--scan-ink),
+    6px 6px 0 3px rgb(0 0 0 / 0.45);
+  font-size: 15px;
+  animation: scan-type 240ms steps(4) backwards;
+}
+
+.scan-tick-points {
+  color: var(--scan-cyan);
+  font-weight: 400;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.scan-tick span {
+  flex: 1;
+}
+
+.scan-tick small {
+  color: var(--scan-tan);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+.scan-tick.is-red .scan-tick-points {
+  color: var(--scan-red);
+}
+
+/* The room's light dims the overlay too, but never below readable; red
+   stays bright. */
+.hud-win:not(.is-hot),
+.hud-stages,
+.scan-tick:not(.is-red) {
+  filter: brightness(max(var(--room-light, 1), 0.78));
+}
+
+.hud-stages {
+  filter: drop-shadow(4px 4px 0 rgb(0 0 0 / 0.5))
+    brightness(max(var(--room-light, 1), 0.78));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-band.is-testing .hud-band-wall,
+  .hud-you {
+    animation: none;
+    transition: none;
+  }
+
+  .scan-tag,
+  .scan-line,
+  .scan-mark,
+  .scan-tick,
+  .scan-slot,
+  .hud-rows div.is-fresh dd {
+    animation: none;
+  }
+}
+
+/* Short screens: the windows tighten a little. */
+@media (max-height: 860px) {
+  .hud-win {
+    padding: 20px 14px 11px;
+  }
+
+  .scan-slot > div {
+    padding: 13px 12px 11px 4px;
+  }
+
+  .hud-file .hud-know {
+    margin-top: 8px;
+  }
+}

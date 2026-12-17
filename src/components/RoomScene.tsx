@@ -1,34 +1,50 @@
-import { useRef, useState, type PointerEvent } from "react";
-import { CATEGORY_COLORS } from "../data/categories";
 import {
-  NEWS_REPORTS,
-  reportIndexAt,
-  unlockedReportsCount,
-} from "../data/news";
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+} from "react";
+import type { ReflectionState } from "../algorithm/reflection";
+import { isKioskMode, runFor } from "../algorithm/story";
+import { CATEGORY_COLORS } from "../data/categories";
+import { reportFor } from "../data/news";
+import { CASE_FILES, LADDERS } from "../data/politics";
+import { isMuted, setMuted, unlockSound } from "../hooks/sound";
 import { useFeed } from "../hooks/useFeed";
 import { useHutScene, type Look } from "../hooks/useHutScene";
-import { notesOf, useLinks } from "../hooks/useLinks";
-import { useMedia } from "../hooks/useMedia";
-import { useReveal } from "../hooks/useReveal";
-import { useSession } from "../hooks/useSession";
+import { useMediaLibrary } from "../hooks/useMediaLibrary";
+import { useStory, type RoomMarkAnchor } from "../hooks/useStory";
+import { useStorySound } from "../hooks/useStorySound";
 import { PHONE, PHONE_PIXELS } from "../scene/layout";
-import AlgorithmPanel from "./AlgorithmPanel";
-import ChainCard from "./ChainCard";
-import LinkLayer from "./LinkLayer";
 import LoadingScreen from "./LoadingScreen";
-import PauseCover from "./PauseCover";
+import MirrorEnd from "./MirrorEnd";
 import PhoneFeed from "./PhoneFeed";
-import PlanBreak from "./PlanBreak";
-import SessionEnd from "./SessionEnd";
-import SheetHandle from "./SheetHandle";
-import TvReportCard from "./TvReportCard";
+import PushLadder from "./PushLadder";
+import ReflectionFace from "./ReflectionFace";
+import ScanLayer from "./ScanLayer";
+import ScanProfile from "./ScanProfile";
+import ScanStatus from "./ScanStatus";
+import SignalTicks from "./SignalTicks";
+import UpNext from "./UpNext";
+import WallPlaques from "./WallPlaques";
 import "./RoomScene.css";
+import "./Scan.css";
 
 /** Degrees the view turns for each px you drag. */
 const LOOK_SPEED = 0.12;
-
-/** Coins in the hut's jar for each euro a thousand views of you sell for. */
-const COINS_PER_EURO = 1;
+/** Minimum drag distance before pointer capture begins (protects object clicks). */
+const DRAG_THRESHOLD_PX = 5;
+/** Max time hovering a room object can pause the session clock (prevents deadlock). */
+const MAX_HOVER_PAUSE_MS = 20_000;
+/** Kiosk auto-reset timeout after MirrorEnd with no input. */
+const KIOSK_RESET_MS = 90_000;
+/** Duration of the one-time room inspection whisper pill. */
+const WHISPER_MS = 14_000;
+/** When your file, then the signal ticks, join the HUD after tracking starts. */
+const HUD_FILE_MS = 2000;
+const HUD_TICKS_MS = 4500;
 
 /** The phone is laid out at this size; the hut shrinks it into your hand. */
 const PHONE_WIDTH = (PHONE_PIXELS * PHONE.width) / PHONE.height;
@@ -56,26 +72,9 @@ const DOTS = `url("data:image/svg+xml,${encodeURIComponent(
   ).join("")}</svg>`,
 )}")`;
 
-const CORNERS = ["tl", "tr", "br", "bl"] as const;
-
-const VIEWS = ["phone", "tv", "room"] as const;
-type View = (typeof VIEWS)[number];
-
-const VIEW_NAMES: Record<View, string> = {
-  phone: "Phone",
-  tv: "TV",
-  room: "Room",
-};
-
-const VIEW_LOOKS: Record<View, Look> = {
-  // Comfortably framed from the red couch: window on the left, shelf & clock
-  // above the phone, angled CRT TV to the right, lead flyers creeping in below.
-  phone: { yaw: 0, pitch: -18 },
-  // Turned right toward the angled CRT television, leaving room for the card.
-  tv: { yaw: 20, pitch: -12 },
-  // Looking up from the phone across the living room.
-  room: { yaw: 2, pitch: 2 },
-};
+/** Comfortably framed from the couch: window on the left, shelf and clock
+    above the phone, the CRT TV to the right, flyers creeping in below. */
+const HOME_LOOK: Look = { yaw: 0, pitch: -18 };
 
 function clampLook(look: Look): Look {
   return {
@@ -85,108 +84,196 @@ function clampLook(look: Look): Look {
 }
 
 /**
- * The feed from your own eyes. You sit in a hut on a bright afternoon,
- * holding the phone, which is the real feed. While you look at it, time in
- * the hut runs away: the daylight goes, the walls stain and peel, and the
- * hand that holds the phone stops being yours. You only notice when you
- * look up. What the algorithm sees floats over the hut, beside the phone
- * (on narrow screens, in a sheet under it).
+ * The feed from your own eyes, as one run start to finish (the
+ * storyboard). You sit in a cabin on a sunny afternoon, holding the phone,
+ * which is the real feed. As you scroll it maps you, names you, sells you
+ * and pushes you, and the cabin darkens and turns on you. Hovering any
+ * changed object in the room reveals its live algorithmic metric. When the
+ * run is over the phone dies and you see yourself, with the cards it dealt.
  */
 function RoomScene() {
-  const feed = useFeed();
+  const run = useMemo(() => runFor(window.location.search), []);
+  const kiosk = useMemo(() => isKioskMode(window.location.search), []);
+  const { videos, hasRealMedia } = useMediaLibrary();
+  const feed = useFeed(run, videos);
 
-  // Nothing runs until the hut has been drawn: then it all starts at once.
+  // Two-stage entry: WebGL compiles first, then PICK UP PHONE unlocks audio & starts feed.
   const [logoReady, setLogoReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(0);
-  const [ready, setReady] = useState(false);
-  const [view, setView] = useState<View>("phone");
-  // Set once you drag; a view button takes over again.
+  const [sceneLoaded, setSceneLoaded] = useState(false);
+  const [entered, setEntered] = useState(false);
+  const [sessionId, setSessionId] = useState(0);
+
+  // Hover/focus inspection of the 8 3D hut objects + 20 s anti-deadlock pause cap.
+  const [hoveredAnchor, setHoveredAnchor] = useState<RoomMarkAnchor | null>(
+    null,
+  );
+  const [hoverTimedOutFor, setHoverTimedOutFor] =
+    useState<RoomMarkAnchor | null>(null);
+  const [hasInspectedOnce, setHasInspectedOnce] = useState(false);
+
+  // Set once you drag; let go and the view stays where you left it.
   const [free, setFree] = useState<Look | null>(null);
   const [dragging, setDragging] = useState(false);
-  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
-  const look = free ?? VIEW_LOOKS[view];
-
-  // Looking at the TV or inspecting the room pauses the feed clock so taking
-  // a break to read reports or data never punishes you.
-  const lookingAway = free === null && view !== "phone";
-  const session = useSession(feed, !ready || lookingAway);
-  // At first only the phone: the machine comes in as you scroll.
-  const reveal = useReveal(feed);
-  // Wide screens: the panel floats beside the phone, until you put it away.
-  const wide = useMedia("(min-width: 901px)");
-  const [panelShown, setPanelShown] = useState(true);
-  const aside = wide && panelShown && reveal.panel;
-  // Lines from the phone to whatever part of the panel just changed. None
-  // while the panel is away: they would point at nothing over the hut.
-  const { links, clear, feedArea, trackPress, liveOf, removeLink } = useLinks(
-    feed,
-    reveal.panel && (panelShown || !wide),
-  );
-
-  // TV broadcasts unlock strictly with reel pulls. Manually browsing an older
-  // broadcast stays active until a new pull unlocks the next report.
-  const pulls = feed.history.length;
-  const latestReport = reportIndexAt(pulls);
-  const unlockedReports = unlockedReportsCount(pulls);
-  const [manualReport, setManualReport] = useState<{
-    atLatest: number;
-    index: number;
+  const [muted, setMute] = useState(isMuted);
+  const drag = useRef<{
+    id: number;
+    startX: number;
+    startY: number;
+    x: number;
+    y: number;
+    active: boolean;
   } | null>(null);
-  const [seenReport, setSeenReport] = useState(0);
-  const activeReportIndex =
-    manualReport !== null && manualReport.atLatest === latestReport
-      ? Math.min(manualReport.index, unlockedReports - 1)
-      : latestReport;
-  const activeReport = NEWS_REPORTS[activeReportIndex];
-  const hasUnreadReport = latestReport > seenReport && view !== "tv";
+  const look = free ?? HOME_LOOK;
+
+  // Cap hover-pause at 20 s so leaving the cursor on a wall object never stalls the run.
+  useEffect(() => {
+    if (hoveredAnchor === null || feed.ended) return;
+    const anchor = hoveredAnchor;
+    const timer = window.setTimeout(() => {
+      setHoverTimedOutFor(anchor);
+    }, MAX_HOVER_PAUSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [hoveredAnchor, feed.ended]);
+
+  const hoverPauseActive =
+    hoveredAnchor !== null && !feed.ended && hoverTimedOutFor !== hoveredAnchor;
+
+  const story = useStory(feed, run, !entered, hoverPauseActive);
+  useStorySound(story, feed.ended);
+  const { room } = story;
+  const pulls = feed.history.length;
 
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const phone = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
+  const anchors = useRef<HTMLDivElement>(null);
   // How far the feed is scrolled, in videos. The hut reads it every frame,
   // so it is kept out of the page's state.
   const scrolled = useRef(0);
-  useHutScene(stage, canvas, phone, panel, scrolled, {
-    look,
-    dragging,
-    lowerHand: free === null && view === "tv",
-    videos: pulls,
-    reportIndex: activeReportIndex,
-    files: feed.traits.map((trait) => trait.confidence),
-    // A view sells for a thousandth of the winning bid.
-    coins: feed.market.sales.reduce(
-      (sum, sale) => sum + Math.round(sale.price * 1000 * COINS_PER_EURO),
-      0,
-    ),
-    leaflets: feed.influence.pushed.map(
-      ({ video }) => CATEGORY_COLORS[video.category][1],
-    ),
-    glow: CATEGORY_COLORS[feed.current.video.category][1],
-    aside,
-    logoReady,
-    onProgress: setLoadProgress,
-    onReady: () => {
-      setLoadProgress(1);
-      setReady(true);
+
+  const handleStart = useCallback(() => {
+    unlockSound();
+    setEntered(true);
+  }, []);
+
+  const handleInspect = useCallback((anchor: RoomMarkAnchor | null) => {
+    setHoveredAnchor(anchor);
+    setHoverTimedOutFor(null);
+    if (anchor !== null) setHasInspectedOnce(true);
+  }, []);
+
+  const handlePhoneInteract = useCallback(() => {
+    setHoveredAnchor(null);
+    setHoverTimedOutFor(null);
+  }, []);
+
+  const { reset: resetFeed } = feed;
+  const { resetStory } = story;
+  const handleRestart = useCallback(() => {
+    resetFeed();
+    resetStory();
+    scrolled.current = 0;
+    setSessionId((n) => n + 1);
+    setHoveredAnchor(null);
+    setHoverTimedOutFor(null);
+    setFree(null);
+    setHasInspectedOnce(false);
+  }, [resetFeed, resetStory]);
+
+  // Kiosk mode: auto-reset after 90 s of inactivity on MirrorEnd.
+  useEffect(() => {
+    if (!kiosk || !feed.ended) return;
+    let timer = window.setTimeout(handleRestart, KIOSK_RESET_MS);
+    const bump = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(handleRestart, KIOSK_RESET_MS);
+    };
+    window.addEventListener("pointerdown", bump);
+    window.addEventListener("keydown", bump);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointerdown", bump);
+      window.removeEventListener("keydown", bump);
+    };
+  }, [kiosk, feed.ended, handleRestart]);
+
+  // The push step, for the TV: its headline, and where you started.
+  const pushed = story.profile.push;
+  const rungs = pushed === null ? null : LADDERS[pushed.side].rungs;
+  const pushOnTv =
+    pushed === null || rungs === null || pushed.level < 0
+      ? null
+      : {
+          step: pushed.level + 1,
+          title: rungs[pushed.level].title,
+          from: pushed.level > 0 ? rungs[0].title : null,
+        };
+  const caseNumber =
+    room.caseIndex === null ? 0 : run.cases.indexOf(room.caseIndex) + 1;
+
+  useHutScene(
+    stage,
+    canvas,
+    phone,
+    panel,
+    scrolled,
+    {
+      look,
+      dragging,
+      lowerHand: false,
+      videos: pulls,
+      report: reportFor(pulls, pushed),
+      room: { ...room, ended: feed.ended },
+      sessionBridge: room.sessionBridge,
+      caseFile: room.caseIndex === null ? null : CASE_FILES[room.caseIndex],
+      push: pushOnTv,
+      casePip: [caseNumber, run.cases.length],
+      glow: CATEGORY_COLORS[feed.current.video.category][1],
+      aside: false,
+      logoReady,
+      onProgress: setLoadProgress,
+      onReady: () => {
+        setLoadProgress(1);
+        setSceneLoaded(true);
+      },
     },
-  });
+    anchors,
+  );
 
   function startDrag(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
-    setFree(look);
-    setDragging(true);
+    drag.current = {
+      id: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      active: false,
+    };
   }
 
   // Like pulling the room: drag down and you look up.
   function moveDrag(event: PointerEvent<HTMLDivElement>) {
     const from = drag.current;
     if (from === null || from.id !== event.pointerId) return;
+    if (!from.active) {
+      if (
+        Math.hypot(event.clientX - from.startX, event.clientY - from.startY) <
+        DRAG_THRESHOLD_PX
+      ) {
+        return;
+      }
+      from.active = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setFree(look);
+      setDragging(true);
+    }
     const dx = event.clientX - from.x;
     const dy = event.clientY - from.y;
-    drag.current = { ...from, x: event.clientX, y: event.clientY };
+    from.x = event.clientX;
+    from.y = event.clientY;
     setFree((old) =>
       old === null
         ? old
@@ -203,87 +290,114 @@ function RoomScene() {
     setDragging(false);
   }
 
-  function show(next: View) {
-    setFree(null);
-    setView(next);
-    if (next === "tv") setSeenReport(latestReport);
-  }
+  const reflection: ReflectionState = {
+    rage: feed.telemetry.metrics.h_watch,
+    sleepiness: feed.telemetry.tranceIndex,
+    persuadability: feed.telemetry.persuadability,
+    bubble: feed.telemetry.topTopic,
+    persona: feed.telemetry.persona,
+  };
+  const minutes = Math.max(1, Math.round(feed.sessionMs / 60_000));
+  // Nothing on screen until it starts watching you; the profile comes
+  // first, and how it picks the next video once it has learned something.
+  const watching = story.tagsFired > 0;
+  // Ordinary picks are what you came for and need no window. Only a pick
+  // made for someone else's reasons gets one: an ad, or a rescue clip
+  // thrown in because you looked ready to leave.
+  const rail =
+    story.rail !== null &&
+    (story.rail.source === "ad" || story.rail.source === "rescue")
+      ? story.rail
+      : null;
+  const activeProbe =
+    hoveredAnchor !== null ? story.probes[hoveredAnchor] : null;
+  const trackingAt = story.fired.tracking?.at;
+  // The HUD arrives in order once it starts watching you: the stage strip,
+  // then your file after the boot sweep, then the live signal ticks.
+  const sinceTracking = trackingAt === undefined ? -1 : story.now - trackingAt;
+  const showFile = sinceTracking >= HUD_FILE_MS;
+  const showTicks = sinceTracking >= HUD_TICKS_MS;
+  const showWhisper =
+    entered &&
+    watching &&
+    !feed.ended &&
+    !hasInspectedOnce &&
+    trackingAt !== undefined &&
+    story.now - trackingAt < WHISPER_MS;
 
   const classes = ["room"];
-  if (!ready) classes.push("is-loading");
+  if (!entered) classes.push("is-loading");
   if (dragging) classes.push("is-dragging");
-  if (!panelShown) classes.push("is-bare");
-  if (!reveal.panel) classes.push("is-alone");
+  if (feed.ended) classes.push("is-ended");
 
   return (
-    <main className={classes.join(" ")}>
+    <main
+      className={classes.join(" ")}
+      data-video={feed.activeIndex}
+      style={{
+        ["--room-light" as string]: (1 - room.darkness * 0.72).toFixed(3),
+      }}
+    >
       <div
         className="room-stage"
         ref={stage}
-        inert={feed.ended || !ready}
+        inert={!entered}
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
       >
+        <WallPlaques
+          ref={anchors}
+          interactive={entered && (watching || feed.ended)}
+          hovered={hoveredAnchor}
+          pings={story.pings}
+          now={story.now}
+          showBodyMark={look.pitch < -28 || feed.ended}
+          onInspect={handleInspect}
+        />
+
         {/* In your hand. The hut moves it there every frame. It keeps its
             own presses and scrolling: you only look around by dragging the
             room. */}
-        <div className="room-phone" ref={phone} inert={lookingAway}>
+        <div className="room-phone" ref={phone} inert={feed.ended}>
           <section
-            className="room-phone-body"
+            className={
+              hasRealMedia ? "room-phone-body is-real-media" : "room-phone-body"
+            }
             aria-label="Video feed"
-            ref={feedArea}
             style={{
               top: -PHONE_PIXELS / 2,
               left: -PHONE_WIDTH / 2,
               width: PHONE_WIDTH,
               height: PHONE_PIXELS,
             }}
-            onPointerDownCapture={trackPress}
             onPointerDown={(event) => event.stopPropagation()}
           >
             <PhoneFeed
+              key={sessionId}
               feed={feed}
-              onScrolled={(videos) => {
-                scrolled.current = videos;
+              resistance={story.scrollResistance}
+              muted={muted}
+              duckAudio={hoveredAnchor !== null}
+              onInteract={handlePhoneInteract}
+              onScrolled={(videosScrolled) => {
+                scrolled.current = videosScrolled;
               }}
-            >
-              {session.planBreak && (
-                <PlanBreak
-                  feed={feed}
-                  onKeep={session.keepBreak}
-                  onLeave={() => session.leave(null)}
-                />
-              )}
-              {session.cause !== null && (
-                <ChainCard
-                  cause={session.cause}
-                  video={feed.current.video}
-                  onKeep={session.keepWhy}
-                />
-              )}
-              {session.paused && <PauseCover onResume={session.togglePause} />}
-            </PhoneFeed>
+            />
             {/* The dots: laid over the screen this faintly, they push each
                 colour up by less than one shade, and the filter below then
-                rounds it down to a whole one. */}
-            <div
-              className="room-phone-dots"
-              style={{ backgroundImage: DOTS, opacity: 1 / SHADES }}
-            />
-            {/* Empty markers at the corners: the page puts them where the
-                hut has turned the phone's corners to, so the lines from the
-                phone know where it is. */}
-            {CORNERS.map((corner) => (
-              <span
-                key={corner}
-                className="room-phone-corner"
-                data-phone-corner={corner}
+                rounds it down to a whole one. Bypassed when real MP4 clips play. */}
+            {!hasRealMedia && (
+              <div
+                className="room-phone-dots"
+                style={{ backgroundImage: DOTS, opacity: 1 / SHADES }}
               />
-            ))}
+            )}
+            {feed.ended && <ReflectionFace state={reflection} />}
           </section>
         </div>
+
         {/* The hut and your hand, drawn over the phone with a hole in the
             picture where its screen is. */}
         <canvas className="room-canvas" ref={canvas} aria-hidden="true" />
@@ -307,102 +421,104 @@ function RoomScene() {
         </filter>
       </svg>
 
-      {/* The panel's own dark glass, as a layer under it: the lines from
-          the phone run over the glass and behind the panel's cards. Until
-          the first step of the reveal, both wait off the edge (is-alone):
-          the hut measures the panel from the start. */}
-      <div className="room-glass" />
-      <section
-        id="room-panel"
-        className={session.sheetOpen ? "app-panel is-open" : "app-panel"}
-        aria-label="What the algorithm sees"
-        inert={feed.ended || !reveal.panel || (wide && !panelShown)}
-        ref={panel}
-      >
-        <SheetHandle
-          feed={feed}
-          open={session.sheetOpen}
-          onToggle={session.toggleSheet}
-        />
-        <AlgorithmPanel
-          feed={feed}
-          notes={notesOf(links)}
-          reveal={reveal}
-          paused={session.paused}
-          onPause={session.togglePause}
-          onLeave={session.leave}
-        />
-      </section>
-      <button
-        type="button"
-        className="room-tab"
-        aria-expanded={panelShown}
-        aria-controls="room-panel"
-        aria-label={panelShown ? "Hide the algorithm" : undefined}
-        inert={feed.ended || !reveal.panel}
-        onClick={() => {
-          if (panelShown) clear();
-          setPanelShown(!panelShown);
-        }}
-      >
-        {panelShown ? (
-          <span aria-hidden="true">›</span>
-        ) : (
-          <>
-            <span aria-hidden="true">‹</span> See the algorithm
-          </>
-        )}
-      </button>
-      <LinkLayer links={links} onDone={removeLink} liveOf={liveOf} />
+      {/* Measured by the hut for the old side panel; kept empty. */}
+      <span ref={panel} hidden />
 
-      <div className="room-looks" inert={feed.ended || !reveal.panel}>
-        {free === null && view === "tv" && (
-          <TvReportCard
-            report={activeReport}
-            index={activeReportIndex}
-            unlocked={unlockedReports}
-            pulls={pulls}
-            onSelect={(index) => {
-              setManualReport({ atLatest: latestReport, index });
-              setSeenReport(latestReport);
-            }}
-          />
-        )}
-        <div className="levers" role="group" aria-label="Where you look">
-          {VIEWS.map((name) => {
-            const active = free === null && view === name;
-            const classes = ["lever"];
-            if (active) classes.push("is-on");
-            if (name === "tv" && hasUnreadReport) classes.push("is-alert");
-            return (
-              <button
-                key={name}
-                type="button"
-                className={classes.join(" ")}
-                aria-pressed={active}
-                onClick={() => show(name)}
-              >
-                {VIEW_NAMES[name]}
-              </button>
-            );
-          })}
+      {entered && !feed.ended && (
+        <ScanLayer
+          tags={story.showing}
+          probe={activeProbe}
+          booting={story.booting}
+          above={
+            watching
+              ? [
+                  {
+                    key: "status",
+                    node: <ScanStatus profile={story.profile} />,
+                  },
+                ]
+              : []
+          }
+          topLeft={[
+            ...(showFile
+              ? [
+                  {
+                    key: "profile",
+                    node: <ScanProfile profile={story.profile} />,
+                  },
+                ]
+              : []),
+            ...(rail && showFile
+              ? [{ key: "rail", node: <UpNext rail={rail} /> }]
+              : []),
+          ]}
+          bottomRight={
+            // Once it picks your side, the rabbit hole stays on screen.
+            story.profile.push
+              ? [
+                  {
+                    key: "push",
+                    node: <PushLadder profile={story.profile} />,
+                  },
+                ]
+              : []
+          }
+          below={
+            showTicks
+              ? [
+                  {
+                    key: "ticks",
+                    node: <SignalTicks feed={feed} now={story.now} />,
+                  },
+                ]
+              : []
+          }
+        />
+      )}
+
+      {showWhisper && (
+        <div className="room-whisper" role="status" aria-live="polite">
+          HOVER OVER THINGS IN THE ROOM TO SEE WHAT THEY MEAN
         </div>
+      )}
+
+      {feed.ended && (
+        <MirrorEnd
+          tags={story.finals}
+          probe={activeProbe}
+          persona={feed.telemetry.persona}
+          minutes={minutes}
+          co2={story.co2}
+          onRestart={handleRestart}
+        />
+      )}
+
+      <div className="room-corner">
+        {run.name === "demo" && !feed.ended && (
+          <span className="room-demo">
+            DEMO <small>3 MIN</small>
+          </span>
+        )}
+        <button
+          type="button"
+          className="room-mute"
+          aria-pressed={muted}
+          onClick={() => {
+            setMuted(!muted);
+            setMute(!muted);
+          }}
+        >
+          {muted ? "SOUND OFF" : "SOUND ON"}
+        </button>
       </div>
 
       <LoadingScreen
         progress={loadProgress}
-        ready={ready}
+        loaded={sceneLoaded}
+        started={entered}
         onLogoReady={() => setLogoReady(true)}
+        onStart={handleStart}
       />
-
-      {feed.ended && (
-        <SessionEnd
-          feed={feed}
-          onBack={feed.resume}
-          returnTo={session.leftFrom}
-          onRestart={() => window.location.reload()}
-        />
-      )}
     </main>
   );
 }

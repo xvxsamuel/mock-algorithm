@@ -20,10 +20,11 @@ const AGE_LEAN: Record<Category, number> = {
   comedy: -0.5,
   beauty: -0.3,
   fitness: -0.2,
-  pets: 0,
+  animals: 0,
   travel: 0.3,
   cooking: 0.6,
   finance: 0.8,
+  news: 0.4,
 };
 
 const SHOPPING: readonly Category[] = [

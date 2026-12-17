@@ -1,0 +1,71 @@
+import { forwardRef, type CSSProperties } from "react";
+import type { ScanTag as ScanTagData } from "../hooks/useStory";
+import SlotChart from "./SlotChart";
+
+/** A row of square blocks, filled `value` of the way (0 to 1). */
+export function Meter({
+  value,
+  blocks = 12,
+  red = false,
+}: {
+  value: number;
+  blocks?: number;
+  red?: boolean;
+}) {
+  const on = Math.round(Math.min(Math.max(value, 0), 1) * blocks);
+  return (
+    <span className={red ? "scan-meter is-red" : "scan-meter"} aria-hidden>
+      {Array.from({ length: blocks }, (_, i) => (
+        <i key={i} className={i < on ? "is-on" : undefined} />
+      ))}
+    </span>
+  );
+}
+
+type ScanTagProps = {
+  tag: ScanTagData;
+  style?: CSSProperties;
+  className?: string;
+};
+
+/**
+ * A pop-up: a game window whose plate names what happened, optional right-edge
+ * badge (`endPlate`), one big value, optional rows and a plain sentence.
+ */
+const ScanTag = forwardRef<HTMLDivElement, ScanTagProps>(function ScanTag(
+  { tag, style, className },
+  ref,
+) {
+  const red = tag.tone === "red";
+  const classes = ["scan-tag", "hud-win", red ? "is-hot" : "is-learned"];
+  if (className) classes.push(className);
+  return (
+    <div
+      ref={ref}
+      className={classes.join(" ")}
+      style={style}
+      role="status"
+      aria-label={`${tag.name}: ${tag.value}`}
+    >
+      <i className="hud-rivets" aria-hidden="true" />
+      <span className="hud-plate">{tag.name}</span>
+      {tag.endPlate && <span className="hud-plate is-end">{tag.endPlate}</span>}
+      <strong className="scan-value">{tag.value}</strong>
+      {tag.meter !== undefined && <Meter value={tag.meter} red={red} />}
+      {tag.chart && <SlotChart chart={tag.chart} />}
+      {tag.rows && tag.rows.length > 0 && (
+        <dl className="scan-rows">
+          {tag.rows.map((row) => (
+            <div key={row.label}>
+              <dt>{row.label}</dt>
+              <dd>{row.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {tag.line && <p className="scan-line-text">{tag.line}</p>}
+    </div>
+  );
+});
+
+export default ScanTag;

@@ -1,0 +1,100 @@
+/* Projected interactive room-object targets in hut units (1 px = 1 unit).
+   Sits at z-index 1 (below .room-phone at 2 and .room-canvas at 3 which has
+   pointer-events: none), so clicking/swiping the phone always wins cleanly. */
+.wall-plaques {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.room-mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: default;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+}
+
+.room-mark.is-interactive {
+  pointer-events: auto;
+  cursor: help;
+}
+
+.room-mark.is-gated {
+  display: none;
+}
+
+/* Quiet 7x7 pixel rivet at the object's anchor so visitors subtly sense
+   inspectability without cluttering the cabin. */
+.room-mark-dot {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border: 3px solid rgb(140 228 242 / 0.45);
+  background: rgb(11 17 28 / 0.55);
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.45);
+  opacity: 0;
+  transition:
+    opacity 220ms steps(3),
+    border-color 180ms steps(2),
+    transform 180ms steps(2);
+}
+
+.wall-plaques.is-live .room-mark.is-interactive .room-mark-dot {
+  opacity: 0.62;
+}
+
+.room-mark.is-hovered .room-mark-dot,
+.room-mark:focus-visible .room-mark-dot {
+  opacity: 1;
+  border-color: #8ce4f2;
+  background: rgb(140 228 242 / 0.3);
+  transform: scale(1.35);
+}
+
+.room-mark:focus-visible {
+  outline: 3px solid #8ce4f2;
+  outline-offset: 4px;
+}
+
+/* Stepped 1.5s Room Shift Ping when an object just transformed. */
+@keyframes room-shift-ping {
+  0% {
+    transform: scale(1);
+    border-color: #ff4f64;
+    box-shadow: 0 0 0 0 rgb(255 79 100 / 0.85);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.85);
+    border-color: #ff4f64;
+    box-shadow: 0 0 0 18px rgb(255 79 100 / 0);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    border-color: rgb(140 228 242 / 0.65);
+    box-shadow: 0 0 0 0 rgb(255 79 100 / 0);
+    opacity: 0.72;
+  }
+}
+
+.room-mark.is-ping .room-mark-dot {
+  opacity: 1;
+  animation: room-shift-ping 520ms steps(4) 3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-mark.is-ping .room-mark-dot {
+    animation: none;
+    border-color: #ff4f64;
+    opacity: 1;
+  }
+}

@@ -7,6 +7,8 @@ import {
   PHONE,
   PHONE_PIXELS,
   REST_DEG,
+  placeIn,
+  tvPoseAt,
 } from "../scene/layout";
 import {
   clamp,
@@ -23,6 +25,7 @@ import {
   smoothstep,
   translation,
   type Mat4,
+  type Vec3,
 } from "../scene/math";
 import {
   createHutLoader,
@@ -31,7 +34,14 @@ import {
   type HutLoader,
   type HutRenderer,
 } from "../scene/renderer";
-import { clockAfter, decayAfter, hourAfter } from "../scene/time";
+import { buildLabel } from "../scene/anchors";
+import { leafletColor } from "../scene/hut";
+import { blendedHandVisuals, cabinForeshadowOf } from "../scene/personaStyle";
+import { clockAtDayHour } from "../scene/time";
+import type { PersonaId } from "../algorithm/reflection";
+import type { TvSessionBridge } from "../scene/tvScreen";
+import type { CaseFile } from "../data/politics";
+import type { NewsReport } from "../data/news";
 
 /** Where your head is turned, in degrees. */
 export type Look = {
@@ -41,6 +51,37 @@ export type Look = {
   pitch: number;
 };
 
+/** A push step as the TV shows it. */
+export type HutPush = {
+  /** 1 to 5. */
+  step: number;
+  title: string;
+  /** Where you started, or null on the first step. */
+  from: string | null;
+};
+
+/** What the storyboard wants the room to be. */
+export type HutRoom = {
+  darkness: number;
+  /** Normalized hybrid arc progress (0..1), driving hand/body morph and daylight. */
+  arcProgress: number;
+  /** Emerging or final persona (null below arcProgress 0.30). */
+  persona: PersonaId | null;
+  /** How far the TV has been shoved towards you, 0 to 1. */
+  tv: number;
+  doorStep: number;
+  flyers: readonly ("ad" | "red")[];
+  tallyRed: readonly boolean[];
+  scale: number | null;
+  eyes: boolean;
+  figures: number;
+  locks: number;
+  /** How much of the candle is left, 1 to 0. */
+  candle: number;
+  /** The phone has died: the room goes nearly dark. */
+  ended: boolean;
+};
+
 type HutInput = {
   /** Where you want to look. The view eases to it. */
   look: Look;
@@ -48,16 +89,19 @@ type HutInput = {
   dragging: boolean;
   /** Lower the hand out of the way (e.g. when looking at the TV). */
   lowerHand: boolean;
-  /** Videos you have swiped past. Drives clock, decay, tally, and camera. */
+  /** Videos you have swiped past. */
   videos: number;
-  /** Index into NEWS_REPORTS currently shown on the CRT television. */
-  reportIndex: number;
-  /** How sure it is of each thing it has guessed about you, 0 to 1. */
-  files: readonly number[];
-  /** Coins your views were sold for. */
-  coins: number;
-  /** The colour of each video that was pushed at you. */
-  leaflets: readonly string[];
+  /** The broadcast shown on the CRT television. */
+  report: NewsReport;
+  /** The room as the storyboard has it now. */
+  room: HutRoom;
+  /** Opening bridge card on MirrorEnd, or null. */
+  sessionBridge?: TvSessionBridge | null;
+  /** A CASE FILES card on the TV, or null for the anchor. */
+  caseFile: CaseFile | null;
+  casePip: readonly [number, number];
+  /** The push step for the TV's headline card, or null before the push. */
+  push: HutPush | null;
   /** The colour of the video on screen, like "#ff8a00". */
   glow: string;
   /** The panel is open beside the phone: the view moves over for it. */
@@ -99,6 +143,10 @@ const READY_AFTER = 2;
 /** Never stall startup if web fonts take too long to settle. */
 const FONTS_TIMEOUT_MS = 1000;
 
+/** Where the scan tags point on the TV, in its own space: the middle of the
+    set. */
+const TV_MARK: Vec3 = [0, 290, 80];
+
 /** Turns a point upside down: the page counts down, the hut counts up. */
 const FLIP = scaling(1, -1, 1);
 
@@ -121,6 +169,7 @@ export function useHutScene(
   panel: RefObject<HTMLElement | null>,
   scrolled: RefObject<number>,
   input: HutInput,
+  anchors?: RefObject<HTMLElement | null>,
 ): void {
   const latest = useRef(input);
   useEffect(() => {
@@ -202,9 +251,12 @@ export function useHutScene(
     /** How far the middle of the view is from the middle of the page, in
         page widths. Not known until the first frame. */
     let shift: number | null = null;
-    /** Smoothed reel pull count for hut clock and decay. Only advances when
-        you pull another reel; taking a break freezes the room completely. */
-    let pulls = latest.current.videos;
+    /** How dark the room is, eased so it never jumps. */
+    let darkness = latest.current.room.darkness;
+    let door = latest.current.room.doorStep;
+    /** How far the TV has come, eased: each shove takes a couple of
+        seconds. */
+    let tv = latest.current.room.tv;
     /** 0: phone held up, 1: hand dropped out of the way. */
     let handDrop = latest.current.lowerHand ? 1 : 0;
     let glow = colorOf(latest.current.glow);
@@ -292,10 +344,32 @@ export function useHutScene(
       // Clock hands and wall notches step per reel, while daylight and room
       // withering glide imperceptibly slowly toward the reel count so there
       // is never a visible pop or flash as you scroll—and stopping freezes all.
-      const driftEase = calm ? 1 : 1 - Math.exp(-elapsed * 0.75);
-      pulls += (want.videos - pulls) * driftEase;
-      if (Math.abs(want.videos - pulls) < 0.001) pulls = want.videos;
-      const decay = decayAfter(pulls);
+      const room = want.room;
+      const foreshadow = cabinForeshadowOf(room.persona);
+      const wantDark = room.ended ? 1 : room.darkness;
+      const driftEase = calm
+        ? 1
+        : 1 - Math.exp(-elapsed * (room.ended ? 1.6 : 0.25));
+      darkness += (wantDark - darkness) * driftEase;
+      door +=
+        (room.doorStep - door) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.35));
+      // Slow on purpose: the TV creeps in over a few seconds, never jumps.
+      tv += (room.tv - tv) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.45));
+      const baseDecay = darkness ** 1.6;
+      const decay = clamp(baseDecay * foreshadow.decayScale, 0, 1);
+      const fire = room.ended
+        ? 0.03
+        : clamp(
+            Math.min(
+              0.12 + 0.88 * room.candle,
+              1 - 0.9 * smoothstep(0.1, 0.9, darkness),
+            ) * foreshadow.fireScale,
+            0.03,
+            1,
+          );
+      const turned = room.ended ? 1 : smoothstep(0.3, 0.95, room.arcProgress);
+      const handVis = blendedHandVisuals(room.persona, turned);
+      const dayHour = lerp(15, 23.92, darkness);
 
       // Look up or switch to the TV and your hand drops, out of the way.
       const wantDrop = want.lowerHand
@@ -381,6 +455,20 @@ export function useHutScene(
         .map((value) => value.toFixed(6))
         .join(",")})`;
 
+      const tremorX =
+        !calm && handVis.tremor > 0.02
+          ? Math.sin(beat * 26) * handVis.tremor
+          : 0;
+      const tremorY =
+        !calm && handVis.tremor > 0.02
+          ? Math.cos(beat * 19) * handVis.tremor * 0.65
+          : 0;
+      const tipWithTremor: [number, number] = [
+        tip[0] + tremorX,
+        tip[1] + tremorY,
+      ];
+      const extraW = room.eyes ? foreshadow.extraWatchers : 0;
+
       renderer?.draw({
         width,
         height,
@@ -389,18 +477,43 @@ export function useHutScene(
         phone: held,
         props: {
           decay,
-          hour: clockAfter(want.videos),
-          videos: want.videos,
-          files: want.files,
-          coins: want.coins,
-          leaflets: want.leaflets.map(colorOf),
+          hour: clockAtDayHour(dayHour),
+          tally: room.tallyRed,
+          leaflets: room.flyers.map(leafletColor),
+          doorStep: door,
+          scale: room.scale,
+          eyes: room.eyes,
+          figures: Math.min(7, room.figures + extraW),
+          locks: Math.min(7, room.locks + extraW),
+          candle: room.candle,
+          tv,
         },
-        hand: { turned: smoothstep(0.3, 1, decay), press, tip },
-        dayHour: hourAfter(pulls),
-        reportIndex: want.reportIndex,
-        glow,
+        hand: { turned, persona: room.persona, press, tip: tipWithTremor },
+        dayHour,
+        report: want.report,
+        glow: room.ended ? [0, 0, 0] : scale(glow, foreshadow.glowScale),
+        fire,
+        sessionBridge: want.sessionBridge ?? null,
+        caseFile: want.caseFile,
+        casePip: want.casePip,
         time: beat,
+        tv,
+        push: want.push,
       });
+
+      // The scan tags' marks on things in the room: put where the
+      // hut has them, at the size they are at that distance.
+      const layer = anchors?.current;
+      if (layer) {
+        for (const element of layer.children) {
+          if (!(element instanceof HTMLElement)) continue;
+          // The TV's mark goes where the TV is now.
+          if (element.dataset.mark === "tv") {
+            element.dataset.at = placeIn(tvPoseAt(tv), TV_MARK).join(",");
+          }
+          buildLabel(element, view, width, height, shift, depth);
+        }
+      }
       if (drawn < READY_AFTER) {
         drawn += 1;
         reportProgress((10 + drawn) / 12);
@@ -419,7 +532,7 @@ export function useHutScene(
       loader?.dispose();
       renderer?.dispose();
     };
-  }, [stage, canvas, phone, panel, scrolled]);
+  }, [stage, canvas, phone, panel, scrolled, anchors]);
 }
 
 /** `by` of the way from one point on the glass to another. */

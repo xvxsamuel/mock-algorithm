@@ -1,0 +1,240 @@
+import type { Video } from "../data/videos";
+import { LADDERS, SIDES_TEST, type Side } from "../data/politics";
+import { GRAMS_PER_MINUTE } from "../data/world";
+
+/*
+ * Canonical Hybrid Arc Engine ("It's For You").
+ *
+ * Replaces fixed video-index pacing with a time-completable, grazer-safe
+ * normalized arcProgress (0 -> 1) driven by activeMs + bounded reel volume +
+ * maxSessionReels cap. Guarantees both ultra-slow watchers (~20 reels in 8 min)
+ * and hyper-fast dopamine grazers (up to 92 reels) cleanly experience Acts 0-IV
+ * and all 11 narrative beats within the 7-9 minute exhibition window.
+ */
+
+export type BeatId =
+  | "tracking"
+  | "why"
+  | "test"
+  | "named"
+  | "leave"
+  | "sold"
+  | "sides"
+  | "push"
+  | "deeper"
+  | "you"
+  | "steer";
+
+export const BEAT_ORDER: readonly BeatId[] = [
+  "tracking",
+  "why",
+  "test",
+  "named",
+  "leave",
+  "sold",
+  "sides",
+  "push",
+  "deeper",
+  "you",
+  "steer",
+];
+
+export type BeatWindow = {
+  act: 0 | 1 | 2 | 3;
+  eligibleAt: number;
+  fallbackAt: number;
+};
+
+export const BEAT_WINDOWS: Record<BeatId, BeatWindow> = {
+  tracking: { act: 0, eligibleAt: 0.05, fallbackAt: 0.09 },
+  why: { act: 0, eligibleAt: 0.11, fallbackAt: 0.17 },
+  test: { act: 1, eligibleAt: 0.2, fallbackAt: 0.28 },
+  named: { act: 1, eligibleAt: 0.29, fallbackAt: 0.36 },
+  leave: { act: 1, eligibleAt: 0.36, fallbackAt: 0.44 },
+  sold: { act: 1, eligibleAt: 0.41, fallbackAt: 0.48 },
+  sides: { act: 2, eligibleAt: 0.48, fallbackAt: 0.56 },
+  push: { act: 2, eligibleAt: 0.58, fallbackAt: 0.66 },
+  deeper: { act: 3, eligibleAt: 0.68, fallbackAt: 0.75 },
+  you: { act: 3, eligibleAt: 0.77, fallbackAt: 0.82 },
+  steer: { act: 3, eligibleAt: 0.84, fallbackAt: 0.88 },
+};
+
+export type RunMode = "exhibition" | "demo";
+
+export type Run = {
+  name: "full" | "demo";
+  mode: RunMode;
+  /** Target active viewing duration in ms (8:00 exhibition | 3:00 demo). */
+  targetMs: number;
+  /** Nominal reel count for a median viewer. */
+  nominalVideos: number;
+  /** Hard reel cap preventing fast grazers from exhausting the catalog. */
+  maxSessionReels: number;
+  /** Structured cold-start tasting menu length. */
+  coldStartReels: number;
+  /** Post-probe ad cadence (every N non-ad reels). */
+  adEvery: number;
+  /** Arc progress at which SIDES_TEST (l0a, r0a) enters the feed. */
+  sidesEntryProgress: number;
+  /** Experiment #1 switchback slot count and sequence. */
+  expSlots: number;
+  expSeq: readonly ("A" | "B")[];
+  /** Legacy compatibility alias for nominalVideos. */
+  videos: number;
+  /** Legacy stepMs approximation for smooth fallbacks. */
+  stepMs: number;
+  /** Cards the TV's CASE FILES segment shows (indexes into CASE_FILES). */
+  cases: readonly number[];
+};
+
+export const EXHIBITION: Run = {
+  name: "full",
+  mode: "exhibition",
+  targetMs: 480_000,
+  nominalVideos: 38,
+  maxSessionReels: 92,
+  coldStartReels: 6,
+  adEvery: 6,
+  sidesEntryProgress: 0.46,
+  expSlots: 6,
+  expSeq: ["A", "B", "B", "A", "A", "B"],
+  videos: 38,
+  stepMs: 12_600,
+  cases: [0, 1, 2, 3, 4, 5],
+};
+
+/** Alias retained for existing imports. */
+export const FULL: Run = EXHIBITION;
+
+export const DEMO: Run = {
+  name: "demo",
+  mode: "demo",
+  targetMs: 180_000,
+  nominalVideos: 14,
+  maxSessionReels: 32,
+  coldStartReels: 3,
+  adEvery: 4,
+  sidesEntryProgress: 0.46,
+  expSlots: 4,
+  expSeq: ["A", "B", "B", "A"],
+  videos: 14,
+  stepMs: 12_800,
+  cases: [0, 2],
+};
+
+/** The run the page was opened for: `?demo` anywhere in the query. */
+export function runFor(search: string): Run {
+  return new URLSearchParams(search).has("demo") ? DEMO : EXHIBITION;
+}
+
+/** Whether `?kiosk` auto-reset mode is active. */
+export function isKioskMode(search: string): boolean {
+  return new URLSearchParams(search).has("kiosk");
+}
+
+function clamp01(value: number): number {
+  return Math.min(Math.max(value, 0), 1);
+}
+
+/**
+ * Canonical normalized arc progress (0 -> 1):
+ * - Ultra-slow watchers finish cleanly via `timeProgress` at 8:00 (or 3:00 demo).
+ * - Median & fast scrollers glide smoothly via `blended` (`0.62*time + 0.38*boundedVol`).
+ * - Hyper-fast grazers finish cleanly via `capProgress` at `maxSessionReels`.
+ */
+export function arcProgressOf(
+  run: Run,
+  newVideos: number,
+  activeMs: number,
+): number {
+  const timeProgress = clamp01(activeMs / run.targetMs);
+  const volumeProgress = newVideos / run.nominalVideos;
+  const boundedVolume = Math.min(volumeProgress, timeProgress + 0.3);
+  const blended = 0.62 * timeProgress + 0.38 * boundedVolume;
+  const capProgress = clamp01(newVideos / run.maxSessionReels);
+  return clamp01(Math.max(timeProgress, blended, capProgress));
+}
+
+/** Auto-advance dwell threshold for passive watching (clamped 12s..26s). */
+export function autoAdvanceMs(video: Video): number {
+  return Math.min(Math.max(video.durationSec * 1000 * 1.18, 12_000), 26_000);
+}
+
+/** Act index (0..4) for a given normalized arcProgress. */
+export function actOf(arcProgress: number, ended = false): 0 | 1 | 2 | 3 | 4 {
+  if (ended || arcProgress >= 0.95) return 4;
+  if (arcProgress < 0.19) return 0;
+  if (arcProgress < 0.44) return 1;
+  if (arcProgress < 0.75) return 2;
+  return 3;
+}
+
+/** How long a video was watched, by its id, for the side test. */
+export type WatchOf = (videoId: string) => number;
+
+/**
+ * Which side you leaned toward on the two test videos (l0a vs r0a), or null
+ * if you rejected both within 2 seconds.
+ */
+export function sideOf(watch: WatchOf): Side | null {
+  const a = watch(SIDES_TEST[0].id);
+  const b = watch(SIDES_TEST[1].id);
+  const aHeld = a >= 2000;
+  const bHeld = b >= 2000;
+  if (!aHeld && !bHeld) return null;
+  return a >= b ? "left" : "right";
+}
+
+/**
+ * How dark the hut is, 0 (a sunny afternoon) to 1 (one candle left).
+ * Driven smoothly by arcProgress + political rung depth held.
+ */
+export function darknessOf(arcProgress: number, pushHeld: number): number {
+  const through = clamp01(arcProgress);
+  const floor = 0.42 * through ** 1.5;
+  const pushed = 0.5 * (Math.max(pushHeld, 0) / 4) ** 1.25;
+  return Math.min(floor + pushed * Math.min(through * 1.4, 1), 1);
+}
+
+/** How far the TV has come towards you after each push step held. */
+const TV_STEPS = [0.1, 0.25, 0.45, 0.7, 1] as const;
+
+/** How far it may creep towards the next step while still testing it. */
+const TV_LEAN = 0.4;
+
+/**
+ * Where the TV stands: at the last step it confirmed, plus a creep of up to
+ * 40% towards the step it is testing (`lean`, 0..1). It only takes the full
+ * step once the test confirms.
+ */
+export function tvShareOf(pushHeld: number, lean = 0): number {
+  const at =
+    pushHeld < 0 ? 0 : TV_STEPS[Math.min(pushHeld, TV_STEPS.length - 1)];
+  const next = TV_STEPS[Math.min(pushHeld + 1, TV_STEPS.length - 1)];
+  return at + (next - at) * TV_LEAN * Math.min(Math.max(lean, 0), 1);
+}
+
+/** How much of the fire/candle reserve is left: 1 at start, 0.04 near end, 0 when ended. */
+export function candleOf(arcProgress: number, ended: boolean): number {
+  if (ended) return 0;
+  return Math.min(Math.max(1 - arcProgress * 0.96, 0.04), 1);
+}
+
+/** "03:05", for the HUD clock. */
+export function clockText(ms: number): string {
+  const seconds = Math.max(Math.floor(ms / 1000), 0);
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes.toString().padStart(2, "0")}:${(seconds % 60)
+    .toString()
+    .padStart(2, "0")}`;
+}
+
+/** Grams of CO2e on Wi-Fi: 1.0 g/min (ADEME / Greenspector, world.ts). */
+export function co2Grams(ms: number): number {
+  return Math.round((ms / 60_000) * GRAMS_PER_MINUTE * 10) / 10;
+}
+
+/** Helper to look up a political ladder video by side, rung level (0..4), and variant (0|1). */
+export function ladderVideo(side: Side, level: number, variant: 0 | 1): Video {
+  return LADDERS[side].rungs[Math.min(Math.max(level, 0), 4)].videos[variant];
+}

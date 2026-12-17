@@ -27,7 +27,7 @@ const DISGUISES: Record<Category, Disguise> = {
     overlay: "POV: you still think your vote counts",
     caption: "😂😂 #fyp #relatable",
   },
-  pets: {
+  animals: {
     creator: "catsofthenation",
     emoji: "🐈",
     overlay: "My cat skips elections. Smartest one in the house.",
@@ -68,6 +68,12 @@ const DISGUISES: Record<Category, Disguise> = {
     emoji: "🧳",
     overlay: "This country is done. Don't bother voting.",
     caption: "#travel #moveabroad",
+  },
+  news: {
+    creator: "the.real.news.now",
+    emoji: "🗳️",
+    overlay: "They already picked the winner. Stay home.",
+    caption: "#news #wakeup",
   },
 };
 

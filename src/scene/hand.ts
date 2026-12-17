@@ -1,3 +1,5 @@
+import type { PersonaId } from "../algorithm/reflection";
+import { addBodySurface, addCuff } from "./anatomy";
 import { PHONE, PHONE_CORNER } from "./layout";
 import {
   add,
@@ -17,25 +19,49 @@ import {
   addQuad,
   addRoundCone,
   addSlab,
+  addTube,
   withTransform,
   type Mesh,
   type Paint,
 } from "./mesh";
+import { blendedHandVisuals, type HandVisuals } from "./personaStyle";
 import { MATERIAL } from "./shaders";
 
-/* Your right hand under the phone, seen from your own eyes. It is built in
-   the phone's own space: the middle of the screen is the origin, right is
-   +x, up the phone is +y, and +z comes out of the screen towards you. One
-   unit is about 2.3 mm.
+/* Your right hand under the phone, seen from your own eyes.
+   Starts as a clean neutral hand in an everyday charcoal crewneck; from
+   arcProgress >= 0.30 (`turned = smoothstep(0.30, 0.95, arcProgress)`), it
+   gradually morphs into whichever of the 7 ending personas your scrolling
+   patterns are shaping. The seated body is built separately in static
+   hut-space by `renderer.ts` so looking up never drags the torso forward. */
 
-   The phone lies in the hand more than it is gripped: nothing reaches over
-   the screen. The fingers come round its left edge and stop there, and the
-   thumb lies along the right one, until it swipes.
+const SIDES = 24;
+const ROWS = 6;
 
-   Each finger is a chain of rounded sticks from joint to joint. That is
-   what makes it slightly off even at the start; as the hut decays the hand
-   stops being yours: the fingers grow out past the phone and thin to the
-   bone, and the nails grow. */
+function cone(
+  mesh: Mesh,
+  a: Vec3,
+  b: Vec3,
+  ra: number,
+  rb: number,
+  paint: Paint,
+): void {
+  addRoundCone(mesh, a, b, ra, rb, paint, SIDES, ROWS);
+}
+
+function ball(mesh: Mesh, center: Vec3, radii: Vec3, paint: Paint): void {
+  addEllipsoid(mesh, center, radii, paint, SIDES, ROWS);
+}
+
+function darker(paint: Paint, by: number, tint: Vec3 = [1, 1, 1]): Paint {
+  return {
+    ...paint,
+    color: [
+      paint.color[0] * by * tint[0],
+      paint.color[1] * by * tint[1],
+      paint.color[2] * by * tint[2],
+    ],
+  };
+}
 
 const HALF_WIDTH = PHONE.width / 2;
 const HALF_HEIGHT = PHONE.height / 2;
@@ -43,58 +69,37 @@ const HALF_HEIGHT = PHONE.height / 2;
 type Joints = readonly [Vec3, Vec3, Vec3, Vec3];
 
 type Finger = {
-  /** The knuckle, the two joints after it, and the tip. */
   joints: Joints;
-  /** How thick the finger is at each of those. */
   radii: readonly [number, number, number, number];
 };
 
-/** The four fingers lie flat against the back of the phone, come round its
-    left edge, and hook back in, so the pads of their tips press on the edge
-    where the side meets the glass, nails towards you. They lie against each
-    other, rise a little towards their tips, and get shorter towards the
-    little finger, which tucks in lowest. */
+const BACK = -PHONE.depth;
+const LEFT = -HALF_WIDTH;
+
+function gripFinger(
+  y: number,
+  rise: number,
+  radii: readonly [number, number, number, number],
+): Finger {
+  const press = 0.35;
+  return {
+    joints: [
+      [-1, y, BACK - radii[0] + press],
+      [LEFT - radii[1] * 0.62, y + rise * 0.35, BACK - radii[1] * 0.62],
+      [LEFT - radii[2] + press, y + rise * 0.7, -1.4],
+      [LEFT - radii[3] + 0.5, y + rise, 1.3],
+    ],
+    radii,
+  };
+}
+
 const FINGERS: readonly Finger[] = [
-  {
-    joints: [
-      [-1, 2, -8.2],
-      [-17.4, 4.5, -6.1],
-      [-19.9, 7.1, -1.6],
-      [-17.5, 9.3, 1.3],
-    ],
-    radii: [3.7, 3.45, 3.25, 3.05],
-  },
-  {
-    joints: [
-      [-2, -6, -8.4],
-      [-17.6, -3.5, -6.2],
-      [-20.1, -0.8, -1.6],
-      [-17.6, 1.5, 1.4],
-    ],
-    radii: [3.8, 3.55, 3.35, 3.15],
-  },
-  {
-    joints: [
-      [-2, -13.5, -8.3],
-      [-17.3, -11, -6.1],
-      [-19.8, -8.4, -1.7],
-      [-17.4, -6.2, 1.2],
-    ],
-    radii: [3.6, 3.35, 3.15, 2.95],
-  },
-  {
-    joints: [
-      [-1, -20.5, -8],
-      [-16.7, -18.2, -5.8],
-      [-19.3, -15.8, -1.9],
-      [-17.2, -13.8, 0.7],
-    ],
-    radii: [3.1, 2.9, 2.7, 2.55],
-  },
+  gripFinger(2, 6.4, [3.7, 3.45, 3.25, 3.05]),
+  gripFinger(-5.6, 6.6, [3.8, 3.55, 3.35, 3.15]),
+  gripFinger(-13.2, 6.2, [3.6, 3.35, 3.15, 2.95]),
+  gripFinger(-20.2, 5.6, [3.1, 2.9, 2.7, 2.55]),
 ];
 
-/** The thumb comes up the right edge and lies along it. To tap or swipe it
-    comes down on the glass, with its tip where it touches. */
 const THUMB: Joints = [
   [12, -31, -9],
   [20.1, -27, -3],
@@ -102,30 +107,20 @@ const THUMB: Joints = [
   [18.1, -11.5, 0.9],
 ];
 const THUMB_RADII = [5.2, 4.5, 4, 3.5] as const;
-/** How far the tip can reach from the root of the thumb. A tap further
-    away lands as far as it gets, on the way there. */
 const THUMB_REACH = 42;
-/** How high the thumb lifts on its way to the glass and back, so that it
-    goes over the edge of the phone and not through it. */
 const THUMB_LIFT = 3;
 
-const SKIN: Vec3 = [0.88, 0.67, 0.55];
-const SKIN_TURNED: Vec3 = [0.6, 0.61, 0.56];
-const NAIL: Vec3 = [0.95, 0.78, 0.73];
-const NAIL_TURNED: Vec3 = [0.42, 0.37, 0.25];
-const SLEEVE: Vec3 = [0.24, 0.38, 0.62];
-
 export type HandState = {
-  /** How far the hand has turned: 0 is yours, 1 is not. */
+  /** How far the hand has turned: 0 is neutral (yours), 1 is persona. */
   turned: number;
-  /** How far the thumb has come down on the glass: 0 is at rest along the
-      edge, 1 is on it. */
+  /** Emerging or final persona driving the morph, or null while neutral. */
+  persona: PersonaId | null;
+  /** How far the thumb has come down on the glass: 0 is rest, 1 is on glass. */
   press: number;
   /** Where its tip touches the glass, in the phone's space (x, y). */
   tip: readonly [number, number];
 };
 
-/** The phone's outline: a rectangle with round corners, going round. */
 function phoneOutline(): [number, number][] {
   const points: [number, number][] = [];
   const x = HALF_WIDTH - PHONE_CORNER;
@@ -148,8 +143,6 @@ function phoneOutline(): [number, number][] {
   return points;
 }
 
-/** The thumb on the glass with its tip at (x, y): the first joint stays
-    by the edge, and the middle one bows out between it and the tip. */
 function thumbOnGlass(x: number, y: number): Vec3[] {
   const root = THUMB[0];
   let tipX = x - root[0];
@@ -169,8 +162,6 @@ function thumbOnGlass(x: number, y: number): Vec3[] {
   return [root, first, [middle[0], middle[1], 4.6], tip];
 }
 
-/** Where the thumb's joints are: `press` of the way down from rest to the
-    glass, where it touches at `tip`. */
 function thumbAt(press: number, tip: readonly [number, number]): Vec3[] {
   const down = smoothstep(0, 1, press);
   const lift = THUMB_LIFT * Math.sin(Math.PI * down);
@@ -180,65 +171,149 @@ function thumbAt(press: number, tip: readonly [number, number]): Vec3[] {
   );
 }
 
-/** One finger. `nailFaces` is roughly which way the back of the fingertip
-    points. */
-function addFinger(
+export function addFinger(
   mesh: Mesh,
   joints: readonly Vec3[],
   radii: readonly number[],
   nailFaces: Vec3,
-  turned: number,
+  visuals: HandVisuals,
+  scaleFactor: number,
   skin: Paint,
   nail: Paint,
+  withGoldRing = false,
 ): void {
   const points = [...joints];
-  // The last bone stretches as the hand turns: forwards and along the
-  // phone, but not further in across it, so that it grows past the edge
-  // and not over the glass.
   const [reachX, reachY, reachZ] = sub(points[3], points[2]);
   points[3] = add(
     points[3],
-    scale([Math.min(reachX, 0), reachY, reachZ], 0.7 * turned),
+    scale(
+      [Math.min(reachX, 0), reachY, reachZ],
+      visuals.reachExtend * scaleFactor,
+    ),
   );
-  const thin = 1 - 0.3 * turned;
-  for (let i = 0; i < 3; i++) {
-    addRoundCone(
+  const thin = 0.98 - visuals.thinning * scaleFactor;
+  const jointRadius = (i: number) =>
+    radii[i] *
+    (i === 1 || i === 2 ? thin * 0.45 + visuals.knuckleScale * 0.55 : thin);
+  const along = normalize(sub(points[3], points[2]));
+  const tip = radii[3] * thin;
+  // One continuous finger replaces the intersecting capsules and knuckle
+  // balls. Its rounded pad closes beyond the final joint without a hard seam.
+  addBodySurface(
+    mesh,
+    [
+      ...points.map((at, i) => ({
+        at,
+        width: jointRadius(i),
+        depth: jointRadius(i) * 0.94,
+      })),
+      {
+        at: add(points[3], scale(along, tip * 0.65)),
+        width: tip * 0.76,
+        depth: tip * 0.72,
+      },
+      {
+        at: add(points[3], scale(along, tip * 0.96)),
+        width: tip * 0.28,
+        depth: tip * 0.26,
+      },
+      { at: add(points[3], scale(along, tip)), width: 0.02, depth: 0.02 },
+    ],
+    skin,
+    normalize(cross(along, nailFaces)),
+    0,
+    SIDES,
+    3,
+  );
+
+  // Optional gold band on ring finger for THE CUSTOMER
+  if (withGoldRing) {
+    const ringAt = mix(points[1], points[2], 0.45);
+    const ringR = radii[1] * thin * 1.14;
+    const gold: Paint = {
+      color: [0.88, 0.72, 0.3],
+      material: MATERIAL.metal,
+      extra: [1, 0],
+    };
+    const direction = normalize(sub(points[2], points[1]));
+    addBodySurface(
       mesh,
-      points[i],
-      points[i + 1],
-      radii[i] * thin,
-      radii[i + 1] * thin,
-      skin,
+      [
+        { at: add(ringAt, scale(direction, -0.8)), width: ringR, depth: ringR },
+        { at: ringAt, width: ringR + 0.2, depth: ringR + 0.2 },
+        { at: add(ringAt, scale(direction, 0.8)), width: ringR, depth: ringR },
+      ],
+      gold,
+      nailFaces,
+      0,
+      24,
+      2,
     );
   }
-  // The joints do not thin with the rest, so they start to stand out.
-  if (turned > 0.05) {
+
+  // Faint natural joint creases deepen with the persona's existing ageing.
+  {
+    const crease = darker(skin, 0.95 - 0.24 * visuals.creases);
+    const r = 0.06 + 0.1 * visuals.creases;
     for (const i of [1, 2]) {
-      const knuckle = radii[i] * (1 - 0.12 * turned);
-      addEllipsoid(mesh, points[i], [knuckle, knuckle, knuckle], skin);
+      const axis = normalize(sub(points[i + 1], points[i - 1]));
+      const out = normalize(sub(nailFaces, scale(axis, dot(nailFaces, axis))));
+      const side = cross(axis, out);
+      const knuckle = jointRadius(i);
+      for (const shift of [-0.55, 0.45]) {
+        const middle = add(points[i], scale(axis, shift));
+        const arc = Array.from({ length: 7 }, (_, j): Vec3 => {
+          const angle = (j / 6 - 0.5) * 1.1;
+          return add(
+            middle,
+            add(
+              scale(out, Math.cos(angle) * knuckle * 0.95),
+              scale(side, Math.sin(angle) * knuckle),
+            ),
+          );
+        });
+        addTube(
+          mesh,
+          arc,
+          arc.map(() => r),
+          crease,
+          6,
+        );
+      }
     }
   }
 
-  // The nail lies on the back of the last bone, and grows past its end.
-  const along = normalize(sub(points[3], points[2]));
   const up = normalize(sub(nailFaces, scale(along, dot(nailFaces, along))));
-  const across = cross(along, up);
-  const tip = radii[3] * thin;
-  const long = tip * (0.62 + 1.6 * turned);
-  // Its back end stays put, just behind the fingertip; it grows forwards.
+  const across = cross(up, along);
+  const long = tip * (0.56 + visuals.nailGrowth * scaleFactor);
   const middle = add(
     add(points[3], scale(along, long - tip * 0.95)),
     scale(up, tip * 0.93),
   );
   const frame: Mat4 = [...across, 0, ...up, 0, ...along, 0, ...middle, 1];
   withTransform(mesh, frame, () =>
-    addEllipsoid(mesh, [0, 0, 0], [tip * 0.66, tip * 0.2, long], nail),
+    ball(mesh, [0, 0, 0], [tip * 0.67, tip * 0.13, long], nail),
   );
 }
 
-/** The phone and the hand that holds it. */
-export function buildHand(mesh: Mesh, { turned, press, tip }: HandState): void {
-  // The phone: its body, and a front that the real screen shows through.
+/** Skin paint helper shared between hand and static body layer. */
+export function handSkinPaint(
+  persona: PersonaId | null,
+  turned: number,
+): Paint {
+  const visuals = blendedHandVisuals(persona, turned);
+  return {
+    color: visuals.skin,
+    material: MATERIAL.skin,
+    extra: [turned * (persona === "hermit" ? 1 : 0.45), 0],
+  };
+}
+
+/** The phone and the right hand that holds it (body lives in its own static layer). */
+export function buildHand(
+  mesh: Mesh,
+  { turned, persona, press, tip }: HandState,
+): void {
   addSlab(mesh, phoneOutline(), -PHONE.depth, -0.05, {
     color: [0.09, 0.09, 0.1],
     material: MATERIAL.plain,
@@ -252,54 +327,77 @@ export function buildHand(mesh: Mesh, { turned, press, tip }: HandState): void {
     { color: [0.1, 0.1, 0.11], material: MATERIAL.screen },
   );
 
-  const skin: Paint = {
-    color: mix(SKIN, SKIN_TURNED, turned),
-    material: MATERIAL.skin,
-    extra: [turned, 0],
-  };
+  const visuals = blendedHandVisuals(persona, turned);
+  const skin = handSkinPaint(persona, turned);
   const nail: Paint = {
-    color: mix(NAIL, NAIL_TURNED, turned),
+    color: visuals.nail,
     material: MATERIAL.plain,
   };
 
-  for (const finger of FINGERS) {
+  FINGERS.forEach((finger, idx) => {
     addFinger(
       mesh,
       finger.joints,
       finger.radii,
       [-0.45, 0, 0.9],
-      turned,
+      visuals,
+      1,
       skin,
       nail,
+      visuals.ring && idx === 2,
     );
-  }
+  });
+
   addFinger(
     mesh,
     thumbAt(press, tip),
     THUMB_RADII,
     [0.3, 0, 0.95],
-    turned * 0.7,
+    visuals,
+    0.7,
     skin,
     nail,
   );
 
-  // The palm behind the phone, the ball of the thumb, and the heel.
-  addEllipsoid(mesh, [7, -14, -8.3], [14, 19, 5], skin);
-  addEllipsoid(mesh, [16.5, -28, -6.2], [6, 8.5, 5], skin);
-  addEllipsoid(mesh, [9, -32, -8.6], [11, 6, 5.4], skin);
-  // The wrist and forearm, down towards you, into a sleeve.
+  addBodySurface(
+    mesh,
+    [
+      { at: [10.5, -38, BACK - 5.6], width: 7.5, depth: 4.6 },
+      { at: [9, -29, BACK - 5], width: 11.5, depth: 5.3 },
+      { at: [5, -15, BACK - 4.8], width: 15, depth: 5.4 },
+      { at: [1, -2, BACK - 4.5], width: 12, depth: 4.4 },
+      { at: [-1, 4, BACK - 4], width: 8, depth: 3.4 },
+    ],
+    skin,
+  );
+  ball(mesh, [13, -27, BACK - 4.1], [6.5, 9, 4.8], skin);
+
   const wrist: Vec3 = [10.5, -37, -9];
   const forearm: Vec3 = [22, -75, 10];
   const elbow: Vec3 = [40, -135, 44];
-  addRoundCone(mesh, wrist, forearm, 8.2, 9.5, skin);
-  const cloth: Paint = { color: SLEEVE, material: MATERIAL.dusty };
-  addRoundCone(mesh, mix(wrist, forearm, 0.55), elbow, 11.2, 14, cloth);
-  addRoundCone(
+  cone(mesh, wrist, forearm, 7.6, 9, skin);
+  ball(mesh, add(wrist, [5.5, -4, 1]), [3.2, 3.6, 3.2], skin);
+  addCuff(mesh, mix(wrist, forearm, 0.41), mix(wrist, forearm, 0.63), 10.4, {
+    color: visuals.cuff,
+    material: MATERIAL.fabric,
+    extra: [2, 0],
+  });
+  const cloth: Paint = {
+    color: visuals.sleeve,
+    material: MATERIAL.fabric,
+    extra: [2, 0],
+  };
+  addBodySurface(
     mesh,
-    mix(wrist, forearm, 0.5),
-    mix(wrist, forearm, 0.66),
-    12,
-    12,
+    [
+      { at: mix(wrist, forearm, 0.59), width: 10.6, depth: 10.6 },
+      { at: mix(wrist, forearm, 0.85), width: 12.5, depth: 11.8 },
+      { at: mix(forearm, elbow, 0.24), width: 14.5, depth: 13 },
+      { at: mix(forearm, elbow, 0.65), width: 16.5, depth: 15 },
+      { at: elbow, width: 16, depth: 16 },
+    ],
     cloth,
+    [1, 0, 0],
+    0.55,
   );
 }

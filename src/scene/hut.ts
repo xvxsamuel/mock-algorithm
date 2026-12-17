@@ -12,14 +12,14 @@ import {
   STOVE,
   STOVE_YAW,
   TALLY,
-  TV_AT,
   TV_CABINET,
   TV_SCREEN,
   TV_STAND,
-  TV_YAW,
   WALL_THICKNESS,
   WINDOW,
   WINDOW_TABLE,
+  placeIn,
+  tvPoseAt,
 } from "./layout";
 import {
   clamp,
@@ -30,6 +30,7 @@ import {
   rotationX,
   rotationY,
   rotationZ,
+  scaling,
   smoothstep,
   translation,
   type Mat4,
@@ -150,37 +151,18 @@ const NAIL: Vec3 = [-W, 710, 240];
 /** The door's hinges on the right wall. */
 const HINGE: Vec3 = [W - 2, 0, DOOR.z1];
 
-/** The front-wall shelf above your phone, holding your books, dossier files,
-    and the coin jar so every in-world record stays readable from the couch. */
+/** The front-wall shelf above your phone. */
 const SHELF_X0 = -210;
 const SHELF_X1 = 150;
 const SHELF = 534;
 const SHELF_DEPTH = 94;
-/** The books you brought, from the left end of the shelf. */
-const BOOKS = 5;
-/** Where the row of files starts, right beside your books. */
-const FILES_FROM = -64;
-/** A file stands on the shelf once it is this sure of the guess in it. */
-const SURE = 0.5;
-/** The strip on each file's back: one colour for each guess. */
-const FILE_LABELS: readonly Vec3[] = [
-  [0.9, 0.3, 0.22],
-  [0.95, 0.76, 0.26],
-  [0.36, 0.72, 0.68],
-  [0.9, 0.88, 0.8],
-];
-/** The jar at the right end of the shelf: the middle of its foot. */
-const JAR: Vec3 = [104, SHELF, -D + 46];
-/** How thick a coin is, and how many fit in the jar. */
-const COIN = 3.5;
-const JAR_HOLDS = 16;
-/** The coins that do not fit go in stacks beside it. */
-const STACKS: readonly (readonly [number, number])[] = [
-  [72, -D + 60],
-  [132, -D + 58],
-];
-const STACK_HOLDS = 10;
-const COINS_MOST = JAR_HOLDS + STACKS.length * STACK_HOLDS;
+/** The candle that is lit on the shelf late in the run. */
+const CANDLE: Vec3 = [-150, SHELF, -D + 50];
+/** The brass scale on the side table right of the TV: its foot. */
+const SCALE_AT: Vec3 = [815, 188, -765];
+/** The side test's colours: flyers someone paid for, and propaganda. */
+const AD_PAPER: Vec3 = [0.93, 0.88, 0.74];
+const RED_PAPER: Vec3 = [0.86, 0.12, 0.16];
 
 /** Organic landing spots for flyers pushed in under the right-hand door
     (z = -470..-120): [x, z, yawDeg]. The earliest flyers skid slightly
@@ -1792,11 +1774,11 @@ function buildEntryway(mesh: Mesh): void {
     },
   );
 
-  // Woven coir doormat inside the front door.
+  // Woven coir doormat inside the front door: low, so the door clears it.
   addBox(
     mesh,
-    [W - 148, 0, DOOR.z0 + 22],
-    [W - 8, 7, DOOR.z1 - 22],
+    [W - 236, 0, DOOR.z0 - 6],
+    [W - 20, 3, DOOR.z1 + 6],
     knit([0.64, 0.49, 0.31]),
   );
 }
@@ -2219,264 +2201,10 @@ export function buildHut(mesh: Mesh): void {
     dusty([0.2, 0.14, 0.1]),
   );
 
-  // Low sculpted mid-century coffee table in front of the couch.
-  const ctHalfW = COFFEE_TABLE.width / 2;
-  const ctHalfD = COFFEE_TABLE.depth / 2;
-  const ctH = COFFEE_TABLE.height;
-  withTransform(
-    mesh,
-    multiply(translation(COFFEE_TABLE.at), rotationY(COFFEE_TABLE.yaw)),
-    () => {
-      addBox(
-        mesh,
-        [-ctHalfW, ctH - 14, -ctHalfD],
-        [ctHalfW, ctH, ctHalfD],
-        WALNUT,
-      );
-      addBox(
-        mesh,
-        [-ctHalfW + 10, ctH - 22, -ctHalfD + 10],
-        [ctHalfW - 10, ctH - 14, ctHalfD - 10],
-        wood([0.34, 0.21, 0.13]),
-      );
-      // Lower slatted magazine shelf.
-      for (let s = 0; s < 5; s++) {
-        const sz = lerp(-ctHalfD + 22, ctHalfD - 22, s / 4);
-        addBox(
-          mesh,
-          [-ctHalfW + 22, 48, sz - 6],
-          [ctHalfW - 22, 56, sz + 6],
-          OAK,
-        );
-      }
-      for (const [lx, lz, sx, sz] of [
-        [-ctHalfW + 22, -ctHalfD + 20, 0.08, -0.07],
-        [ctHalfW - 22, -ctHalfD + 20, -0.08, -0.07],
-        [-ctHalfW + 22, ctHalfD - 20, 0.08, 0.07],
-        [ctHalfW - 22, ctHalfD - 20, -0.08, 0.07],
-      ] as const) {
-        splayedLeg(mesh, lx, lz, ctH - 16, sx, sz, 7, 11, WALNUT);
-      }
-      // Glazed stoneware mug on a cork coaster.
-      addDrum(mesh, [-66, ctH, 18], 3, 24, 24, wood([0.74, 0.56, 0.36]));
-      withTransform(
-        mesh,
-        multiply(translation([-66, ctH + 3, 18]), rotationY(radians(35))),
-        () => {
-          addDrum(
-            mesh,
-            [0, 0, 0],
-            40,
-            17,
-            19,
-            enamel([0.88, 0.38, 0.22]),
-            dusty([0.22, 0.13, 0.09]),
-          );
-          addBox(mesh, [17, 10, -4], [28, 32, 4], enamel([0.88, 0.38, 0.22]));
-        },
-      );
-      // Chunky remote control left pointing vaguely toward the TV.
-      withTransform(
-        mesh,
-        multiply(translation([66, ctH, -16]), rotationY(radians(-26))),
-        () => {
-          addBox(mesh, [-9, 0, -26], [9, 7, 26], plain([0.14, 0.15, 0.17]));
-          addBox(mesh, [2, 7, -21], [6, 8.5, -17], dusty([0.88, 0.22, 0.18]));
-          addBox(mesh, [-6, 7, -11], [6, 8, 12], dusty([0.45, 0.46, 0.5]));
-        },
-      );
-      // Open art magazine lying askew across the middle of the table.
-      withTransform(
-        mesh,
-        multiply(translation([4, ctH, 16]), rotationY(radians(15))),
-        () => {
-          addBox(mesh, [-42, 0, -28], [42, 3.5, 28], dusty([0.92, 0.88, 0.78]));
-          addBox(
-            mesh,
-            [-34, 3.5, -20],
-            [-2, 4.4, 18],
-            dusty([0.24, 0.46, 0.62]),
-          );
-          addBox(mesh, [4, 3.5, -16], [34, 4.4, 2], dusty([0.86, 0.62, 0.24]));
-        },
-      );
-      // Small brass candle saucer on the back-left corner.
-      addDrum(mesh, [-84, ctH, -36], 6, 17, 19, AGED_BRASS);
-      addDrum(mesh, [-84, ctH + 6, -36], 24, 9, 8.5, dusty([0.95, 0.91, 0.8]));
-    },
-  );
-
-  // Mid-century fluted media credenza and two-tone wood-trim CRT television,
-  // turned toward the couch so the live broadcast stays cleanly in view.
-  withTransform(mesh, multiply(translation(TV_AT), rotationY(TV_YAW)), () => {
-    const [st0, st1] = TV_STAND;
-    const standDark = wood([0.36, 0.23, 0.14]);
-    const standWarm = WALNUT;
-    // Splayed legs + brass ferrules.
-    for (const [lx, lz, sx, sz] of [
-      [st0[0] + 24, st0[2] + 20, 0.08, -0.06],
-      [st1[0] - 24, st0[2] + 20, -0.08, -0.06],
-      [st0[0] + 24, st1[2] - 20, 0.08, 0.06],
-      [st1[0] - 24, st1[2] - 20, -0.08, 0.06],
-    ] as const) {
-      splayedLeg(mesh, lx, lz, 48, sx, sz, 8, 12, standDark);
-      addDrum(mesh, [lx, 0, lz], 10, 8.5, 9.2, AGED_BRASS);
-    }
-    // Credenza top, lower deck, side walls, back panel, and center partition.
-    addBox(mesh, [st0[0], st1[1] - 18, st0[2]], st1, OAK);
-    addBox(
-      mesh,
-      [st0[0] + 4, 46, st0[2] + 4],
-      [st1[0] - 4, 62, st1[2] - 4],
-      standWarm,
-    );
-    addBox(
-      mesh,
-      [st0[0] + 4, 62, st0[2] + 4],
-      [st0[0] + 22, st1[1] - 18, st1[2] - 4],
-      standWarm,
-    );
-    addBox(
-      mesh,
-      [st1[0] - 22, 62, st0[2] + 4],
-      [st1[0] - 4, st1[1] - 18, st1[2] - 4],
-      standWarm,
-    );
-    addBox(
-      mesh,
-      [st0[0] + 22, 62, st0[2] + 4],
-      [st1[0] - 22, st1[1] - 18, st0[2] + 14],
-      standDark,
-    );
-    addBox(
-      mesh,
-      [58, 62, st0[2] + 10],
-      [72, st1[1] - 18, st1[2] - 6],
-      standWarm,
-    );
-    // Right-hand louvered cabinet door + brass knob.
-    addBox(
-      mesh,
-      [72, 64, st1[2] - 12],
-      [st1[0] - 22, st1[1] - 20, st1[2] - 4],
-      wood([0.52, 0.34, 0.2]),
-    );
-    for (let s = 0; s < 5; s++) {
-      const sx = lerp(82, st1[0] - 32, s / 4);
-      addBox(
-        mesh,
-        [sx - 2, 72, st1[2] - 4],
-        [sx + 2, st1[1] - 28, st1[2] - 1],
-        standDark,
-      );
-    }
-    addEllipsoid(mesh, [84, 128, st1[2] + 1], [6, 6, 5], AGED_BRASS);
-
-    // Old cable box / VCR tucked slightly askew in the open left bay.
-    withTransform(
-      mesh,
-      multiply(translation([-50, 62, 6]), rotationY(radians(4))),
-      () => {
-        addBox(mesh, [-84, 0, -56], [84, 46, 56], DARK_IRON);
-        addBox(mesh, [-70, 20, 56], [30, 34, 58], plain([0.05, 0.05, 0.06]));
-        addBox(mesh, [42, 18, 56], [70, 28, 59], {
-          color: [0.25, 1.05, 0.55],
-          material: MATERIAL.led,
-          extra: [0, 0],
-        });
-      },
-    );
-    // Two VHS cassettes stacked slightly crooked atop the VCR.
-    withTransform(
-      mesh,
-      multiply(translation([-78, 108, 4]), rotationY(radians(-10))),
-      () => {
-        addBox(mesh, [-36, 0, -24], [36, 13, 24], dusty([0.18, 0.19, 0.22]));
-        addBox(mesh, [-32, 13, -22], [38, 26, 26], dusty([0.24, 0.22, 0.2]));
-        addBox(mesh, [-28, 3, 24], [24, 10, 25], mark([0.88, 0.32, 0.22]));
-        addBox(mesh, [-24, 16, 26], [28, 23, 27], mark([0.92, 0.78, 0.32]));
-      },
-    );
-
-    // Two-tone 1980s wood-veneered CRT television cabinet, charcoal front,
-    // brushed metal control strip, rotary dials, antennas, and live screen.
-    const [tv0, tv1] = TV_CABINET;
-    const tvWalnut = wood([0.42, 0.26, 0.16]);
-    const casing = dusty([0.15, 0.16, 0.18]);
-    const trim = iron([0.22, 0.23, 0.26]);
-    const bezel = plain([0.07, 0.075, 0.09]);
-    const chrome = brass([0.74, 0.76, 0.78]);
-    // Woodgrain outer cabinet shell wrapping the charcoal front face.
-    addBox(mesh, [tv0[0], tv0[1], -22], [tv1[0], tv1[1], tv1[2] - 8], tvWalnut);
-    addBox(
-      mesh,
-      [tv0[0] + 6, tv0[1] + 6, tv1[2] - 10],
-      [tv1[0] - 6, tv1[1] - 6, tv1[2]],
-      casing,
-    );
-    addBox(
-      mesh,
-      [tv0[0] + 40, tv0[1] + 24, tv0[2]],
-      [tv1[0] - 40, tv1[1] - 24, -22],
-      dusty([0.12, 0.125, 0.14]),
-    );
-    // Deep recessed metallic bezel framing the CRT glass.
-    const { x0: sx0, y0: sy0, x1: sx1, y1: sy1, z: szScreen } = TV_SCREEN;
-    const bz0 = tv1[2];
-    const bz1 = tv1[2] + 7;
-    addBox(mesh, [sx0 - 10, sy1, bz0], [sx1 + 10, sy1 + 14, bz1], trim);
-    addBox(mesh, [sx0 - 10, sy0 - 14, bz0], [sx1 + 10, sy0, bz1], trim);
-    addBox(mesh, [sx0 - 10, sy0, bz0], [sx0, sy1, bz1], trim);
-    addBox(mesh, [sx1, sy0, bz0], [sx1 + 10, sy1, bz1], trim);
-    // The live news broadcast quad (matched by extractTvQuad in renderer.ts).
-    addQuad(
-      mesh,
-      [sx0, sy0, szScreen],
-      [sx1, sy0, szScreen],
-      [sx1, sy1, szScreen],
-      [sx0, sy1, szScreen],
-      { color: WHITE, material: MATERIAL.tv },
-      true,
-    );
-    // Right-hand brushed-metal control strip: speaker slats, chrome dials, LED.
-    addBox(
-      mesh,
-      [94, 224, tv1[2]],
-      [140, 444, tv1[2] + 2],
-      iron([0.28, 0.29, 0.32]),
-    );
-    for (let slat = 0; slat < 6; slat++) {
-      const sy = 252 + slat * 12;
-      addBox(mesh, [98, sy, tv1[2] + 1.5], [136, sy + 5, tv1[2] + 3.5], bezel);
-    }
-    for (const ky of [394, 354]) {
-      withTransform(
-        mesh,
-        multiply(translation([117, ky, tv1[2] + 1.5]), rotationX(Math.PI / 2)),
-        () => addDrum(mesh, [0, 0, 0], 11, 13, 10, chrome, trim),
-      );
-    }
-    addBox(mesh, [122, 232, tv1[2] + 1.5], [130, 240, tv1[2] + 4], {
-      color: [1.35, 0.24, 0.18],
-      material: MATERIAL.led,
-      extra: [0, 0],
-    });
-    // Telescopic chrome rabbit-ear antennas with brass ball tips.
-    addDrum(mesh, [-12, tv1[1], 14], 12, 22, 16, DARK_IRON);
-    for (const tilt of [-0.62, 0.68]) {
-      withTransform(
-        mesh,
-        multiply(translation([-12, tv1[1] + 10, 14]), rotationZ(tilt)),
-        () => {
-          addDrum(mesh, [0, 0, 0], 78, 2.4, 1.3, chrome);
-          addEllipsoid(mesh, [0, 80, 0], [4.5, 4.5, 4.5], AGED_BRASS);
-        },
-      );
-    }
-  });
+  // The coffee table and the TV move: see buildCoffeeTable and buildTv.
 
   // Front-wall floating oak shelf above your phone, on forged dark-iron
-  // brackets, holding your books, dossier files, and the glass coin jar.
+  // brackets. It stays bare: the candle goes there late in the run.
   addBox(
     mesh,
     [SHELF_X0, SHELF - 16, -D],
@@ -2505,64 +2233,6 @@ export function buildHut(mesh: Mesh): void {
       () => addBox(mesh, [-4, 0, -4], [4, 72, 4], DARK_IRON),
     );
   }
-  const covers: readonly Vec3[] = [
-    [0.72, 0.2, 0.16],
-    [0.2, 0.36, 0.5],
-    [0.88, 0.68, 0.22],
-    [0.26, 0.46, 0.3],
-    [0.9, 0.84, 0.7],
-    [0.56, 0.26, 0.4],
-  ];
-  let spine = SHELF_X0 + 12;
-  for (let i = 0; i < BOOKS; i++) {
-    const thick = 17 + random(i + 20) * 14;
-    const tall = 78 + random(i + 30) * 44;
-    const deep = 56 + random(i + 40) * 20;
-    const bookPaint = linen(covers[i % covers.length]);
-    const band = mark([0.92, 0.84, 0.58]);
-    if (i === BOOKS - 1) {
-      withTransform(
-        mesh,
-        multiply(
-          translation([spine + 10, SHELF, -D + 4]),
-          rotationZ(radians(10)),
-        ),
-        () => {
-          addBox(mesh, [0, 0, 0], [thick, tall, deep], bookPaint);
-          addQuad(
-            mesh,
-            [2, tall * 0.68, deep + 0.6],
-            [thick - 2, tall * 0.68, deep + 0.6],
-            [thick - 2, tall * 0.76, deep + 0.6],
-            [2, tall * 0.76, deep + 0.6],
-            band,
-          );
-        },
-      );
-    } else {
-      addBox(
-        mesh,
-        [spine, SHELF, -D + 4],
-        [spine + thick, SHELF + tall, -D + 4 + deep],
-        bookPaint,
-      );
-      addQuad(
-        mesh,
-        [spine + 2, SHELF + tall * 0.68, -D + 4.6 + deep],
-        [spine + thick - 2, SHELF + tall * 0.68, -D + 4.6 + deep],
-        [spine + thick - 2, SHELF + tall * 0.76, -D + 4.6 + deep],
-        [spine + 2, SHELF + tall * 0.76, -D + 4.6 + deep],
-        band,
-      );
-    }
-    spine += thick + 1.5;
-  }
-  // Glass coin jar at the right end of the shelf.
-  addDrum(mesh, JAR, 62, 19, 19, {
-    color: [0.8, 0.9, 0.86],
-    material: MATERIAL.jar,
-  });
-
   // Woven Nordic/kilim medallion rug laid slightly off-axis where the sun
   // falls between the couch, hearth, and TV.
   withTransform(
@@ -2713,6 +2383,240 @@ export function buildHut(mesh: Mesh): void {
 }
 
 /** The window panes, drawn last because you see through them. */
+/** The low sculpted mid-century coffee table in front of the couch, in its
+    own space: the hut moves it out of the TV's way as the push goes on. */
+export function buildCoffeeTable(mesh: Mesh): void {
+  const ctHalfW = COFFEE_TABLE.width / 2;
+  const ctHalfD = COFFEE_TABLE.depth / 2;
+  const ctH = COFFEE_TABLE.height;
+  addBox(mesh, [-ctHalfW, ctH - 14, -ctHalfD], [ctHalfW, ctH, ctHalfD], WALNUT);
+  addBox(
+    mesh,
+    [-ctHalfW + 10, ctH - 22, -ctHalfD + 10],
+    [ctHalfW - 10, ctH - 14, ctHalfD - 10],
+    wood([0.34, 0.21, 0.13]),
+  );
+  // Lower slatted magazine shelf.
+  for (let s = 0; s < 5; s++) {
+    const sz = lerp(-ctHalfD + 22, ctHalfD - 22, s / 4);
+    addBox(mesh, [-ctHalfW + 22, 48, sz - 6], [ctHalfW - 22, 56, sz + 6], OAK);
+  }
+  for (const [lx, lz, sx, sz] of [
+    [-ctHalfW + 22, -ctHalfD + 20, 0.08, -0.07],
+    [ctHalfW - 22, -ctHalfD + 20, -0.08, -0.07],
+    [-ctHalfW + 22, ctHalfD - 20, 0.08, 0.07],
+    [ctHalfW - 22, ctHalfD - 20, -0.08, 0.07],
+  ] as const) {
+    splayedLeg(mesh, lx, lz, ctH - 16, sx, sz, 7, 11, WALNUT);
+  }
+  // Glazed stoneware mug on a cork coaster.
+  addDrum(mesh, [-66, ctH, 18], 3, 24, 24, wood([0.74, 0.56, 0.36]));
+  withTransform(
+    mesh,
+    multiply(translation([-66, ctH + 3, 18]), rotationY(radians(35))),
+    () => {
+      addDrum(
+        mesh,
+        [0, 0, 0],
+        40,
+        17,
+        19,
+        enamel([0.88, 0.38, 0.22]),
+        dusty([0.22, 0.13, 0.09]),
+      );
+      addBox(mesh, [17, 10, -4], [28, 32, 4], enamel([0.88, 0.38, 0.22]));
+    },
+  );
+  // Chunky remote control left pointing vaguely toward the TV.
+  withTransform(
+    mesh,
+    multiply(translation([66, ctH, -16]), rotationY(radians(-26))),
+    () => {
+      addBox(mesh, [-9, 0, -26], [9, 7, 26], plain([0.14, 0.15, 0.17]));
+      addBox(mesh, [2, 7, -21], [6, 8.5, -17], dusty([0.88, 0.22, 0.18]));
+      addBox(mesh, [-6, 7, -11], [6, 8, 12], dusty([0.45, 0.46, 0.5]));
+    },
+  );
+  // Open art magazine lying askew across the middle of the table.
+  withTransform(
+    mesh,
+    multiply(translation([4, ctH, 16]), rotationY(radians(15))),
+    () => {
+      addBox(mesh, [-42, 0, -28], [42, 3.5, 28], dusty([0.92, 0.88, 0.78]));
+      addBox(mesh, [-34, 3.5, -20], [-2, 4.4, 18], dusty([0.24, 0.46, 0.62]));
+      addBox(mesh, [4, 3.5, -16], [34, 4.4, 2], dusty([0.86, 0.62, 0.24]));
+    },
+  );
+  // Small brass candle saucer on the back-left corner.
+  addDrum(mesh, [-84, ctH, -36], 6, 17, 19, AGED_BRASS);
+  addDrum(mesh, [-84, ctH + 6, -36], 24, 9, 8.5, dusty([0.95, 0.91, 0.8]));
+}
+
+/** The mid-century fluted media credenza and two-tone wood-trim CRT
+    television, in its own space: the hut moves it towards you, one push
+    step at a time. */
+export function buildTv(mesh: Mesh): void {
+  const [st0, st1] = TV_STAND;
+  const standDark = wood([0.36, 0.23, 0.14]);
+  const standWarm = WALNUT;
+  // Splayed legs + brass ferrules.
+  for (const [lx, lz, sx, sz] of [
+    [st0[0] + 24, st0[2] + 20, 0.08, -0.06],
+    [st1[0] - 24, st0[2] + 20, -0.08, -0.06],
+    [st0[0] + 24, st1[2] - 20, 0.08, 0.06],
+    [st1[0] - 24, st1[2] - 20, -0.08, 0.06],
+  ] as const) {
+    splayedLeg(mesh, lx, lz, 48, sx, sz, 8, 12, standDark);
+    addDrum(mesh, [lx, 0, lz], 10, 8.5, 9.2, AGED_BRASS);
+  }
+  // Credenza top, lower deck, side walls, back panel, and center partition.
+  addBox(mesh, [st0[0], st1[1] - 18, st0[2]], st1, OAK);
+  addBox(
+    mesh,
+    [st0[0] + 4, 46, st0[2] + 4],
+    [st1[0] - 4, 62, st1[2] - 4],
+    standWarm,
+  );
+  addBox(
+    mesh,
+    [st0[0] + 4, 62, st0[2] + 4],
+    [st0[0] + 22, st1[1] - 18, st1[2] - 4],
+    standWarm,
+  );
+  addBox(
+    mesh,
+    [st1[0] - 22, 62, st0[2] + 4],
+    [st1[0] - 4, st1[1] - 18, st1[2] - 4],
+    standWarm,
+  );
+  addBox(
+    mesh,
+    [st0[0] + 22, 62, st0[2] + 4],
+    [st1[0] - 22, st1[1] - 18, st0[2] + 14],
+    standDark,
+  );
+  addBox(mesh, [58, 62, st0[2] + 10], [72, st1[1] - 18, st1[2] - 6], standWarm);
+  // Right-hand louvered cabinet door + brass knob.
+  addBox(
+    mesh,
+    [72, 64, st1[2] - 12],
+    [st1[0] - 22, st1[1] - 20, st1[2] - 4],
+    wood([0.52, 0.34, 0.2]),
+  );
+  for (let s = 0; s < 5; s++) {
+    const sx = lerp(82, st1[0] - 32, s / 4);
+    addBox(
+      mesh,
+      [sx - 2, 72, st1[2] - 4],
+      [sx + 2, st1[1] - 28, st1[2] - 1],
+      standDark,
+    );
+  }
+  addEllipsoid(mesh, [84, 128, st1[2] + 1], [6, 6, 5], AGED_BRASS);
+
+  // Old cable box / VCR tucked slightly askew in the open left bay.
+  withTransform(
+    mesh,
+    multiply(translation([-50, 62, 6]), rotationY(radians(4))),
+    () => {
+      addBox(mesh, [-84, 0, -56], [84, 46, 56], DARK_IRON);
+      addBox(mesh, [-70, 20, 56], [30, 34, 58], plain([0.05, 0.05, 0.06]));
+      addBox(mesh, [42, 18, 56], [70, 28, 59], {
+        color: [0.25, 1.05, 0.55],
+        material: MATERIAL.led,
+        extra: [0, 0],
+      });
+    },
+  );
+  // Two VHS cassettes stacked slightly crooked atop the VCR.
+  withTransform(
+    mesh,
+    multiply(translation([-78, 108, 4]), rotationY(radians(-10))),
+    () => {
+      addBox(mesh, [-36, 0, -24], [36, 13, 24], dusty([0.18, 0.19, 0.22]));
+      addBox(mesh, [-32, 13, -22], [38, 26, 26], dusty([0.24, 0.22, 0.2]));
+      addBox(mesh, [-28, 3, 24], [24, 10, 25], mark([0.88, 0.32, 0.22]));
+      addBox(mesh, [-24, 16, 26], [28, 23, 27], mark([0.92, 0.78, 0.32]));
+    },
+  );
+
+  // Two-tone 1980s wood-veneered CRT television cabinet, charcoal front,
+  // brushed metal control strip, rotary dials, antennas, and live screen.
+  const [tv0, tv1] = TV_CABINET;
+  const tvWalnut = wood([0.42, 0.26, 0.16]);
+  const casing = dusty([0.15, 0.16, 0.18]);
+  const trim = iron([0.22, 0.23, 0.26]);
+  const bezel = plain([0.07, 0.075, 0.09]);
+  const chrome = brass([0.74, 0.76, 0.78]);
+  // Woodgrain outer cabinet shell wrapping the charcoal front face.
+  addBox(mesh, [tv0[0], tv0[1], -22], [tv1[0], tv1[1], tv1[2] - 8], tvWalnut);
+  addBox(
+    mesh,
+    [tv0[0] + 6, tv0[1] + 6, tv1[2] - 10],
+    [tv1[0] - 6, tv1[1] - 6, tv1[2]],
+    casing,
+  );
+  addBox(
+    mesh,
+    [tv0[0] + 40, tv0[1] + 24, tv0[2]],
+    [tv1[0] - 40, tv1[1] - 24, -22],
+    dusty([0.12, 0.125, 0.14]),
+  );
+  // Deep recessed metallic bezel framing the CRT glass.
+  const { x0: sx0, y0: sy0, x1: sx1, y1: sy1, z: szScreen } = TV_SCREEN;
+  const bz0 = tv1[2];
+  const bz1 = tv1[2] + 7;
+  addBox(mesh, [sx0 - 10, sy1, bz0], [sx1 + 10, sy1 + 14, bz1], trim);
+  addBox(mesh, [sx0 - 10, sy0 - 14, bz0], [sx1 + 10, sy0, bz1], trim);
+  addBox(mesh, [sx0 - 10, sy0, bz0], [sx0, sy1, bz1], trim);
+  addBox(mesh, [sx1, sy0, bz0], [sx1 + 10, sy1, bz1], trim);
+  // The live news broadcast quad (matched by extractTvQuad in renderer.ts).
+  addQuad(
+    mesh,
+    [sx0, sy0, szScreen],
+    [sx1, sy0, szScreen],
+    [sx1, sy1, szScreen],
+    [sx0, sy1, szScreen],
+    { color: WHITE, material: MATERIAL.tv },
+    true,
+  );
+  // Right-hand brushed-metal control strip: speaker slats, chrome dials, LED.
+  addBox(
+    mesh,
+    [94, 224, tv1[2]],
+    [140, 444, tv1[2] + 2],
+    iron([0.28, 0.29, 0.32]),
+  );
+  for (let slat = 0; slat < 6; slat++) {
+    const sy = 252 + slat * 12;
+    addBox(mesh, [98, sy, tv1[2] + 1.5], [136, sy + 5, tv1[2] + 3.5], bezel);
+  }
+  for (const ky of [394, 354]) {
+    withTransform(
+      mesh,
+      multiply(translation([117, ky, tv1[2] + 1.5]), rotationX(Math.PI / 2)),
+      () => addDrum(mesh, [0, 0, 0], 11, 13, 10, chrome, trim),
+    );
+  }
+  addBox(mesh, [122, 232, tv1[2] + 1.5], [130, 240, tv1[2] + 4], {
+    color: [1.35, 0.24, 0.18],
+    material: MATERIAL.led,
+    extra: [0, 0],
+  });
+  // Telescopic chrome rabbit-ear antennas with brass ball tips.
+  addDrum(mesh, [-12, tv1[1], 14], 12, 22, 16, DARK_IRON);
+  for (const tilt of [-0.62, 0.68]) {
+    withTransform(
+      mesh,
+      multiply(translation([-12, tv1[1] + 10, 14]), rotationZ(tilt)),
+      () => {
+        addDrum(mesh, [0, 0, 0], 78, 2.4, 1.3, chrome);
+        addEllipsoid(mesh, [0, 80, 0], [4.5, 4.5, 4.5], AGED_BRASS);
+      },
+    );
+  }
+}
+
 export function buildGlass(mesh: Mesh): void {
   const { x0, y0, x1, y1 } = WINDOW;
   const z = -D - 17;
@@ -2732,17 +2636,71 @@ export type PropsState = {
   decay: number;
   /** The hour on the hut's clock: 14.5 is half past two. */
   hour: number;
-  /** Videos you have swiped past: one mark on the wall each. */
-  videos: number;
-  /** How sure it is of each thing it has guessed about you, 0 to 1. Each
-      guess it is sure enough of is a file on the shelf. */
-  files: readonly number[];
-  /** Coins in the jar on the shelf: what your views were sold for. */
-  coins: number;
-  /** A leaflet inside the door for each video that was pushed at you, in
-      the colour of the topic it was dressed up as. */
+  /** One mark on the wall per video seen. */
+  tally: readonly boolean[];
+  /** A flyer inside the door for each ad or piece of propaganda. */
   leaflets: readonly Vec3[];
+  /** How far the door has crept open, 0 to 4 steps. */
+  doorStep: number;
+  /** The scale on the window desk: -1 left pan down, 1 right, null none. */
+  scale: number | null;
+  /** Two pale eyes in the window. */
+  eyes: boolean;
+  /** Dark figures gathered outside the window. */
+  figures: number;
+  /** Padlocks hung on the window frame. */
+  locks: number;
+  /** How much of the candle on the shelf is left, 1 to 0 (burnt out). */
+  candle: number;
+  /** How far the TV has been shoved from its corner, 0 to 1: its feet
+      leave pale scrapes on the floor behind it. */
+  tv: number;
 };
+
+/** Where the TV's four feet touch the floor, in its own space. */
+const TV_FEET: readonly Vec3[] = [
+  [-141, 0, 62],
+  [141, 0, 62],
+  [-141, 0, -62],
+  [141, 0, -62],
+];
+
+/** Pale scrapes on the floorboards where the TV's feet dragged, from its
+    corner to where it stands now, so you can always see how far it came. */
+function addTvScrapes(mesh: Mesh, share: number): void {
+  if (share < 0.01) return;
+  const paint = mark([0.72, 0.6, 0.44]);
+  const steps = Math.max(2, Math.ceil(share * 24));
+  for (const foot of TV_FEET) {
+    let from = placeIn(tvPoseAt(0), foot);
+    for (let i = 1; i <= steps; i++) {
+      const to = placeIn(tvPoseAt((share * i) / steps), foot);
+      const dx = to[0] - from[0];
+      const dz = to[2] - from[2];
+      const long = Math.hypot(dx, dz);
+      if (long < 0.5) continue;
+      // A thin strip either side of the line, just above the boards.
+      const side = 4 / long;
+      const nx = -dz * side;
+      const nz = dx * side;
+      const y = 0.6;
+      addQuad(
+        mesh,
+        [from[0] - nx, y, from[2] - nz],
+        [from[0] + nx, y, from[2] + nz],
+        [to[0] + nx, y, to[2] + nz],
+        [to[0] - nx, y, to[2] - nz],
+        paint,
+      );
+      from = to;
+    }
+  }
+}
+
+/** The colour of a flyer: cream for an ad, red for propaganda. */
+export function leafletColor(kind: "ad" | "red"): Vec3 {
+  return kind === "ad" ? AD_PAPER : RED_PAPER;
+}
 
 /** Where a leaflet is on its way from under the door to where it lands
     (`at`, turned by `turn`), `flight` of the way there. It slips out flat
@@ -2783,6 +2741,142 @@ function leafletInFlight(
   ].reduce(multiply);
 }
 
+/** Bare stretches of wall the later tally groups go to, so they always sit
+    on plaster and never on furniture, the window or the door. Each is a
+    small grid: which wall (0 front, 1 left, 2 right, 3 back), where along
+    it and how high its first cell's top left is, how many cells across
+    and down, and how far apart. Along the wall, u is x on the front wall,
+    z on the left, -z on the right and -x on the back. */
+type TallyRegion = {
+  wall: number;
+  u: number;
+  y: number;
+  cols: number;
+  rows: number;
+};
+const TALLY_CELL = [96, 92] as const;
+const TALLY_REGIONS: readonly TallyRegion[] = [
+  // Back wall, behind you, right of the bed nook.
+  { wall: 3, u: -300, y: 820, cols: 7, rows: 4 },
+  // Left wall, between the chimney breast and the bed.
+  { wall: 1, u: -330, y: 810, cols: 3, rows: 4 },
+  // Right wall, between the front corner and the door.
+  { wall: 2, u: 520, y: 820, cols: 3, rows: 4 },
+  // Front wall, above the coat rail.
+  { wall: 0, u: 700, y: 860, cols: 2, rows: 3 },
+  // Left wall, over the bed, past the painting.
+  { wall: 1, u: 420, y: 830, cols: 4, rows: 3 },
+  // Right wall, between the door and the kitchen.
+  { wall: 2, u: -80, y: 840, cols: 2, rows: 2 },
+  // Back wall, the kitchen end.
+  { wall: 3, u: -880, y: 820, cols: 5, rows: 4 },
+  // Left wall, in front of the chimney breast.
+  { wall: 1, u: -800, y: 820, cols: 2, rows: 4 },
+  // Front wall, above the curtain rod.
+  { wall: 0, u: -780, y: 868, cols: 5, rows: 1 },
+  // Right wall, above the kitchen shelves.
+  { wall: 2, u: -676, y: 868, cols: 6, rows: 1 },
+];
+
+/** Where tally group `g` goes: a wall, along it, how high its top is. The
+    regions take turns, so the marks spread round the room, and each
+    fills its cells in reading order. */
+function tallySpot(g: number): { wall: number; u: number; y: number } {
+  if (g < TALLY.row) {
+    return { wall: 0, u: TALLY.x + g * TALLY.gap, y: TALLY.y };
+  }
+  const visits = new Array<number>(TALLY_REGIONS.length).fill(0);
+  let k = 0;
+  for (let n = TALLY.row; n <= g; n++) {
+    // The next region that still has room.
+    for (let tries = 0; tries < TALLY_REGIONS.length; tries++) {
+      const region = TALLY_REGIONS[k % TALLY_REGIONS.length];
+      if (visits[k % TALLY_REGIONS.length] < region.cols * region.rows) break;
+      k++;
+    }
+    const at = k % TALLY_REGIONS.length;
+    const region = TALLY_REGIONS[at];
+    const cell = visits[at];
+    if (n === g) {
+      return {
+        wall: region.wall,
+        u: region.u + (cell % region.cols) * TALLY_CELL[0],
+        y: region.y - Math.floor(cell / region.cols) * TALLY_CELL[1],
+      };
+    }
+    visits[at] = Math.min(cell + 1, region.cols * region.rows);
+    k++;
+  }
+  return { wall: 0, u: TALLY.x, y: TALLY.y };
+}
+
+/** A point on a wall's face, turned to face into the room. */
+function onWall(wall: number, u: number, y: number, lift: number): Mat4 {
+  return wall === 0
+    ? translation([u, y, -D + lift])
+    : wall === 1
+      ? multiply(translation([-W + lift, y, u]), rotationY(Math.PI / 2))
+      : wall === 2
+        ? multiply(translation([W - lift, y, -u]), rotationY(-Math.PI / 2))
+        : multiply(translation([-u, y, D - lift]), rotationY(Math.PI));
+}
+
+/** One tally group, scratched in stroke by stroke: one stroke for each
+    reel you pulled, four upright and the fifth across. The first groups
+    are neat; later ones get slowly bigger and more crooked, like a
+    madman keeping count. */
+function addTallyGroup(
+  mesh: Mesh,
+  g: number,
+  strokes: number,
+  paint: Paint,
+  redPaint: Paint,
+  reds: readonly boolean[],
+): void {
+  const spot = tallySpot(g);
+  // How far gone the counting is: nothing for the first row, all the way
+  // only after about thirty groups.
+  const mess = smoothstep(TALLY.row, 32, g);
+  const size = 1 + 0.55 * mess;
+  const tilt = (random(g * 8.4) - 0.5) * (0.08 + 0.9 * mess);
+  const jitter = (TALLY_CELL[0] - 64 * size) * 0.5 * mess;
+  const group = multiply(
+    onWall(
+      spot.wall,
+      spot.u + (random(g * 2.9) - 0.5) * jitter,
+      spot.y + (random(g * 4.7) - 0.5) * jitter,
+      0.8 + (g % 5) * 0.08,
+    ),
+    multiply(rotationZ(tilt), scaling(size, size, 1)),
+  );
+  for (let i = 0; i < strokes; i++) {
+    const across = i === 4;
+    const r = g * 5 + i;
+    const wobble = 2 + mess * 14;
+    const lean = across
+      ? radians(-58 + (random(r + 0.2) - 0.5) * wobble * 3)
+      : radians((random(r) - 0.5) * (6 + wobble * 2));
+    const half = across ? 33 : 21 + random(r + 0.5) * (3.5 + wobble * 0.6);
+    const wide = 3.5 * (1 + (random(r + 0.9) - 0.5) * mess * 0.6);
+    const sag = (random(r + 0.4) - 0.5) * wobble;
+    const middle: Vec3 = across ? [23, -24, 0.4] : [4 + i * 13, -24 + sag, 0];
+    const strokePaint = reds[r] ? redPaint : paint;
+    withTransform(
+      mesh,
+      multiply(group, multiply(translation(middle), rotationZ(lean))),
+      () =>
+        addQuad(
+          mesh,
+          [-wide, -half, 0],
+          [wide, -half, 0],
+          [wide * (1 - 0.3 * mess), half, 0],
+          [-wide * (1 - 0.3 * mess), half, 0],
+          strokePaint,
+        ),
+    );
+  }
+}
+
 /** The things in the hut that change shape as time goes by. `flights` says
     how far each leaflet is on its way in under the door, from 0 (just
     pushed) to 1 (lying still); a leaflet without one has landed. */
@@ -2791,31 +2885,23 @@ export function buildProps(
   state: PropsState,
   flights: readonly number[] = [],
 ): void {
-  const { decay, hour, videos, files, coins, leaflets } = state;
+  const { decay, hour, tally, leaflets } = state;
 
-  // The tally scratched in the front plaster wall: four strokes and one across.
+  addTvScrapes(mesh, state.tv);
+
+  // The tally: one stroke scratched into the wall for every reel you
+  // pulled, in groups of five. Political / tunnel strokes turn crimson.
   const scratch = mark([0.2, 0.16, 0.13]);
-  const marks = Math.min(videos, TALLY.perRow * TALLY.rows);
-  for (let i = 0; i < marks; i++) {
-    const group = Math.floor(i / 5);
-    const stroke = i % 5;
-    const left = TALLY.x + (group % (TALLY.perRow / 5)) * 72;
-    const top = TALLY.y - Math.floor(group / (TALLY.perRow / 5)) * 68;
-    const across = stroke === 4;
-    const middle: Vec3 = across
-      ? [left + 23, top - 24, -D + 1.2]
-      : [left + 4 + stroke * 13, top - 24, -D + 0.8];
-    const lean = across ? radians(-58) : radians((random(i) - 0.5) * 6);
-    const half = across ? 33 : 21 + random(i + 0.5) * 3.5;
-    withTransform(mesh, multiply(translation(middle), rotationZ(lean)), () =>
-      addQuad(
-        mesh,
-        [-3.5, -half, 0],
-        [3.5, -half, 0],
-        [3.5, half, 0],
-        [-3.5, half, 0],
-        scratch,
-      ),
+  const crimson = mark([0.62, 0.14, 0.16]);
+  const videos = tally.length;
+  for (let g = 0; g * 5 < videos; g++) {
+    addTallyGroup(
+      mesh,
+      g,
+      Math.min(videos - g * 5, 5),
+      scratch,
+      crimson,
+      tally,
     );
   }
 
@@ -2940,54 +3026,6 @@ export function buildProps(
     },
   );
 
-  // Dossier files kept on you, standing in a row on the front wall shelf.
-  const covers = [plain([0.2, 0.22, 0.28]), plain([0.16, 0.17, 0.22])];
-  const frontZ = -D + 68;
-  let spine = FILES_FROM;
-  files.forEach((sure, i) => {
-    if (sure < SURE) return;
-    const thick = lerp(10, 20, (sure - SURE) / (1 - SURE));
-    if (spine + thick > JAR[0] - 46) return;
-    addBox(
-      mesh,
-      [spine, SHELF, -D + 4],
-      [spine + thick, SHELF + 114, frontZ],
-      covers[i % 2],
-    );
-    addQuad(
-      mesh,
-      [spine + 2, SHELF + 62, frontZ + 0.8],
-      [spine + thick - 2, SHELF + 62, frontZ + 0.8],
-      [spine + thick - 2, SHELF + 102, frontZ + 0.8],
-      [spine + 2, SHELF + 102, frontZ + 0.8],
-      mark(FILE_LABELS[i % FILE_LABELS.length]),
-    );
-    spine += thick + 1.5;
-  });
-
-  // Gold coins in the glass jar and stacked beside it on the front shelf.
-  const gold = [plain([1.3, 1, 0.25]), plain([1.05, 0.75, 0.15])];
-  const shown = Math.min(coins, COINS_MOST);
-  for (let i = 0; i < shown; i++) {
-    const beside = i - JAR_HOLDS;
-    const [x, z] =
-      beside < 0 ? [JAR[0], JAR[2]] : STACKS[Math.floor(beside / STACK_HOLDS)];
-    const level = beside < 0 ? i : beside % STACK_HOLDS;
-    addDrum(
-      mesh,
-      [
-        x + (random(i + 60) - 0.5) * 3,
-        SHELF + 0.5 + level * COIN,
-        z + (random(i + 70) - 0.5) * 3,
-      ],
-      COIN,
-      14,
-      14,
-      gold[i % 2],
-      gold[0],
-    );
-  }
-
   // Flyers pushed in under the right-hand door, skidding across the floor.
   const paper = mark([0.9, 0.87, 0.78]);
   const print = mark([0.3, 0.28, 0.26]);
@@ -3029,9 +3067,10 @@ export function buildProps(
     });
   });
 
-  // The panelled timber front door slowly creeps open on its own.
+  // The panelled timber front door creeps open one step for each level
+  // the push climbs.
   const doorWidth = DOOR.z1 - DOOR.z0;
-  const ajar = radians(26) * smoothstep(0.55, 1, decay);
+  const ajar = radians(9) * state.doorStep;
   withTransform(mesh, multiply(translation(HINGE), rotationY(ajar)), () => {
     const panel = wood([0.36, 0.24, 0.15]);
     addBox(mesh, [-14, 0, -doorWidth], [0, DOOR.height, 0], WALNUT);
@@ -3049,9 +3088,9 @@ export function buildProps(
     addEllipsoid(mesh, [-26, 396, -doorWidth + 36], [10, 10, 10], AGED_BRASS);
   });
 
-  // Outside the window: a surveillance camera on a steel pole that appears once
-  // you scroll and slowly tracks straight toward your spot on the couch.
-  if (videos >= 3) {
+  // Outside the window: a surveillance camera on a steel pole, there from the
+  // start, that turns straight toward your spot on the couch as you scroll.
+  {
     const steel = iron([0.34, 0.36, 0.4]);
     const body = plain([0.72, 0.74, 0.76]);
     const darkLens = plain([0.06, 0.07, 0.09]);
@@ -3070,7 +3109,7 @@ export function buildProps(
       steel,
     );
 
-    const track = smoothstep(3, 15, videos);
+    const track = smoothstep(0, 6, videos);
     const camYaw = radians(lerp(-24, 19, track));
     const camPitch = radians(lerp(16, 5.4, track));
     withTransform(
@@ -3090,9 +3129,114 @@ export function buildProps(
         addBox(mesh, [8, 4, 21.5], [14, 10, 26], {
           color: [1.9, 0.14, 0.1],
           material: MATERIAL.led,
-          extra: [1, 0],
+          extra: [0, 0],
         });
       },
     );
+  }
+
+  buildStoryProps(mesh, state);
+}
+
+/** What the storyboard adds to the room as the push goes on. */
+function buildStoryProps(mesh: Mesh, state: PropsState): void {
+  // A brass balance scale on the side table, level at the start: the side
+  // you held longer sinks.
+  {
+    const metal = AGED_BRASS;
+    const [sx, sy, sz] = SCALE_AT;
+    addBox(mesh, [sx - 22, sy, sz - 16], [sx + 22, sy + 6, sz + 16], WALNUT);
+    addBox(mesh, [sx - 4, sy + 6, sz - 4], [sx + 4, sy + 130, sz + 4], metal);
+    const tilt = radians(9) * (state.scale ?? 0);
+    withTransform(
+      mesh,
+      multiply(translation([sx, sy + 130, sz]), rotationZ(-tilt)),
+      () => {
+        addBox(mesh, [-82, -3, -3], [82, 3, 3], metal);
+        for (const end of [-78, 78]) {
+          // The pans hang straight down whatever the beam does.
+          withTransform(
+            mesh,
+            multiply(translation([end, 0, 0]), rotationZ(tilt)),
+            () => {
+              addBox(mesh, [-1.5, -60, -1.5], [1.5, 0, 1.5], metal);
+              addDrum(mesh, [0, -66, 0], 6, 30, 24, metal);
+            },
+          );
+        }
+      },
+    );
+  }
+
+  // Two pale eyes outside the window, that open and stay.
+  if (state.eyes) {
+    const { x0, x1, y0, y1 } = WINDOW;
+    const cx = (x0 + x1) / 2;
+    const cy = y0 + (y1 - y0) * 0.62;
+    const z = -D - 60;
+    const white: Paint = {
+      color: [1.6, 1.55, 1.3],
+      material: MATERIAL.led,
+      extra: [0, 0],
+    };
+    const pupil = plain([0, 0, 0]);
+    for (const dx of [-34, 34]) {
+      addEllipsoid(mesh, [cx + dx, cy, z], [17, 7, 3], white);
+      addBox(
+        mesh,
+        [cx + dx - 4, cy - 4, z + 3],
+        [cx + dx + 4, cy + 4, z + 4],
+        pupil,
+      );
+    }
+  }
+
+  // Figures gather outside the window: the bots.
+  if (state.figures > 0) {
+    const shade = plain([0.01, 0.012, 0.02]);
+    for (let i = 0; i < state.figures; i++) {
+      const x = WINDOW.x0 - 40 + i * 62 + (random(i + 300) - 0.5) * 24;
+      const z = -D - 180 - random(i + 301) * 140;
+      const tall = 300 + random(i + 302) * 70;
+      addBox(mesh, [x - 22, 120, z - 12], [x + 22, 120 + tall, z + 12], shade);
+      addEllipsoid(mesh, [x, 120 + tall + 22, z], [18, 22, 16], shade);
+    }
+  }
+
+  // Padlocks hung down the left side of the window frame: in fast, out slow.
+  if (state.locks > 0) {
+    const body = brass([0.7, 0.54, 0.22]);
+    const shackle = iron([0.5, 0.5, 0.52]);
+    for (let i = 0; i < state.locks; i++) {
+      const x = WINDOW.x0 + 26;
+      const y = WINDOW.y1 - 30 - i * 40;
+      const z = -D + 24;
+      addBox(mesh, [x - 11, y - 22, z - 4], [x + 11, y, z + 4], body);
+      addBox(mesh, [x - 9, y, z - 1.5], [x - 6, y + 14, z + 1.5], shackle);
+      addBox(mesh, [x + 6, y, z - 1.5], [x + 9, y + 14, z + 1.5], shackle);
+      addBox(mesh, [x - 9, y + 12, z - 1.5], [x + 9, y + 16, z + 1.5], shackle);
+    }
+  }
+
+  // A candle on the shelf that burns down as you scroll, and is out when
+  // the run ends. Its flame holds still.
+  {
+    const [cx, cy, cz] = CANDLE;
+    const wax = 5 + 41 * state.candle;
+    addDrum(mesh, [cx, cy, cz], wax, 9, 9, plain([0.9, 0.84, 0.68]));
+    if (state.candle > 0) {
+      addEllipsoid(mesh, [cx, cy + wax + 10, cz], [4.5, 10, 4.5], {
+        color: [2.2, 1.4, 0.45],
+        material: MATERIAL.led,
+        extra: [0, 0],
+      });
+    } else {
+      addBox(
+        mesh,
+        [cx - 0.8, cy + wax, cz - 0.8],
+        [cx + 0.8, cy + wax + 5, cz + 0.8],
+        plain([0.05, 0.04, 0.04]),
+      );
+    }
   }
 }

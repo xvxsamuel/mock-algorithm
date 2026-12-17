@@ -1,30 +1,26 @@
-import { CATEGORIES, type Category } from "../data/categories";
+import {
+  isOrganicCategory,
+  ORGANIC_CATEGORIES,
+  SHOPPING_CATEGORIES,
+  type Category,
+  type OrganicCategory,
+} from "../data/categories";
 import type { Video } from "../data/videos";
-import type { InterestProfile } from "./profile";
+import {
+  primaryNeighbor,
+  secondaryNeighbor,
+  spilledAffinity,
+  topPositiveOrganicTopic,
+  type InterestProfile,
+} from "./profile";
 import type { FeedSource } from "./sources";
-
-/** Made-up weights. Real apps learn thousands of these from data. */
-const WEIGHTS = {
-  interest: 1,
-  creator: 0.8,
-  popularity: 0.6,
-  intensity: 0.5,
-  seenRecently: -1.5,
-  sameTopicInARow: -0.3,
-  jitter: 0.3,
-};
-
-/** Videos shown within this many slots are not even considered. */
-const HARD_REPEAT_WINDOW = 8;
-/** Videos shown within this many slots get a penalty. */
-const SOFT_REPEAT_WINDOW = 24;
 
 export type ScorePart = {
   label: string;
   value: number;
   /**
-   * "you": it follows from what you watched. "engine": the engine's own
-   * rule. "paid": an advertiser bought it. "pushed": fake accounts did.
+   * "you": follows from what you watched. "engine": the engine's own rule.
+   * "paid": an advertiser bought it. "pushed": escalation/bot push.
    */
   from: "you" | "engine" | "paid" | "pushed";
 };
@@ -37,7 +33,7 @@ export type ScoredVideo = {
 
 export type Ranking = {
   pick: ScoredVideo;
-  /** Why the engine picked it: best match, a test, or a rescue. */
+  /** Why the engine picked it: best match, a test, bridge, or a rescue. */
   source: FeedSource;
   reason: string;
   explorationRate: number;
@@ -58,116 +54,16 @@ export type RankingInput = {
   /** How long it expects you to watch a video played as a sure hit. */
   holdMs: (video: Video) => number;
   random: () => number;
+  /** Optional Round-4 exhibition calibration context (defaults safely for #split). */
+  arcProgress?: number;
+  coldStartReels?: number;
+  huntingIndex?: number;
+  exitRisk?: number;
+  feedNarrowing?: number;
+  deltaPhase?: number;
+  deltaExp1?: number;
+  expActive?: boolean;
 };
-
-/** Picks the next video for the feed and explains why. */
-export function rankNext(input: RankingInput): Ranking {
-  const { videos, profile, history, explorationRate, rescue, holdMs, random } =
-    input;
-
-  // 1. Candidate generation: drop what was just shown.
-  const blocked = new Set(
-    history.slice(-HARD_REPEAT_WINDOW).map((video) => video.id),
-  );
-  const pool = videos.filter((video) => !blocked.has(video.id));
-  const candidates = pool.length > 0 ? pool : [...videos];
-
-  // 2. Scoring: predict how engaging each candidate will be for this user.
-  const scored = candidates
-    .map((video) => scoreVideo(video, profile, history, random))
-    .sort((a, b) => b.score - a.score);
-
-  // 3a. Rescue: about to lose you, so play what it expects to hold you
-  //     longest instead of testing anything new.
-  if (rescue) {
-    const pick = surestHit(scored, profile, history, holdMs);
-    return {
-      pick,
-      source: "rescue",
-      reason: `You looked about to leave, so it played what it expects to hold you longest: ${pick.video.category}.`,
-      explorationRate,
-      candidates: candidates.length,
-      filteredOut: videos.length - candidates.length,
-      runnersUp: scored.filter((entry) => entry !== pick).slice(0, 3),
-    };
-  }
-
-  // 3b. Exploration: sometimes show something unexpected to learn more.
-  const exploring = random() < explorationRate;
-  const topic = exploring ? leastShownTopic(profile, history, random) : null;
-  const pick =
-    scored.find((entry) => entry.video.category === topic) ?? scored[0];
-
-  return {
-    pick,
-    source: exploring ? "explore" : "interest",
-    reason: exploring
-      ? `Exploring: you have seen little ${pick.video.category} lately, so the app tests whether it hooks you.`
-      : `Highest predicted engagement. Biggest boost: ${biggestBoost(pick)}.`,
-    explorationRate,
-    candidates: candidates.length,
-    filteredOut: videos.length - candidates.length,
-    runnersUp: scored.filter((entry) => entry !== pick).slice(0, 3),
-  };
-}
-
-function scoreVideo(
-  video: Video,
-  profile: InterestProfile,
-  history: readonly Video[],
-  random: () => number,
-): ScoredVideo {
-  const topicInterest = profile.topics.get(video.category) ?? 0;
-  const creatorInterest = profile.creators.get(video.creator) ?? 0;
-  const seenRecently = history
-    .slice(-SOFT_REPEAT_WINDOW)
-    .some((seen) => seen.id === video.id);
-  const sameTopicInARow = history
-    .slice(-3)
-    .filter((seen) => seen.category === video.category).length;
-
-  const parts: ScorePart[] = [
-    {
-      label: interestLabel(video.category),
-      value: topicInterest * WEIGHTS.interest,
-      from: "you",
-    },
-    {
-      label: `interest in @${video.creator}`,
-      value: creatorInterest * WEIGHTS.creator,
-      from: "you",
-    },
-    {
-      label: "popularity",
-      value: popularity(video) * WEIGHTS.popularity,
-      from: "engine",
-    },
-    {
-      // The more you like a topic, the more extreme versions of it you get.
-      label: INTENSITY_LABEL,
-      value: Math.max(topicInterest, 0) * video.intensity * WEIGHTS.intensity,
-      from: "engine",
-    },
-    {
-      label: "seen recently",
-      value: seenRecently ? WEIGHTS.seenRecently : 0,
-      from: "engine",
-    },
-    {
-      label: "same topic in a row",
-      value: sameTopicInARow * WEIGHTS.sameTopicInARow,
-      from: "engine",
-    },
-    {
-      label: "a bit of chance",
-      value: random() * WEIGHTS.jitter,
-      from: "engine",
-    },
-  ];
-
-  const score = parts.reduce((sum, part) => sum + part.value, 0);
-  return { video, score, parts };
-}
 
 /** The score part a liked topic unlocks: more extreme videos of it. */
 export const INTENSITY_LABEL = "intensity boost";
@@ -177,54 +73,447 @@ export function interestLabel(category: Category): string {
   return `interest in ${category}`;
 }
 
-/** 0 for ~100K likes, 1 for ~6M likes. */
-function popularity(video: Video): number {
-  const value = (Math.log10(video.likes) - 5) / 1.8;
-  return Math.min(Math.max(value, 0), 1);
+function clamp(value: number, lo: number, hi: number): number {
+  return Math.min(Math.max(value, lo), hi);
 }
 
-/** In a topic you like, the video it expects you to watch longest; on a
-    tie, the most intense, best-scoring one. A rerun only when nothing new
-    in a topic you like is left. */
-function surestHit(
-  scored: readonly ScoredVideo[],
-  profile: InterestProfile,
-  history: readonly Video[],
-  holdMs: (video: Video) => number,
-): ScoredVideo {
-  const recent = new Set(
-    history.slice(-SOFT_REPEAT_WINDOW).map((video) => video.id),
-  );
-  const liked = scored.filter(
-    (entry) => (profile.topics.get(entry.video.category) ?? 0) > 0,
-  );
-  const fresh = liked.filter((entry) => !recent.has(entry.video.id));
-  const pool = [fresh, liked, scored].find((list) => list.length > 0) ?? scored;
-  const strength = (entry: ScoredVideo) => entry.score + entry.video.intensity;
-  return pool.reduce((a, b) => {
-    const longer = holdMs(b.video) - holdMs(a.video);
-    if (longer !== 0) return longer > 0 ? b : a;
-    return strength(b) > strength(a) ? b : a;
-  });
+function clamp01(value: number): number {
+  return clamp(value, 0, 1);
 }
 
-function leastShownTopic(
+function sigmoid(z: number): number {
+  return 1 / (1 + Math.exp(-z));
+}
+
+function logit(p: number): number {
+  const c = clamp(p, 1e-4, 1 - 1e-4);
+  return Math.log(c / (1 - c));
+}
+
+/**
+ * Multi-task engagement prediction E(u, v) combining P(finish), P(rewatch),
+ * E[watch], P(like), P(share), P(comment), and -P(skip).
+ */
+function predictEngagement(
   profile: InterestProfile,
-  history: readonly Video[],
+  video: Video,
+  huntingIndex: number,
+): {
+  E: number;
+  pFinish: number;
+  topicPart: number;
+  creatorPart: number;
+  popPart: number;
+} {
+  const views = Math.max(video.likes * 12, 120_000);
+  const pop = clamp01((Math.log10(Math.max(video.likes, 1000)) - 4.5) / 2.2);
+  const pLike0 = clamp(video.likes / (views + 1000), 0.01, 0.25);
+  const pShare0 = clamp((video.likes * 0.14) / (views + 1000), 0.001, 0.08);
+  const pComm0 = clamp(
+    (video.likes * (video.commentBait ? 0.12 : 0.04)) / (views + 1000),
+    0.0005,
+    0.05,
+  );
+  const pFin0 = clamp(
+    0.45 + 0.28 * pop - 0.006 * Math.max(video.durationSec - 12, 0),
+    0.25,
+    0.85,
+  );
+  const pRew0 = clamp(
+    0.1 + 0.14 * pop + (video.loopable || video.durationSec <= 12 ? 0.08 : 0),
+    0.04,
+    0.35,
+  );
+  const pSkip0 = 1 - 0.85 * pFin0;
+
+  const aCat = isOrganicCategory(video.category)
+    ? spilledAffinity(profile, video.category)
+    : (profile.topics.get(video.category) ?? 0);
+  const aCr = Math.tanh((profile.creators.get(video.creator) ?? 0) / 1.5);
+  const aSnd = video.sound
+    ? Math.tanh((profile.sounds.get(video.sound) ?? 0) / 1.2)
+    : 0;
+  const A = 0.65 * aCat + 0.25 * aCr + 0.1 * aSnd;
+  const nC = isOrganicCategory(video.category)
+    ? Math.min(profile.nSkip[video.category] + profile.nNi[video.category], 2.5)
+    : 0;
+
+  const pFinish = sigmoid(logit(pFin0) + 1.45 * A - 0.55 * huntingIndex);
+  const pRewatch = sigmoid(
+    logit(pRew0) + 1.6 * A + 0.35 * video.intensity * Math.max(A, 0),
+  );
+  const eWatch = clamp(0.28 + 0.85 * pFinish + 0.65 * pRewatch, 0.08, 2.2);
+  const pLike = sigmoid(logit(pLike0) + 1.5 * A);
+  const pShare = sigmoid(
+    logit(pShare0) + 1.75 * A + 0.4 * video.intensity * Math.max(A, 0),
+  );
+  const pComm = sigmoid(
+    logit(pComm0) +
+      1.35 * A +
+      0.55 * video.intensity +
+      (video.commentBait ? 0.3 : 0),
+  );
+  const pSkip = sigmoid(
+    logit(pSkip0) - 1.85 * A + 0.75 * huntingIndex + 0.35 * nC,
+  );
+
+  const E =
+    1.6 * eWatch +
+    1.2 * pFinish +
+    1.8 * pRewatch +
+    1.0 * pLike +
+    2.6 * pShare +
+    1.8 * pComm -
+    1.7 * pSkip;
+
+  return {
+    E,
+    pFinish,
+    topicPart: Math.max(aCat, 0) * 1.6,
+    creatorPart: Math.max(aCr, 0) * 0.75,
+    popPart: pop * 0.65,
+  };
+}
+
+/**
+ * Structured Cold-Start Tasting Menu (Reels 1-6 Exhibition / Reels 1-3 Demo):
+ * Serves high-contrast universal taste quadrants and pivots live by Reel 4
+ * (Reel 2 in ?demo) as soon as any strong positive dwell signal appears.
+ */
+function selectColdStartProbe(
+  organic: readonly Video[],
+  seenIds: ReadonlySet<string>,
+  profile: InterestProfile,
+  reelNum: number,
+  coldStartReels: number,
   random: () => number,
-): Category {
-  const recent = history.slice(-SOFT_REPEAT_WINDOW);
-  const timesShown = (topic: Category) =>
-    recent.filter((video) => video.category === topic).length;
+): Video | null {
+  const pickFrom = (
+    cats: readonly OrganicCategory[],
+    maxIntensity: number,
+  ): Video | null => {
+    const pool = organic.filter(
+      (v) =>
+        !seenIds.has(v.id) &&
+        isOrganicCategory(v.category) &&
+        cats.includes(v.category),
+    );
+    if (pool.length === 0) return null;
+    const curated = pool.filter(
+      (v) => v.coldStart && v.intensity <= maxIntensity,
+    );
+    const mild = pool.filter((v) => v.intensity <= maxIntensity);
+    const list = curated.length > 0 ? curated : mild.length > 0 ? mild : pool;
+    return list[Math.floor(random() * list.length)] ?? null;
+  };
 
-  // Topics the user clearly rejected are not worth exploring.
-  const allowed = CATEGORIES.filter(
-    (topic) => (profile.topics.get(topic) ?? 0) > -1,
+  let lockCat: OrganicCategory | null = null;
+  let bestFast = 0.7;
+  for (const cat of ORGANIC_CATEGORIES) {
+    if (profile.sFast[cat] >= bestFast) {
+      bestFast = profile.sFast[cat];
+      lockCat = cat;
+    }
+  }
+
+  if (coldStartReels <= 3) {
+    if (reelNum === 1) return pickFrom(["comedy", "animals"], 0.3);
+    if (reelNum === 2) {
+      return lockCat !== null
+        ? pickFrom([lockCat], 0.45)
+        : pickFrom(["cooking", "travel", "gaming", "fitness"], 0.45);
+    }
+    return lockCat !== null
+      ? pickFrom([primaryNeighbor(lockCat)], 0.45)
+      : pickFrom(["beauty", "finance"], 0.45);
+  }
+
+  if (reelNum === 1) return pickFrom(["comedy", "animals"], 0.3);
+  if (reelNum === 2) return pickFrom(["cooking", "travel"], 0.35);
+  if (reelNum === 3) return pickFrom(["gaming", "fitness"], 0.45);
+  if (reelNum === 4) {
+    return lockCat !== null
+      ? pickFrom([lockCat], 0.45)
+      : pickFrom(["beauty", "finance"], 0.45);
+  }
+  if (reelNum === 5) {
+    return lockCat !== null
+      ? pickFrom([primaryNeighbor(lockCat)], 0.45)
+      : pickFrom(["beauty", "finance", "cooking", "travel"], 0.45);
+  }
+  const top = topPositiveOrganicTopic(profile);
+  return top !== null
+    ? pickFrom([top, primaryNeighbor(top)], 0.55)
+    : pickFrom(["beauty", "finance"], 0.45);
+}
+
+/** Picks the next organic video for the feed and explains why. */
+export function rankNext(input: RankingInput): Ranking {
+  const {
+    videos,
+    profile,
+    history,
+    rescue,
+    random,
+    arcProgress = 0,
+    coldStartReels = 6,
+    huntingIndex = 0,
+    exitRisk = 0,
+    feedNarrowing = 0,
+    deltaPhase = 0,
+    deltaExp1 = 0,
+    expActive = false,
+  } = input;
+
+  const reelIdx = history.length;
+  const seenIds = new Set(history.map((video) => video.id));
+  const unseenByCat: Record<OrganicCategory, number> = {
+    comedy: 0,
+    animals: 0,
+    cooking: 0,
+    fitness: 0,
+    gaming: 0,
+    finance: 0,
+    beauty: 0,
+    travel: 0,
+  };
+  const freshPool: Video[] = [];
+  for (const video of videos) {
+    if (!seenIds.has(video.id)) {
+      if (isOrganicCategory(video.category)) {
+        unseenByCat[video.category] += 1;
+      }
+      freshPool.push(video);
+    }
+  }
+  const candidates = freshPool.length > 0 ? freshPool : [...videos];
+  const topCat = topPositiveOrganicTopic(profile);
+  const c1 = topCat !== null ? primaryNeighbor(topCat) : null;
+  const c2 = topCat !== null ? secondaryNeighbor(topCat) : null;
+
+  const last1 = history.at(-1);
+  const last2 = history.at(-2);
+  const last12 = history.slice(-12);
+  const streakCat = last1?.category ?? null;
+  let streakLen = 0;
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i].category === streakCat) streakLen += 1;
+    else break;
+  }
+
+  const iotaTarget = clamp(profile.iota + deltaPhase + deltaExp1, 0.1, 0.95);
+
+  // Score every candidate using multi-task E(u, v) + arousal + gated 2-hop scarcity + cooldown.
+  const scored: ScoredVideo[] = candidates
+    .map((video) => {
+      const cat = video.category;
+      const unseen = isOrganicCategory(cat) ? unseenByCat[cat] : 10;
+      const pred = predictEngagement(profile, video, huntingIndex);
+      const bArousal =
+        0.42 *
+          Math.exp(-((video.intensity - iotaTarget) ** 2) / (2 * 0.22 * 0.22)) +
+        0.35 * exitRisk * pred.pFinish;
+      const bComm = SHOPPING_CATEGORIES.has(cat) ? 0.04 : 0.01;
+
+      // Gated 2-hop Proactive Scarcity Blending (active 0.35 <= arcProgress < 0.90)
+      let scarcityPenalty = 0;
+      if (arcProgress >= 0.35 && arcProgress < 0.9 && isOrganicCategory(cat)) {
+        if (!rescue && unseen <= 5) {
+          scarcityPenalty = 0.45 * (6 - unseen);
+          if (unseen === 1 && arcProgress < 0.85) {
+            scarcityPenalty += 0.65;
+          }
+        } else if (
+          rescue &&
+          unseen === 1 &&
+          arcProgress < 0.85 &&
+          ((c1 !== null && unseenByCat[c1] >= 2) ||
+            (c2 !== null && unseenByCat[c2] >= 2))
+        ) {
+          scarcityPenalty = 1.5;
+        }
+      }
+
+      let clusterFallbackBoost = 0;
+      if (
+        !rescue &&
+        arcProgress < 0.9 &&
+        topCat !== null &&
+        c1 !== null &&
+        c2 !== null &&
+        cat === c2 &&
+        unseenByCat[topCat] <= 3 &&
+        unseenByCat[c1] <= 3 &&
+        unseen >= 2 &&
+        profile.lockout[c2].niUntil < reelIdx
+      ) {
+        clusterFallbackBoost = 0.55;
+      }
+
+      let pCool = 0;
+      if (seenIds.has(video.id)) pCool += 3.0;
+      if (last1 !== undefined && last1.creator === video.creator) pCool += 2.5;
+      else if (last2 !== undefined && last2.creator === video.creator)
+        pCool += 1.1;
+      if (
+        last1 !== undefined &&
+        video.sound !== undefined &&
+        last1.sound === video.sound
+      ) {
+        pCool += 0.9;
+      }
+      if (cat === streakCat && streakLen >= 2) {
+        pCool += 0.22 * (streakLen - 1);
+      }
+      pCool += 0.045 * last12.filter((h) => h.category === cat).length;
+      if (isOrganicCategory(cat) && profile.lockout[cat].until >= reelIdx) {
+        pCool += profile.lockout[cat].pen;
+      }
+
+      const jitter = 0.08 * random();
+      const score =
+        pred.E +
+        bArousal +
+        bComm +
+        clusterFallbackBoost -
+        scarcityPenalty -
+        pCool +
+        jitter;
+
+      const parts: ScorePart[] = [
+        {
+          label: interestLabel(cat),
+          value: pred.topicPart + clusterFallbackBoost,
+          from: "you",
+        },
+        {
+          label: `interest in @${video.creator}`,
+          value: pred.creatorPart,
+          from: "you",
+        },
+        {
+          label: "popularity",
+          value: pred.popPart + bComm + jitter,
+          from: "engine",
+        },
+        {
+          label: INTENSITY_LABEL,
+          value: bArousal,
+          from: "engine",
+        },
+        {
+          label: "cooldown",
+          value: -(scarcityPenalty + pCool),
+          from: "engine",
+        },
+      ];
+
+      return { video, score, parts };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  // 1. Cold-Start Tasting Menu (first 6 exhibition reels / 3 demo reels)
+  if (!rescue && reelIdx < coldStartReels) {
+    const probe = selectColdStartProbe(
+      videos,
+      seenIds,
+      profile,
+      reelIdx + 1,
+      coldStartReels,
+      random,
+    );
+    const pick =
+      probe !== null
+        ? (scored.find((entry) => entry.video.id === probe.id) ?? scored[0])
+        : scored[0];
+    const exploring = reelIdx < Math.min(3, coldStartReels);
+    return {
+      pick,
+      source: exploring ? "explore" : "interest",
+      reason: exploring
+        ? `Cold-start probe: sampling ${pick.video.category} to read your taste.`
+        : `Fast-lock follow-up in ${pick.video.category} from your first signals.`,
+      explorationRate: input.explorationRate,
+      candidates: candidates.length,
+      filteredOut: videos.length - candidates.length,
+      runnersUp: scored.filter((entry) => entry !== pick).slice(0, 3),
+    };
+  }
+
+  // 2. Churn Rescue
+  if (rescue) {
+    const pick = scored[0];
+    return {
+      pick,
+      source: "rescue",
+      reason: `You looked about to leave, so it played its surest hit: ${pick.video.category}.`,
+      explorationRate: input.explorationRate,
+      candidates: candidates.length,
+      filteredOut: videos.length - candidates.length,
+      runnersUp: scored.slice(1, 4),
+    };
+  }
+
+  // 3. Adaptive Exploration Schedule
+  const epsBase = Math.max(
+    0.07,
+    0.22 - 0.005 * Math.max(reelIdx - coldStartReels, 0) - 0.08 * feedNarrowing,
   );
-  const options = allowed.length > 0 ? allowed : [...CATEGORIES];
-  const fewest = Math.min(...options.map(timesShown));
-  const tied = options.filter((topic) => timesShown(topic) === fewest);
-  return tied[Math.floor(random() * tied.length)];
+  const epsEff = clamp(epsBase + (huntingIndex >= 0.65 ? 0.18 : 0), 0.07, 0.5);
+
+  if (!expActive && random() < epsEff) {
+    const expPool = scored.filter(
+      (entry) =>
+        isOrganicCategory(entry.video.category) &&
+        entry.video.category !== topCat &&
+        entry.video.category !== c1 &&
+        profile.lockout[entry.video.category].until < reelIdx,
+    );
+    if (expPool.length > 0) {
+      const pick =
+        expPool[Math.floor(random() * Math.min(expPool.length, 6))] ??
+        expPool[0];
+      return {
+        pick,
+        source: "explore",
+        reason: `Exploring: testing ${pick.video.category} outside your main lane.`,
+        explorationRate: epsEff,
+        candidates: candidates.length,
+        filteredOut: videos.length - candidates.length,
+        runnersUp: scored.filter((entry) => entry !== pick).slice(0, 3),
+      };
+    }
+  }
+
+  // 4. Variable-ratio dopamine pacing in Phase 3
+  if (
+    reelIdx >= 18 &&
+    reelIdx % 5 === 4 &&
+    exitRisk < 0.45 &&
+    scored.length >= 3
+  ) {
+    const pick = scored[1 + Math.floor(random() * 2)] ?? scored[0];
+    return {
+      pick,
+      source: "interest",
+      reason: `Variable-ratio pacing: rotating a close runner-up in ${pick.video.category}.`,
+      explorationRate: epsEff,
+      candidates: candidates.length,
+      filteredOut: videos.length - candidates.length,
+      runnersUp: scored.filter((entry) => entry !== pick).slice(0, 3),
+    };
+  }
+
+  const pick = scored[0];
+  return {
+    pick,
+    source: "interest",
+    reason: `Highest predicted engagement. Biggest boost: ${biggestBoost(pick)}.`,
+    explorationRate: epsEff,
+    candidates: candidates.length,
+    filteredOut: videos.length - candidates.length,
+    runnersUp: scored.slice(1, 4),
+  };
 }
 
 function biggestBoost(entry: ScoredVideo): string {

@@ -26,7 +26,12 @@ export function hourAfter(pulls: number): number {
   return START_HOUR + hoursPassed(pulls);
 }
 
-/** The hour the hands of the hut's clock show: one minute on per reel. */
+/** The hour the hands of the hut's clock show: synced 1:1 with outside daylight (15:00 -> 23:55). */
+export function clockAtDayHour(dayHour: number): number {
+  return dayHour;
+}
+
+/** Legacy pull-based clock helper retained for compatibility. */
 export function clockAfter(pulls: number): number {
   return START_HOUR + (Math.max(pulls, 0) * CLOCK_MINUTES_PER_PULL) / 60;
 }

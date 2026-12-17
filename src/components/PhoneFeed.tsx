@@ -6,8 +6,9 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
+import type { ExitMode } from "../algorithm/impression";
 import { advertiserOf } from "../data/ads";
-import type { FeedController } from "../hooks/useFeed";
+import type { FeedController, ReactionKind } from "../hooks/useFeed";
 import CommentsSheet from "./CommentsSheet";
 import Icon from "./Icon";
 import ShareSheet from "./ShareSheet";
@@ -47,6 +48,14 @@ type Sheet = "comments" | "share" | null;
 
 type PhoneFeedProps = {
   feed: FeedController;
+  /** Scroll resistance factor (1 = normal, < 1 = damped climax reels). */
+  resistance?: number;
+  /** Global mute state forwarded to real video clips. */
+  muted?: boolean;
+  /** Ducks real video clip audio by -6 dB during room hover inspection. */
+  duckAudio?: boolean;
+  /** Called whenever the user interacts with the phone (clears room probe). */
+  onInteract?: () => void;
   /** Told how far the feed is scrolled, in videos, whenever that changes:
       1.5 is half way from the second video to the third. */
   onScrolled?: (videos: number) => void;
@@ -55,13 +64,21 @@ type PhoneFeedProps = {
 };
 
 /** The TikTok-like side: a phone with an endless vertical feed. */
-function PhoneFeed({ feed, onScrolled, children }: PhoneFeedProps) {
+function PhoneFeed({
+  feed,
+  resistance = 1,
+  muted = false,
+  duckAudio = false,
+  onInteract,
+  onScrolled,
+  children,
+}: PhoneFeedProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [toast, setToast] = useState<string | null>(null);
   // Comments the user posted, per video id. Kept only in this page.
   const [myComments, setMyComments] = useState<Record<string, string[]>>({});
-  const { items, activeIndex, view } = feed;
+  const { items, activeIndex, view, addCommentsDwell } = feed;
   const activeVideo = items[activeIndex].video;
   // The card height when the feed last settled, and the video on screen.
   // A resize changes the height: the same video should stay on screen.
@@ -72,10 +89,45 @@ function PhoneFeed({ feed, onScrolled, children }: PhoneFeedProps) {
   const [dragging, setDragging] = useState(false);
   // The click that ends a swipe is not a tap on the video.
   const swallowClick = useRef(false);
+  // Kinematics captured at swipe/key/auto-advance time for the next view() call.
+  const pendingExit = useRef<{ mode: ExitMode; velocity: number }>({
+    mode: "swipe",
+    velocity: 600,
+  });
+  const commentsOpenedAt = useRef<number | null>(null);
 
   useEffect(() => {
     shownIndex.current = activeIndex;
   }, [activeIndex]);
+
+  // Track dwell time spent inside the comments sheet for Firebrand / engagement scoring.
+  useEffect(() => {
+    if (sheet === "comments") {
+      commentsOpenedAt.current = Date.now();
+      return () => {
+        const openedAt = commentsOpenedAt.current;
+        commentsOpenedAt.current = null;
+        if (openedAt !== null) {
+          const elapsed = Date.now() - openedAt;
+          if (elapsed > 0) addCommentsDwell(elapsed);
+        }
+      };
+    }
+  }, [sheet, activeIndex, addCommentsDwell]);
+
+  // Passive auto-advance event emitted by useStory when a viewer watches past autoAdvanceMs + 8s idle.
+  useEffect(() => {
+    function handleAutoAdvance(event: Event) {
+      if (!feed.started || feed.ended || feed.held || sheet !== null) return;
+      const detail = (event as CustomEvent<{ index?: number }>).detail;
+      if (detail?.index !== undefined && detail.index !== activeIndex) return;
+      pendingExit.current = { mode: "auto", velocity: 0 };
+      scrollToCard(scroller.current, activeIndex + 1);
+    }
+    window.addEventListener("mock-auto-advance", handleAutoAdvance);
+    return () =>
+      window.removeEventListener("mock-auto-advance", handleAutoAdvance);
+  }, [activeIndex, feed.started, feed.ended, feed.held, sheet]);
 
   useEffect(() => {
     const element = scroller.current;
@@ -107,12 +159,14 @@ function PhoneFeed({ feed, onScrolled, children }: PhoneFeedProps) {
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       if (!feed.started || feed.ended || feed.held) return;
       event.preventDefault();
+      onInteract?.();
+      pendingExit.current = { mode: "key", velocity: 720 };
       const step = event.key === "ArrowDown" ? 1 : -1;
       scrollToCard(scroller.current, activeIndex + step);
     }
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [activeIndex, sheet, feed.started, feed.ended, feed.held]);
+  }, [activeIndex, sheet, feed.started, feed.ended, feed.held, onInteract]);
 
   useEffect(() => {
     if (toast === null) return;
@@ -128,7 +182,11 @@ function PhoneFeed({ feed, onScrolled, children }: PhoneFeedProps) {
     const videos = element.scrollTop / element.clientHeight;
     onScrolled?.(videos);
     const index = Math.round(videos);
-    if (index !== activeIndex) view(index);
+    if (index !== activeIndex) {
+      const { mode, velocity } = pendingExit.current;
+      pendingExit.current = { mode: "swipe", velocity: 600 };
+      view(index, mode, velocity);
+    }
   }
 
   function startDrag(event: PointerEvent<HTMLDivElement>) {
@@ -157,6 +215,7 @@ function PhoneFeed({ feed, onScrolled, children }: PhoneFeedProps) {
     if (!press.swiping) {
       if (Math.abs(moved) < DRAG_START_PX) return;
       press.swiping = true;
+      onInteract?.();
       event.currentTarget.setPointerCapture(event.pointerId);
       window.getSelection()?.removeAllRanges();
       setDragging(true);
@@ -165,7 +224,8 @@ function PhoneFeed({ feed, onScrolled, children }: PhoneFeedProps) {
     if (time > 0) press.speed = (event.clientY - press.lastY) / time;
     press.lastY = event.clientY;
     press.lastTime = event.timeStamp;
-    event.currentTarget.scrollTop = press.startTop - moved * press.scale;
+    event.currentTarget.scrollTop =
+      press.startTop - moved * press.scale * resistance;
   }
 
   function endDrag(event: PointerEvent<HTMLDivElement>) {
@@ -177,11 +237,19 @@ function PhoneFeed({ feed, onScrolled, children }: PhoneFeedProps) {
     const element = event.currentTarget;
     // In cards, positive when the feed moved on to later videos.
     const travel =
-      ((press.startY - event.clientY) * press.scale) / element.clientHeight;
+      ((press.startY - event.clientY) * press.scale * resistance) /
+      element.clientHeight;
     let target = press.from;
-    if (travel > SWIPE_SHARE || press.speed < -FLICK_SPEED) target += 1;
-    else if (travel < -SWIPE_SHARE || press.speed > FLICK_SPEED) target -= 1;
+    const flickThreshold = FLICK_SPEED / Math.max(resistance, 0.35);
+    if (travel > SWIPE_SHARE || press.speed < -flickThreshold) target += 1;
+    else if (travel < -SWIPE_SHARE || press.speed > flickThreshold) target -= 1;
     target = Math.max(0, Math.min(target, items.length - 1));
+    if (target !== press.from) {
+      pendingExit.current = {
+        mode: "swipe",
+        velocity: Math.max(120, Math.round(Math.abs(press.speed) * 1000)),
+      };
+    }
     // Snapping stays off until the feed lands, so it cannot pull the cards
     // back half way.
     const land = () => {
@@ -201,9 +269,25 @@ function PhoneFeed({ feed, onScrolled, children }: PhoneFeedProps) {
     event.preventDefault();
   }
 
+  function handleTogglePause() {
+    onInteract?.();
+    feed.togglePause();
+  }
+
+  function handleReact(kind: ReactionKind) {
+    onInteract?.();
+    feed.react(kind);
+  }
+
   function openComments() {
+    onInteract?.();
     setSheet("comments");
     feed.react("comments");
+  }
+
+  function openShare() {
+    onInteract?.();
+    setSheet("share");
   }
 
   function postComment(text: string) {
@@ -220,6 +304,8 @@ function PhoneFeed({ feed, onScrolled, children }: PhoneFeedProps) {
 
   function notInterested() {
     setSheet(null);
+    onInteract?.();
+    pendingExit.current = { mode: "swipe", velocity: 900 };
     feed.react("notInterested");
     scrollToCard(scroller.current, activeIndex + 1);
   }
@@ -264,6 +350,8 @@ function PhoneFeed({ feed, onScrolled, children }: PhoneFeedProps) {
                 sponsor={advertiserOf(item.video)}
                 active={index === activeIndex}
                 playing={feed.playing}
+                muted={muted}
+                duckAudio={duckAudio}
                 impressionIndex={feed.current.index}
                 liked={feed.likedIds.includes(item.video.id)}
                 saved={feed.savedIds.includes(item.video.id)}
@@ -272,10 +360,10 @@ function PhoneFeed({ feed, onScrolled, children }: PhoneFeedProps) {
                   index === activeIndex && feed.current.interactions.shared
                 }
                 myCommentCount={myComments[item.video.id]?.length ?? 0}
-                onTogglePause={feed.togglePause}
-                onReact={feed.react}
+                onTogglePause={handleTogglePause}
+                onReact={handleReact}
                 onOpenComments={openComments}
-                onOpenShare={() => setSheet("share")}
+                onOpenShare={openShare}
               />
             )}
           </div>

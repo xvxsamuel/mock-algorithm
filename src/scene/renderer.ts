@@ -1,6 +1,15 @@
-import { NEWS_REPORTS } from "../data/news";
-import { buildHand, type HandState } from "./hand";
-import { buildGlass, buildHut, buildProps, type PropsState } from "./hut";
+import type { NewsReport } from "../data/news";
+import type { CaseFile } from "../data/politics";
+import { buildBody } from "./body";
+import { buildHand, handSkinPaint, type HandState } from "./hand";
+import {
+  buildCoffeeTable,
+  buildGlass,
+  buildHut,
+  buildProps,
+  buildTv,
+  type PropsState,
+} from "./hut";
 import {
   EAVE,
   EYE,
@@ -12,9 +21,13 @@ import {
   PHONE_RIM,
   STOVE,
   STOVE_YAW,
-  TV_FACING,
-  TV_LIGHT_AT,
   WINDOW,
+  movingShadows,
+  tablePoseAt,
+  tvFacing,
+  tvLightAt,
+  tvPoseAt,
+  type Pose,
 } from "./layout";
 import {
   IDENTITY,
@@ -25,6 +38,7 @@ import {
   multiply,
   normalize,
   perspective,
+  rotationY,
   scale,
   scaling,
   smoothstep,
@@ -44,7 +58,14 @@ import {
   SCREEN_VERTEX,
 } from "./shaders";
 import { daylightAt } from "./time";
-import { createTvScreen, TV_HEIGHT, TV_WIDTH, tvLightFor } from "./tvScreen";
+import {
+  createTvScreen,
+  TV_HEIGHT,
+  TV_WIDTH,
+  tvLightFor,
+  type TvPush,
+  type TvSessionBridge,
+} from "./tvScreen";
 
 /* Draws the hut with WebGL, in two steps: first the hut itself into a small
    picture off screen, then that picture onto the page in big pixels and few
@@ -116,14 +137,31 @@ export type HutFrame = {
   hand: HandState;
   /** Smoothly eased hour driving daylight & sky, separate from crisp per-reel clock hands. */
   dayHour: number;
-  /** Index into NEWS_REPORTS currently broadcast on the CRT TV. */
-  reportIndex: number;
+  /** The broadcast on the CRT TV. */
+  report: NewsReport;
   /** The colour of the light from the phone's screen. */
   glow: Vec3;
+  /** How the fire burns: 1 normal, 0 out. */
+  fire: number;
+  /** Opening bridge card on MirrorEnd ("YOUR SESSION USED N OF 4 TACTICS"). */
+  sessionBridge?: TvSessionBridge | null;
+  /** A CASE FILES card on the TV instead of the anchor, or null. */
+  caseFile: CaseFile | null;
+  casePip: readonly [number, number];
   /** Seconds since the page opened. At 0 the fire, the dust and the grain
       in the dark hold still. */
   time: number;
+  /** How far the TV has come towards you, 0 (its corner) to 1 (your
+      knees). The coffee table makes room as it comes. */
+  tv: number;
+  /** The push step the feed has reached, for the TV's headline card and
+      its channel bug, or null before the push. */
+  push: Omit<TvPush, "card"> | null;
 };
+
+/** How long the TV shows a new push step as a full-screen card, in
+    seconds. */
+const PUSH_CARD_S = 4.5;
 
 export type HutRenderer = {
   draw: (frame: HutFrame) => void;
@@ -416,11 +454,29 @@ type RendererResources = {
   glass: Layer;
   props: Layer;
   hand: Layer;
+  body: Layer;
+  tv: Layer;
+  table: Layer;
   nothing: WebGLVertexArrayObject;
   tvScreen: ReturnType<typeof createTvScreen>;
   tvTexture: WebGLTexture;
+  /** The glass in the TV's own space. */
   tvQuad: TvQuad;
 };
+
+/** From a moving thing's own space to the hut's. */
+function poseMatrix(pose: Pose): Mat4 {
+  return multiply(translation(pose.at), rotationY(pose.yaw));
+}
+
+/** The TV's glass where the TV stands now. */
+function placeQuad(quad: TvQuad, model: Mat4): TvQuad {
+  return {
+    origin: transformPoint(model, quad.origin),
+    right: transformDirection(model, quad.right),
+    up: transformDirection(model, quad.up),
+  };
+}
 
 function createRendererHandle(
   canvas: HTMLCanvasElement,
@@ -434,10 +490,13 @@ function createRendererHandle(
     glass,
     props,
     hand,
+    body,
+    tv,
+    table,
     nothing,
     tvScreen,
     tvTexture,
-    tvQuad,
+    tvQuad: tvLocalQuad,
   } = resources;
   const hutInputs = inputsOf(gl, hutProgram);
   const screenInputs = inputsOf(gl, screenProgram);
@@ -446,12 +505,18 @@ function createRendererHandle(
   // What the rebuilt meshes were last built for.
   let propsKey = "";
   let handKey = "";
-  let lastReport = -1;
+  let bodyKey = "";
+  let lastReport = "";
+  let lastCase = "";
   let reportChangedAt = -10;
   let lastTvDraw = -10;
   let lastFrameTime = -1;
   let currentTvLight: Vec3 | null = null;
   let currentSeverity = 0;
+  // The push step on the TV, and when (on the real clock) its card went up.
+  let lastPushStep = -1;
+  let pushCardAt = -1e9;
+  let pushCardShown = false;
   // When each leaflet started on its way in under the door, in seconds.
   const leafletPushedAt: number[] = [];
   let leafletsSeen = -1;
@@ -476,7 +541,7 @@ function createRendererHandle(
       if (target === null) return;
     }
 
-    const { decay, hour, videos, files, coins, leaflets } = frame.props;
+    const { decay, hour, tally, leaflets } = frame.props;
     // New leaflets fly in one after another; the ones there when the hut
     // first opens, and all of them while it holds still, are already down.
     if (leafletsSeen < 0 || frame.time === 0) {
@@ -494,12 +559,18 @@ function createRendererHandle(
     const flights = leafletPushedAt.map((pushedAt) =>
       clamp((frame.time - pushedAt) / LEAFLET_FLIGHT, 0, 1),
     );
+    const p = frame.props;
     const nextProps = [
-      videos,
+      tally.map((red) => (red ? 1 : 0)).join(""),
       Math.floor(hour * 60),
       Math.round(decay * 250),
-      files.map((sure) => Math.round(sure * 100)).join(),
-      coins,
+      Math.round(p.doorStep * 90),
+      Math.round(p.candle * 60),
+      Math.round(p.tv * 60),
+      p.scale,
+      p.eyes,
+      p.figures,
+      p.locks,
       leaflets.join(),
       flights.map((flight) => Math.round(flight * 120)).join(),
     ].join(" ");
@@ -509,25 +580,61 @@ function createRendererHandle(
       buildProps(props.mesh, frame.props, flights);
       refresh(gl, props);
     }
-    const { turned, press, tip } = frame.hand;
-    const nextHand = `${Math.round(turned * 400)} ${Math.round(press * 100)} ${Math.round(tip[0] * 4)} ${Math.round(tip[1] * 4)}`;
+    const { turned, persona, press, tip } = frame.hand;
+    const nextHand = `${persona ?? "none"} ${Math.round(turned * 400)} ${Math.round(press * 100)} ${Math.round(tip[0] * 4)} ${Math.round(tip[1] * 4)}`;
     if (nextHand !== handKey) {
       handKey = nextHand;
       clearMesh(hand.mesh);
       buildHand(hand.mesh, frame.hand);
       refresh(gl, hand);
     }
+    const nextBody = `${persona ?? "none"} ${Math.round(turned * 200)}`;
+    if (nextBody !== bodyKey) {
+      bodyKey = nextBody;
+      clearMesh(body.mesh);
+      buildBody(body.mesh, handSkinPaint(persona, turned), persona, turned);
+      refresh(gl, body);
+    }
 
-    const safeReport = clamp(frame.reportIndex, 0, NEWS_REPORTS.length - 1);
-    const report = NEWS_REPORTS[safeReport];
-    if (safeReport !== lastReport) {
-      if (lastReport !== -1) reportChangedAt = frame.time;
-      lastReport = safeReport;
+    const report = frame.report;
+    if (report.id !== lastReport) {
+      if (lastReport !== "") reportChangedAt = frame.time;
+      lastReport = report.id;
     }
     const glitch = clamp(1 - (frame.time - reportChangedAt) / 0.35, 0, 1);
+    // A new push step takes over the screen for a few seconds, with a burst
+    // of static as it cuts in and again as it cuts back to the news.
+    const clock = performance.now() / 1000;
+    const pushStep = frame.push?.step ?? 0;
+    if (pushStep !== lastPushStep) {
+      if (lastPushStep >= 0 && pushStep > lastPushStep) {
+        pushCardAt = clock;
+        reportChangedAt = frame.time;
+      }
+      lastPushStep = pushStep;
+    }
+    const pushCard = frame.push !== null && clock - pushCardAt < PUSH_CARD_S;
+    if (pushCard !== pushCardShown) {
+      if (!pushCard) reportChangedAt = frame.time;
+      pushCardShown = pushCard;
+    }
+    const caseKey = frame.caseFile?.place ?? "";
+    if (caseKey !== lastCase) {
+      lastCase = caseKey;
+      reportChangedAt = frame.time;
+    }
     if (lastTvDraw < 0 || glitch > 0 || frame.time - lastTvDraw >= 0.05) {
       lastTvDraw = frame.time;
-      tvScreen.render({ report, time: frame.time, glitch, decay });
+      tvScreen.render({
+        report,
+        time: frame.time,
+        glitch,
+        decay,
+        sessionBridge: frame.sessionBridge ?? null,
+        caseFile: frame.caseFile,
+        casePip: frame.casePip,
+        push: frame.push === null ? null : { ...frame.push, card: pushCard },
+      });
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, tvTexture);
       gl.texSubImage2D(
@@ -550,7 +657,8 @@ function createRendererHandle(
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
 
-    const light = daylightAt(frame.dayHour);
+    const day = daylightAt(frame.dayHour);
+    const light = day;
     const dt =
       lastFrameTime < 0 ? 0 : clamp(frame.time - lastFrameTime, 0, 0.1);
     lastFrameTime = frame.time;
@@ -568,8 +676,23 @@ function createRendererHandle(
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, tvTexture);
     hutInputs.int("uTvScreen", 1);
-    hutInputs.vector("uTvAt", TV_LIGHT_AT);
-    hutInputs.vector("uTvFacing", TV_FACING);
+    // The TV and the coffee table stand where the push has shoved them.
+    const tvPose = tvPoseAt(frame.tv);
+    const tablePose = tablePoseAt(frame.tv);
+    const tvModel = poseMatrix(tvPose);
+    const tableModel = poseMatrix(tablePose);
+    const tvQuad = placeQuad(tvLocalQuad, tvModel);
+    hutInputs.vector("uTvAt", tvLightAt(tvPose));
+    hutInputs.vector("uTvFacing", tvFacing(tvPose));
+    const shadows = movingShadows(tvPose, tablePose);
+    gl.uniform3fv(
+      gl.getUniformLocation(hutProgram, "uMoverMin"),
+      shadows.flatMap(([min]) => min),
+    );
+    gl.uniform3fv(
+      gl.getUniformLocation(hutProgram, "uMoverMax"),
+      shadows.flatMap(([, max]) => max),
+    );
     hutInputs.vector("uTvLight", currentTvLight);
     // The small picture's squares stick out past the right and top of the
     // page by part of a square. The view is fitted to the page, not to
@@ -618,12 +741,10 @@ function createRendererHandle(
       "uGloom",
       smoothstep(0.2, 1, decay) * (0.35 + 0.65 * light.night),
     );
-    // The fire burns down as the hut goes, and flickers while it lasts.
-    const flame = 1 - smoothstep(0.1, 0.5, decay);
-    const flicker =
-      1 +
-      0.07 * Math.sin(frame.time * 11) +
-      0.05 * Math.sin(frame.time * 17.3 + 1);
+    // The fire burns down as the hut goes. Its light only breathes, slowly:
+    // no flicker across the walls.
+    const flame = clamp(frame.fire, 0, 1);
+    const flicker = 1 + 0.02 * Math.sin(frame.time * 1.3);
     hutInputs.vector("uFireAt", FIRE_AT);
     hutInputs.vector("uFire", scale(FIRE, flame * flicker));
     hutInputs.number("uFlame", flame);
@@ -641,6 +762,11 @@ function createRendererHandle(
     hutInputs.number("uHeld", 0);
     drawLayer(gl, hut);
     drawLayer(gl, props);
+    drawLayer(gl, body);
+    hutInputs.matrix("uModel", tvModel);
+    drawLayer(gl, tv);
+    hutInputs.matrix("uModel", tableModel);
+    drawLayer(gl, table);
     hutInputs.matrix("uModel", frame.phone);
     hutInputs.pair("uSnap", 0, 0);
     hutInputs.number("uHeld", 1);
@@ -703,7 +829,9 @@ function createRendererHandle(
   };
 
   const dispose = (): void => {
-    for (const layer of [hut, glass, props, hand]) deleteLayer(gl, layer);
+    for (const layer of [hut, glass, props, hand, body, tv, table]) {
+      deleteLayer(gl, layer);
+    }
     gl.deleteVertexArray(nothing);
     gl.deleteTexture(tvTexture);
     if (target !== null) deleteTarget(gl, target);
@@ -730,6 +858,9 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
   let glass: Layer | null = null;
   let props: Layer | null = null;
   let hand: Layer | null = null;
+  let body: Layer | null = null;
+  let tv: Layer | null = null;
+  let table: Layer | null = null;
   let nothing: WebGLVertexArrayObject | null = null;
   let tvScreen: ReturnType<typeof createTvScreen> | null = null;
   let tvTexture: WebGLTexture | null = null;
@@ -773,6 +904,18 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
     if (hand !== null) {
       deleteLayer(gl, hand);
       hand = null;
+    }
+    if (body !== null) {
+      deleteLayer(gl, body);
+      body = null;
+    }
+    if (tv !== null) {
+      deleteLayer(gl, tv);
+      tv = null;
+    }
+    if (table !== null) {
+      deleteLayer(gl, table);
+      table = null;
     }
     if (nothing !== null) {
       gl.deleteVertexArray(nothing);
@@ -819,9 +962,15 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
         if (gl === null) return fail();
         const hutMesh = createMesh(42000);
         buildHut(hutMesh);
-        tvQuad = extractTvQuad(hutMesh);
         hut = createLayer(gl, hutMesh, false);
-        if (hut === null) return fail();
+        const tvMesh = createMesh(6000);
+        buildTv(tvMesh);
+        tvQuad = extractTvQuad(tvMesh);
+        tv = createLayer(gl, tvMesh, false);
+        const tableMesh = createMesh(3000);
+        buildCoffeeTable(tableMesh);
+        table = createLayer(gl, tableMesh, false);
+        if (hut === null || tv === null || table === null) return fail();
         currentProgress = 2 / 9;
         stage = 2;
         return false;
@@ -833,8 +982,16 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
         buildGlass(glassMesh);
         glass = createLayer(gl, glassMesh, false);
         props = createLayer(gl, createMesh(12000), true);
-        hand = createLayer(gl, createMesh(6000), true);
-        if (glass === null || props === null || hand === null) return fail();
+        hand = createLayer(gl, createMesh(18000), true);
+        body = createLayer(gl, createMesh(28000), true);
+        if (
+          glass === null ||
+          props === null ||
+          hand === null ||
+          body === null
+        ) {
+          return fail();
+        }
         currentProgress = 3 / 9;
         stage = 3;
         return false;
@@ -907,6 +1064,9 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
           glass === null ||
           props === null ||
           hand === null ||
+          body === null ||
+          tv === null ||
+          table === null ||
           nothing === null ||
           tvScreen === null ||
           tvTexture === null ||
@@ -935,6 +1095,9 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
           glass,
           props,
           hand,
+          body,
+          tv,
+          table,
           nothing,
           tvScreen,
           tvTexture,

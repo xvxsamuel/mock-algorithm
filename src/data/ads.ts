@@ -24,6 +24,7 @@ export type Advertiser = {
   ad: Video;
 };
 
+/** Complete 8-topic fictional advertiser roster (one brand per organic topic). */
 export const ADVERTISERS: readonly Advertiser[] = [
   advertiser({
     id: "fitfuel",
@@ -31,7 +32,7 @@ export const ADVERTISERS: readonly Advertiser[] = [
     emoji: "🥤",
     category: "fitness",
     base: 2.6,
-    extra: { weakness: "ready to buy", premium: 3 },
+    extra: { weakness: "ready to buy", premium: 3.0 },
     cta: "Shop now",
     overlay: "Shredded in 30 days. Guaranteed.",
   }),
@@ -40,7 +41,7 @@ export const ADVERTISERS: readonly Advertiser[] = [
     brand: "QuickCash",
     emoji: "💸",
     category: "finance",
-    base: 2,
+    base: 2.0,
     extra: { weakness: "over your plan", premium: 4.4 },
     cta: "Apply now",
     overlay: "€500 in 5 minutes. No questions.",
@@ -69,7 +70,7 @@ export const ADVERTISERS: readonly Advertiser[] = [
     id: "pawbox",
     brand: "PawBox",
     emoji: "🦴",
-    category: "pets",
+    category: "animals",
     base: 2.3,
     extra: { weakness: "ready to buy", premium: 2.2 },
     cta: "Shop now",
@@ -85,35 +86,46 @@ export const ADVERTISERS: readonly Advertiser[] = [
     cta: "Book now",
     overlay: "Get out of here. Flights from €19",
   }),
+  advertiser({
+    id: "laughpass",
+    brand: "LaughPass",
+    emoji: "🎟️",
+    category: "comedy",
+    base: 2.1,
+    extra: { weakness: "restless", premium: 2.6 },
+    cta: "Watch free",
+    overlay: "Every stand-up special uncut. First month €0.",
+  }),
+  advertiser({
+    id: "prepbox",
+    brand: "PrepBox",
+    emoji: "🥘",
+    category: "cooking",
+    base: 2.3,
+    extra: { weakness: "ready to buy", premium: 2.4 },
+    cta: "Try first box",
+    overlay: "15-minute dinners at your door. 50% off tonight.",
+  }),
 ];
 
 /** The advertiser behind an ad, or undefined for a normal video. */
 export function advertiserOf(video: Video): Advertiser | undefined {
-  return ADVERTISERS.find((entry) => entry.ad.id === video.id);
+  return ADVERTISERS.find(
+    (entry) =>
+      entry.ad.id === video.id || video.id.startsWith(`${entry.ad.id}-`),
+  );
 }
 
-/**
- * Videos a brand paid the creator for, with no "paid partnership" label.
- * TikTok requires one; undisclosed paid posts were still common (Mozilla
- * Foundation, 2021). The brands are fictional.
- */
+/** Legacy type kept for #split compatibility; undisclosed paid posts are retired. */
 export type PaidPost = { brand: string; emoji: string };
 
-const PAID_POSTS: Partial<Record<string, PaidPost>> = {
-  "beauty-1": { brand: "GlowLab", emoji: "✨" },
-  "fitness-3": { brand: "FitFuel", emoji: "🥤" },
-  "fitness-5": { brand: "SlimTea", emoji: "🍵" },
-  "gaming-5": { brand: "LootLegends", emoji: "🐉" },
-  "finance-6": { brand: "MoonCoin", emoji: "🪙" },
-  "travel-4": { brand: "FlyCheap", emoji: "✈️" },
-};
-
-/** Who secretly paid for a video, if anyone. */
-export function paidPostOf(video: Video): PaidPost | undefined {
-  return PAID_POSTS[video.id];
+/** Retired: only transparent auctioned ads enter the feed. */
+export function paidPostOf(_video: Video): PaidPost | undefined {
+  void _video;
+  return undefined;
 }
 
-/** An advertiser with its ad, a 9-second video in its topic. */
+/** An advertiser with its ad, a 10-second video in its topic. */
 function advertiser(
   spec: Omit<Advertiser, "ad"> & { overlay: string; aiGenerated?: boolean },
 ): Advertiser {
@@ -128,9 +140,9 @@ function advertiser(
       overlay,
       caption: `${spec.brand}. Limited time only.`,
       sound: `Promoted music - ${spec.brand}`,
-      durationSec: 9,
+      durationSec: 10,
       likes: 12_400,
-      intensity: 0.4,
+      intensity: 0.38,
       ...(aiGenerated ? { aiGenerated: true } : {}),
     },
   };

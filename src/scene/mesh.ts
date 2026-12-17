@@ -186,22 +186,24 @@ export function addRoundCone(
   ra: number,
   rb: number,
   paint: Paint,
+  around = AROUND,
+  bands = BANDS,
 ): void {
   const axis = normalize(sub(b, a));
   const [u, v] = sidesOf(axis);
   // Rings from the tip behind `a` to the tip past `b`. Each is how far
   // along the stick, how wide, and how much the skin leans along it.
   const rings: { at: Vec3; radius: number; lean: number }[] = [];
-  for (let i = 0; i <= BANDS; i++) {
-    const angle = (Math.PI / 2) * (i / BANDS);
+  for (let i = 0; i <= bands; i++) {
+    const angle = (Math.PI / 2) * (i / bands);
     rings.push({
       at: add(a, scale(axis, -ra * Math.cos(angle))),
       radius: ra * Math.sin(angle),
       lean: -Math.cos(angle),
     });
   }
-  for (let i = BANDS; i >= 0; i--) {
-    const angle = (Math.PI / 2) * (i / BANDS);
+  for (let i = bands; i >= 0; i--) {
+    const angle = (Math.PI / 2) * (i / bands);
     rings.push({
       at: add(b, scale(axis, rb * Math.cos(angle))),
       radius: rb * Math.sin(angle),
@@ -211,8 +213,8 @@ export function addRoundCone(
   const first = mesh.vertexCount;
   for (const ring of rings) {
     const flat = Math.sqrt(Math.max(1 - ring.lean * ring.lean, 0));
-    for (let j = 0; j < AROUND; j++) {
-      const turn = (j / AROUND) * Math.PI * 2;
+    for (let j = 0; j < around; j++) {
+      const turn = (j / around) * Math.PI * 2;
       const out = add(scale(u, Math.cos(turn)), scale(v, Math.sin(turn)));
       corner(
         mesh,
@@ -223,12 +225,12 @@ export function addRoundCone(
     }
   }
   for (let i = 0; i < rings.length - 1; i++) {
-    for (let j = 0; j < AROUND; j++) {
-      const next = (j + 1) % AROUND;
-      const p = first + i * AROUND + j;
-      const q = first + i * AROUND + next;
-      triangle(mesh, p, q, p + AROUND);
-      triangle(mesh, q, q + AROUND, p + AROUND);
+    for (let j = 0; j < around; j++) {
+      const next = (j + 1) % around;
+      const p = first + i * around + j;
+      const q = first + i * around + next;
+      triangle(mesh, p, q, p + around);
+      triangle(mesh, q, q + around, p + around);
     }
   }
 }
@@ -332,12 +334,15 @@ export function addDrum(
  * A smooth grid surface (`rows[r][c]`). Normals are averaged from neighbouring
  * quads (`cross(colStep, rowStep)`). With `mapped`, each vertex carries
  * continuous `[c / (cols - 1), r / (rows - 1)]` coordinates in `extra`.
+ * With `wrapColumns`, each row repeats its first point at the end and shares
+ * normals across that seam.
  */
 export function addSurface(
   mesh: Mesh,
   rows: readonly (readonly Vec3[])[],
   paint: Paint,
   mapped = false,
+  wrapColumns = false,
 ): void {
   const rowCount = rows.length;
   if (rowCount < 2) return;
@@ -349,8 +354,11 @@ export function addSurface(
     const rPrev = Math.max(0, r - 1);
     const rNext = Math.min(rowCount - 1, r + 1);
     for (let c = 0; c < colCount; c++) {
-      const cPrev = Math.max(0, c - 1);
-      const cNext = Math.min(colCount - 1, c + 1);
+      // Closed rings repeat their first point at the end. Share the tangent
+      // across that seam so a smooth sleeve never gets a hard lighting stripe.
+      const cPrev = wrapColumns && c === 0 ? colCount - 2 : Math.max(0, c - 1);
+      const cNext =
+        wrapColumns && c === colCount - 1 ? 1 : Math.min(colCount - 1, c + 1);
       const du = sub(rows[r][cNext], rows[r][cPrev]);
       const dv = sub(rows[rNext][c], rows[rPrev][c]);
       const rawN = cross(du, dv);

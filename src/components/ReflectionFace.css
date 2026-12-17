@@ -1,0 +1,52 @@
+.reflection {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: #030303;
+  border-radius: 44px;
+  overflow: hidden;
+  animation: reflection-die 900ms steps(6) both;
+}
+
+@keyframes reflection-die {
+  from {
+    background: #fff;
+  }
+  20% {
+    background: #030303;
+  }
+}
+
+.reflection svg {
+  position: absolute;
+  bottom: 0;
+  width: 92%;
+  opacity: 0.62;
+  animation: reflection-surface 2.4s steps(8) 0.9s both;
+}
+
+@keyframes reflection-surface {
+  from {
+    opacity: 0;
+  }
+}
+
+.reflection-sheen {
+  z-index: 1;
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    135deg,
+    rgb(255 255 255 / 0.06) 0 22%,
+    transparent 22%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reflection,
+  .reflection svg {
+    animation: none;
+  }
+}
