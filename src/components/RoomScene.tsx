@@ -140,7 +140,13 @@ function RoomScene() {
     hoveredAnchor !== null && !feed.ended && hoverTimedOutFor !== hoveredAnchor;
 
   const story = useStory(feed, run, !entered, hoverPauseActive);
-  useStorySound(story, feed.ended);
+  useStorySound(story, {
+    entered,
+    ended: feed.ended,
+    pulls: feed.history.length,
+    look,
+    focus: hoveredAnchor,
+  });
   const { room } = story;
   const pulls = feed.history.length;
 

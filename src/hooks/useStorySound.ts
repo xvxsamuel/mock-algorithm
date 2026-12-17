@@ -1,30 +1,160 @@
 import { useEffect, useRef } from "react";
-import { play, setDarkness, unlockSound } from "./sound";
-import type { StoryState } from "./useStory";
+import { tvShareOf, tvStepsTaken } from "../algorithm/story";
+import { clamp, smoothstep } from "../scene/math";
+import {
+  hushOutside,
+  play,
+  preloadSound,
+  setListener,
+  setRoom,
+  SPOTS,
+  tvSpot,
+  unlockSound,
+} from "./sound";
+import type { Look } from "./useHutScene";
+import type { RoomMarkAnchor, StoryState } from "./useStory";
+
+/** What the sounds need to know that the storyboard does not. */
+type Scene = {
+  /** You have picked the phone up. */
+  entered: boolean;
+  ended: boolean;
+  /** Videos you have left behind. */
+  pulls: number;
+  look: Look;
+  /** The thing in the room you are looking at. */
+  focus: RoomMarkAnchor | null;
+};
 
 type Snapshot = {
-  dealt: number;
+  entered: boolean;
+  ended: boolean;
+  pulls: number;
+  /** It has started its file on you. */
+  tracking: boolean;
+  /** The pop-up on screen, and whether it is a red one. */
+  tag: string | null;
+  tagRed: boolean;
   doorStep: number;
   flyers: number;
-  tv: number;
+  lastFlyer: "ad" | "red" | null;
+  tvSteps: number;
   locks: number;
   eyes: boolean;
   scale: number | null;
   redTallies: number;
-  caseActive: boolean;
-  ended: boolean;
+  cases: boolean;
 };
 
+/** The camera outside turns to you over your first videos. */
+const CAMERA_TURNS = 6;
+/** The door opens in this many steps. The last one is the ending's. */
+const DOOR_STEPS = 4;
+
+/** The phone dies in your hand, and the room is all that is left. */
+function die(): void {
+  play("crt");
+  play("boom");
+  play("thump", { take: 0, gain: 2 });
+  // The room holds its breath. Then the candle goes out, and the door
+  // swings open the rest of the way.
+  play("puff", { at: SPOTS.candle, delay: 2.4 });
+  play("door", { at: SPOTS.door, take: DOOR_STEPS - 1, delay: 3.4 });
+}
+
+/** Plays what changed in the hut between two looks at it. */
+function cue(last: Snapshot, next: Snapshot): void {
+  const tv = tvSpot(tvShareOf(next.tvSteps - 1));
+
+  if ((next.entered && !last.entered) || (last.ended && !next.ended)) {
+    play("pickup");
+  }
+  if (next.ended && !last.ended) die();
+  // The TV switches to the real cases: once in the run, once at the end.
+  if (next.cases && !last.cases) {
+    play("static", { at: tv, take: 0 });
+    play("relay", { at: tv, delay: 0.02 });
+  }
+  if (next.ended || !next.entered) return;
+
+  if (next.pulls > last.pulls) {
+    if (next.pulls <= CAMERA_TURNS) {
+      play("servo", { at: SPOTS.camera, outside: true });
+    }
+    // One note in your file for every video you leave.
+    if (next.tracking) play("geiger", { delay: 0.25 });
+  }
+  if (next.tracking && !last.tracking) play("boot");
+  if (next.tag !== null && next.tag !== last.tag && next.tag !== "tracking") {
+    play("hud", next.tagRed ? { rate: 0.8, gain: 1.3 } : {});
+    if (next.tagRed) play("relay", { delay: 0.06 });
+  }
+
+  if (next.flyers > last.flyers) {
+    // Propaganda lands heavier than an ad.
+    play(
+      "paper",
+      next.lastFlyer === "red"
+        ? { at: SPOTS.doormat, rate: 0.78, gain: 1.3 }
+        : { at: SPOTS.doormat },
+    );
+  }
+  if (next.scale !== null && next.scale !== last.scale) {
+    play("chain", { at: SPOTS.scale });
+    play("clink", { at: SPOTS.scale, delay: 0.3 });
+  }
+  if (next.tvSteps > last.tvSteps) {
+    // Each step it is dragged closer: louder, and with less room around it.
+    const near = clamp((next.tvSteps - 1) / 4, 0, 1);
+    const echo = 0.45 - 0.3 * near;
+    const dragged = play("drag", {
+      at: tv,
+      take: next.tvSteps - 1,
+      gain: 0.75 + 0.5 * near,
+      echo,
+    });
+    play("thump", {
+      at: tv,
+      take: 1,
+      delay: Math.max(dragged - 0.3, 1),
+      gain: 0.6 + 0.6 * near,
+      echo,
+    });
+  }
+  if (next.doorStep > last.doorStep && next.doorStep < DOOR_STEPS) {
+    // A longer creak every time.
+    play("door", { at: SPOTS.door, take: next.doorStep - 1 });
+  }
+  if (next.redTallies > last.redTallies) {
+    // One gouge, or a flurry when many marks turn red at once.
+    const marks = Math.min(next.redTallies - last.redTallies, 3);
+    for (let i = 0; i < marks; i++) {
+      play("scratch", { at: SPOTS.tally, delay: i * 0.24, take: i });
+    }
+  }
+  if (next.eyes && !last.eyes) {
+    // Everything outside stops. Then something taps on the glass.
+    hushOutside(3.4);
+    play("knock", { at: SPOTS.window, delay: 3, echo: 0.5 });
+  }
+  for (let i = 0; i < next.locks - last.locks; i++) {
+    // Someone walks up outside, and a padlock snaps shut on the window.
+    const at = i * 1.2;
+    play("step", { at: SPOTS.yard, outside: true, delay: at });
+    play("step", { at: SPOTS.yard, outside: true, delay: at + 0.45 });
+    play("lock", { at: SPOTS.locks, delay: at + 0.95 });
+  }
+}
+
 /**
- * Plays spatialized diegetic sounds when the hut changes:
- * - Window / camera left (-0.55)
- * - Fire / stove left-mid (-0.30)
- * - TV / scale / door right (+0.45 to +0.65)
+ * Plays the hut's sounds: tells the mixer how the room is, and starts a
+ * sound whenever the storyboard changes something in it.
  */
-export function useStorySound(story: StoryState, ended: boolean): void {
+export function useStorySound(story: StoryState, scene: Scene): void {
   const before = useRef<Snapshot | null>(null);
 
   useEffect(() => {
+    preloadSound();
     const unlock = () => unlockSound();
     window.addEventListener("pointerdown", unlock);
     window.addEventListener("keydown", unlock);
@@ -35,17 +165,24 @@ export function useStorySound(story: StoryState, ended: boolean): void {
   }, []);
 
   const { room } = story;
+  const { entered, ended, focus } = scene;
+  const shown = story.showing.at(0);
   const now: Snapshot = {
-    dealt: story.tagsFired,
+    entered,
+    ended,
+    pulls: scene.pulls,
+    tracking: story.fired.tracking !== undefined,
+    tag: shown?.key ?? null,
+    tagRed: shown?.tone === "red",
     doorStep: Math.floor(room.doorStep),
     flyers: room.flyers.length,
-    tv: Math.round(room.tv * 100),
+    lastFlyer: room.flyers.at(-1) ?? null,
+    tvSteps: tvStepsTaken(room.tv),
     locks: room.locks,
     eyes: room.eyes,
     scale: room.scale,
     redTallies: room.tallyRed.filter(Boolean).length,
-    caseActive: room.caseIndex !== null,
-    ended,
+    cases: room.caseIndex !== null,
   };
   const key = JSON.stringify(now);
 
@@ -53,20 +190,36 @@ export function useStorySound(story: StoryState, ended: boolean): void {
     const next = JSON.parse(key) as Snapshot;
     const last = before.current;
     before.current = next;
-    if (last === null) return;
-    if (next.dealt > last.dealt) play("deal", 0);
-    if (next.doorStep > last.doorStep) play("creak", 0.65);
-    if (next.flyers > last.flyers) play("paper", 0.6);
-    if (next.tv > last.tv) play("scrape", 0.45);
-    if (next.locks > last.locks) play("lock", 0.55);
-    if (next.scale !== null && next.scale !== last.scale) play("clink", 0.55);
-    if (next.redTallies > last.redTallies) play("scratch", -0.2);
-    if (next.caseActive && !last.caseActive) play("flicker", 0.45);
-    if (next.eyes && !last.eyes) play("servo", -0.55);
-    if (next.ended && !last.ended) play("thud", 0);
+    if (last !== null) cue(last, next);
   }, [key]);
 
+  // The stove as the hut draws it (useHutScene), without the persona's tint.
+  const fire = ended
+    ? 0.03
+    : clamp(
+        Math.min(
+          0.12 + 0.88 * room.candle,
+          1 - 0.9 * smoothstep(0.1, 0.9, room.darkness),
+        ),
+        0.03,
+        1,
+      );
+  const { darkness, doorStep, tv, arcProgress } = room;
   useEffect(() => {
-    setDarkness(room.darkness);
-  }, [room.darkness]);
+    setRoom({
+      live: entered,
+      ended,
+      darkness,
+      fire,
+      door: doorStep,
+      tv,
+      arc: arcProgress,
+      focus,
+    });
+  }, [entered, ended, darkness, fire, doorStep, tv, arcProgress, focus]);
+
+  const { yaw, pitch } = scene.look;
+  useEffect(() => {
+    setListener(yaw, pitch);
+  }, [yaw, pitch]);
 }
