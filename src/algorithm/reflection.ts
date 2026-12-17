@@ -510,8 +510,8 @@ export function personaOf(metrics: ReflectionMetrics): Persona {
           ["LET PLAY TO THE END", pct(metrics.r_auto)],
           ["WATCHED PER VIDEO", pct(metrics.r_comp)],
           [
-            "VIDEOS YOU REACTED TO",
-            `${metrics.totalReactions} OF ${metrics.totalVideos}`,
+            "REACTED TO",
+            `${metrics.totalReactions} OF ${metrics.totalVideos} VIDEOS`,
           ],
         ],
         scores,
@@ -524,7 +524,7 @@ export function personaOf(metrics: ReflectionMetrics): Persona {
         why: [
           ["TIME ON ANGRY VIDEOS", pct(metrics.h_watch)],
           ["RABBIT HOLE", formatRungHeld(metrics.p_held)],
-          ["OPENED THE COMMENTS", times(metrics.commentsOpenedCount)],
+          ["OPENED COMMENTS", times(metrics.commentsOpenedCount)],
         ],
         scores,
       };
@@ -559,9 +559,9 @@ export function personaOf(metrics: ReflectionMetrics): Persona {
         name: "THE SKIMMER",
         line: "You moved on from most videos before they had really started.",
         why: [
-          ["SKIPPED WITHIN 2 SECONDS", pct(metrics.r_skip)],
+          ["SKIPPED IN 2 SECONDS", pct(metrics.r_skip)],
           ["VIDEOS A MINUTE", metrics.videosPerMin.toFixed(1)],
-          ["IT TRIED TO KEEP YOU", times(metrics.organicRescues)],
+          ["TRIED TO KEEP YOU", times(metrics.organicRescues)],
         ],
         scores,
       };
@@ -572,10 +572,7 @@ export function personaOf(metrics: ReflectionMetrics): Persona {
         line: "You kept rewatching the same videos instead of moving on.",
         why: [
           ["VIDEOS REWATCHED", `${metrics.trueLoopCount}`],
-          [
-            "LONGEST REWATCH",
-            `${metrics.maxWatchRatio.toFixed(1)} TIMES ITS LENGTH`,
-          ],
+          ["LONGEST REWATCH", `${metrics.maxWatchRatio.toFixed(1)} TIMES`],
           ["SCROLLED BACK", times(metrics.revisitCount)],
         ],
         scores,
@@ -587,11 +584,11 @@ export function personaOf(metrics: ReflectionMetrics): Persona {
         line: "You skipped what it pushed at you, and it wrote that down too.",
         why: [
           [
-            "POLITICAL VIDEOS SKIPPED",
+            "POLITICS SKIPPED",
             `${metrics.pushSkippedCount} OF ${metrics.pushCount}`,
           ],
           ["ADS SKIPPED", pct(metrics.k_ad)],
-          ["TAPPED NOT INTERESTED", times(metrics.notInterestedCount)],
+          ["NOT INTERESTED", times(metrics.notInterestedCount)],
         ],
         scores,
       };
