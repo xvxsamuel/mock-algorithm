@@ -5,7 +5,8 @@
  *
  *   - the room: each thing sounds from where it stands in the hut, turns
  *     with your head, and echoes in the same small room;
- *   - outside: birds, steps and the camera, dulled by the window glass;
+ *   - outside: birds in the trees, the wind around all four walls, and
+ *     steps and the camera dulled by the window glass;
  *   - the system: the feed's own machinery and the phone dying, dry and in
  *     the middle of your head, like the HUD.
  *
@@ -14,13 +15,14 @@
  * sets how loud each one is. The wall clock ticks on its own. Everything
  * else is a single sound started with `play`.
  *
- * Every loudness is in LEVELS and `mix` below, to tune by ear.
+ * Every loudness is in LEVELS and `balance` below, to tune by ear.
  */
 
 import {
   CAMERA_POLE,
   CLOCK,
   DOOR,
+  EAVE,
   EYE,
   HALF_DEPTH,
   HALF_WIDTH,
@@ -58,34 +60,40 @@ export type SoundName =
   | "tick"
   | "tock";
 
-/** How loud each sound is next to the others. The files all come at the
-    same loudness, so these are the mix: what happens often is quiet, what
-    happens once is loud. */
+/** How loud each sound is next to the others. Every file sounds as loud as
+    every other (scripts/sound-pipeline/build.py sees to that), so these
+    numbers are the mix, loudest first. Twice a number is clearly louder
+    (6 dB); a tenth more is about the smallest step you can hear. What
+    happens once is loud, what happens often is quiet. */
 const LEVELS: Record<SoundName, number> = {
-  pickup: 0.5,
-  paper: 0.4,
-  chain: 0.5,
-  clink: 0.3,
-  drag: 0.6,
-  thump: 0.6,
-  door: 0.6,
-  scratch: 0.4,
-  knock: 0.45,
-  lock: 0.5,
-  puff: 0.5,
-  ember: 0.6,
-  creak: 0.4,
-  servo: 0.8,
-  step: 0.5,
-  boot: 0.35,
-  hud: 0.3,
-  relay: 0.4,
-  geiger: 0.25,
-  static: 0.3,
-  crt: 0.7,
-  boom: 2,
-  tick: 0.3,
-  tock: 0.3,
+  // The phone dies.
+  boom: 5,
+  crt: 3.1,
+  // What happens in the room and at the window, to be noticed.
+  servo: 2.8,
+  knock: 2.25,
+  drag: 2.25,
+  door: 2,
+  thump: 1.8,
+  lock: 1.8,
+  step: 1.8,
+  pickup: 1.6,
+  paper: 1.55,
+  boot: 1.55,
+  static: 1.4,
+  puff: 1.4,
+  // Small things.
+  chain: 1.3,
+  scratch: 1.25,
+  creak: 1.1,
+  clink: 1,
+  hud: 1,
+  // What keeps coming back.
+  ember: 0.8,
+  relay: 0.75,
+  tick: 0.75,
+  tock: 0.75,
+  geiger: 0.45,
 };
 
 type LoopName = "fire" | "birds" | "wind" | "whistle" | "rumble" | "hum";
@@ -102,6 +110,8 @@ const LOOP_NAMES: readonly LoopName[] = [
 /** Where things sound from, in the hut's own units (scene/layout.ts). */
 export const SPOTS = {
   stove: [STOVE[0] + 60, 170, STOVE[2]],
+  /** The flue above the stove, where the wind rumbles. */
+  chimney: [STOVE[0], EAVE, STOVE[2]],
   clock: CLOCK,
   window: [
     (WINDOW.x0 + WINDOW.x1) / 2,
@@ -111,8 +121,10 @@ export const SPOTS = {
   /** The padlocks, down the left side of the window frame. */
   locks: [WINDOW.x0, 520, -HALF_DEPTH + 20],
   camera: CAMERA_POLE.headAt,
-  /** The trees, and the gravel under the window. */
-  trees: [(WINDOW.x0 + WINDOW.x1) / 2, 700, -HALF_DEPTH - 900],
+  /** The trees, to the left and to the right of the window. */
+  treesLeft: [(WINDOW.x0 + WINDOW.x1) / 2 - 1100, 700, -HALF_DEPTH - 900],
+  treesRight: [(WINDOW.x0 + WINDOW.x1) / 2 + 1100, 700, -HALF_DEPTH - 900],
+  /** The gravel under the window. */
   yard: [WINDOW.x0 + 120, 120, -HALF_DEPTH - 260],
   door: [HALF_WIDTH, 380, (DOOR.z0 + DOOR.z1) / 2],
   /** Where the flyers come in under the door. */
@@ -123,6 +135,18 @@ export const SPOTS = {
   /** The candle on the shelf (CANDLE in scene/hut.ts). */
   candle: [-150, 560, -HALF_DEPTH + 50],
 } as const satisfies Record<string, Vec3>;
+
+/** How far outside the walls the wind is heard from. */
+const OUT = 550;
+
+/** Outside the hut's four corners: front left and front right, then back
+    right and back left. */
+const CORNERS: readonly Vec3[] = [
+  [-HALF_WIDTH - OUT, EAVE, -HALF_DEPTH - OUT],
+  [HALF_WIDTH + OUT, EAVE, -HALF_DEPTH - OUT],
+  [HALF_WIDTH + OUT, EAVE, HALF_DEPTH + OUT],
+  [-HALF_WIDTH - OUT, EAVE, HALF_DEPTH + OUT],
+];
 
 /** The TV's speaker, when the TV has come `share` of the way to you. */
 export function tvSpot(share: number): Vec3 {
@@ -152,21 +176,32 @@ export type RoomMix = {
 
 type Loop = {
   seconds: number;
-  /** Where it stands; null is all around you. */
-  at: Vec3 | null;
+  /** Where it stands. Two places are where the left and the right side of
+      a stereo file stand. Four are two such pairs, each playing its own
+      stretch of the file: a sound that is all around you. */
+  at: Vec3 | readonly Vec3[];
   via: "room" | "glass" | "outdoors";
   /** How much of it the room echoes. */
   echo: number;
+  /** What gets through of its highs, in Hz. Left out: all of them. */
+  tone?: number;
 };
 
 /** `seconds` is how long each loop's file repeats after (`loop=` in
-    scripts/sound-pipeline/build.py). */
+    scripts/sound-pipeline/build.py). The birds are softened by the glass
+    less than the steps are: their song is all highs. */
 const LOOPS: Record<LoopName, Loop> = {
   fire: { seconds: 20, at: SPOTS.stove, via: "room", echo: 0.3 },
-  birds: { seconds: 26, at: SPOTS.trees, via: "glass", echo: 0 },
-  wind: { seconds: 30, at: null, via: "outdoors", echo: 0 },
+  birds: {
+    seconds: 60,
+    at: [SPOTS.treesLeft, SPOTS.treesRight],
+    via: "outdoors",
+    echo: 0,
+    tone: 4500,
+  },
+  wind: { seconds: 30, at: CORNERS, via: "outdoors", echo: 0 },
   whistle: { seconds: 30, at: SPOTS.door, via: "outdoors", echo: 0 },
-  rumble: { seconds: 20, at: null, via: "outdoors", echo: 0 },
+  rumble: { seconds: 20, at: SPOTS.chimney, via: "outdoors", echo: 0 },
   hum: { seconds: 4, at: tvSpot(0), via: "room", echo: 0.2 },
 };
 
@@ -386,21 +421,39 @@ function guard(ctx: AudioContext): AudioNode {
   return shrink;
 }
 
+function isSpread(at: Vec3 | readonly Vec3[]): at is readonly Vec3[] {
+  return typeof at[0] !== "number";
+}
+
 function startLoop(made: Rig, name: LoopName): void {
   const { ctx } = made;
   const plan = LOOPS[name];
   const { level, tone } = made.loops[name];
   tone.type = "lowpass";
-  tone.frequency.value = 18_000;
+  tone.frequency.value = plan.tone ?? 18_000;
   level.gain.value = 0;
   tone.connect(level);
-  if (plan.at === null) {
+  // What the file plays into: once for a sound in one place, and once for
+  // every two places of a sound that is spread out.
+  const inputs: AudioNode[] = [];
+  if (isSpread(plan.at)) {
+    for (let first = 0; first < plan.at.length; first += 2) {
+      // The file's left side from the one place, its right from the next.
+      const sides = ctx.createChannelSplitter(2);
+      plan.at.slice(first, first + 2).forEach((at, side) => {
+        const place = placed(ctx, at);
+        sides.connect(place, side);
+        place.connect(tone);
+      });
+      inputs.push(sides);
+    }
     level.connect(made[plan.via]);
   } else {
     const place = placed(ctx, plan.at);
     level.connect(place);
     place.connect(made[plan.via]);
     if (name === "hum") made.hum = place;
+    inputs.push(tone);
   }
   if (plan.echo > 0) {
     const send = ctx.createGain();
@@ -410,14 +463,20 @@ function startLoop(made: Rig, name: LoopName): void {
   }
   void takesOf(ctx, `bed-${name}`).then(([buffer]) => {
     if (buffer === undefined) return;
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.loop = true;
-    source.loopStart = LOOP_PAD / 2;
-    source.loopEnd = LOOP_PAD / 2 + plan.seconds;
-    source.connect(tone);
     // Anywhere in the loop, so no two runs start on the same gust.
-    source.start(0, LOOP_PAD / 2 + Math.random() * plan.seconds);
+    const from = Math.random() * plan.seconds;
+    inputs.forEach((input, copy) => {
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.loop = true;
+      source.loopStart = LOOP_PAD / 2;
+      source.loopEnd = LOOP_PAD / 2 + plan.seconds;
+      source.connect(input);
+      // Each copy as far through the loop from the others as it can be, so
+      // no two places ever play the same gust.
+      const ahead = (copy / inputs.length) * plan.seconds;
+      source.start(0, LOOP_PAD / 2 + ((from + ahead) % plan.seconds));
+    });
   });
 }
 
@@ -511,37 +570,39 @@ function balance(made: Rig): void {
   aim(ctx, made.outdoors.gain, hushed ? 0.05 : 1, hushed ? 0.5 : 2.5);
 
   // Birds while there is daylight; the wind takes over as it gets dark.
+  // (Each of their places reaches both ears, so they need less than the
+  // other loops for the same loudness: the more places, the less.)
   aim(
     ctx,
     loops.birds.level.gain,
-    0.4 * (1 - smoothstep(0.08, 0.45, darkness)) * near("window"),
+    0.32 * (1 - smoothstep(0.08, 0.45, darkness)) * near("window"),
     2,
   );
   aim(
     ctx,
     loops.wind.level.gain,
-    0.4 * smoothstep(0.12, 0.9, darkness) * near("window"),
+    0.2 * smoothstep(0.12, 0.9, darkness) * near("window"),
     2,
   );
-  aim(ctx, loops.rumble.level.gain, 0.6 * darkness ** 1.6, 2);
+  aim(ctx, loops.rumble.level.gain, 0.48 * darkness ** 1.6, 2);
   // It whistles through the door as far as the door stands open.
   aim(
     ctx,
     loops.whistle.level.gain,
-    0.45 * (mix.door / 4) ** 1.2 * near("door"),
+    0.48 * (mix.door / 4) ** 1.2 * near("door"),
     2,
   );
   // The fire gets quieter and duller as it burns down.
   aim(
     ctx,
     loops.fire.level.gain,
-    0.32 * (0.15 + 0.85 * fire) * near("fire"),
+    0.36 * (0.15 + 0.85 * fire) * near("fire"),
     2,
   );
   aim(ctx, loops.fire.tone.frequency, 2500 + 9000 * fire, 2);
   // The TV hums from the start, far off and muffled. Each step closer it
   // is louder and sharper.
-  aim(ctx, loops.hum.level.gain, (0.05 + 0.45 * tv ** 1.2) * near("tv"), 2);
+  aim(ctx, loops.hum.level.gain, (0.06 + 0.51 * tv ** 1.2) * near("tv"), 2);
   aim(ctx, loops.hum.tone.frequency, 900 + 7000 * tv, 2);
   if (made.hum !== null) {
     const at = tvSpot(tv);
