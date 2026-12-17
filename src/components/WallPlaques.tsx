@@ -32,7 +32,7 @@ const MARKS: Record<RoomMarkAnchor, MarkSpec> = {
   window: {
     at: [-512, 562, -905],
     size: [190, 110],
-    label: "The window: how well it knows you",
+    label: "The window: how well the feed knows you",
   },
   fire: {
     at: [STOVE[0] + 30, 140, STOVE[2] + 10],

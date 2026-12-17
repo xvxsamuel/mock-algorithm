@@ -167,22 +167,19 @@ export function tvLightFor(
   report: NewsReport,
   decay: number,
   night: number,
-  time: number,
 ): Vec3 {
   const cold: Vec3 = [0.64, 0.84, 1.06];
   const bleak: Vec3 = [0.58, 0.68, 0.98];
   const alert: Vec3 = [1.14, 0.3, 0.34];
 
   const base = mix(cold, bleak, report.severity);
-  // Late-stage breaking reports breathe gently toward red with the chyron.
-  const pulse =
-    report.severity > 0.55
-      ? (0.5 + 0.5 * Math.sin(time * 1.4)) * (report.severity - 0.5) * 0.55
-      : 0;
-  const tint = mix(base, alert, clamp(pulse, 0, 0.4));
-  // Subtle slow CRT drift rather than rapid strobing, so quantized walls stay calm.
-  const hum =
-    1 + 0.012 * Math.sin(time * 1.9) + 0.008 * Math.sin(time * 3.7 + 1.4);
+  // Late-stage breaking reports lean toward red. The light holds steady for
+  // as long as a report is up: the walls are drawn in a few shades with dots
+  // between them, so a light that pulsed, however slowly, made the dots on
+  // every wall it reached flip back and forth.
+  const lean =
+    report.severity > 0.55 ? 0.5 * (report.severity - 0.5) * 0.55 : 0;
+  const tint = mix(base, alert, clamp(lean, 0, 0.4));
   const dark = clamp(
     night * 0.72 + Math.pow(clamp(decay, 0, 1), 1.35) * 0.45,
     0,
@@ -190,11 +187,7 @@ export function tvLightFor(
   );
   const eased = dark * dark * (3 - 2 * dark);
   const strength = lerp(0.09, 1.95, eased);
-  return [
-    tint[0] * strength * hum,
-    tint[1] * strength * hum,
-    tint[2] * strength * hum,
-  ];
+  return [tint[0] * strength, tint[1] * strength, tint[2] * strength];
 }
 
 export function createTvScreen(): TvScreen {

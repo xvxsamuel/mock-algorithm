@@ -89,7 +89,7 @@ function MirrorEnd({
   return (
     <section
       className={exploring ? "mirror is-exploring" : "mirror"}
-      aria-label="What it built of you"
+      aria-label="What the feed built of you"
     >
       <ScanLayer
         tags={exploring ? [] : [became, ...tags].slice(0, shown)}

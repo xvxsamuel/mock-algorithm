@@ -28,9 +28,11 @@ import {
   type Vec3,
 } from "../scene/math";
 import {
+  COARSEST,
   createHutLoader,
   createHutRenderer,
   hutPixel,
+  type HutFrame,
   type HutLoader,
   type HutRenderer,
 } from "../scene/renderer";
@@ -142,6 +144,12 @@ const TIP_EASE = 45;
 const READY_AFTER = 2;
 /** Never stall startup if web fonts take too long to settle. */
 const FONTS_TIMEOUT_MS = 1000;
+/** A frame that takes the graphics card longer than this, in milliseconds,
+    is too much for it: later, darker frames take a third as long again, the
+    page itself has to be drawn too, and a card with no time left over makes
+    the whole computer stutter. The hut is then drawn coarser (see
+    COARSEST). */
+const HEAVY_FRAME_MS = 14;
 
 /** Where the scan tags point on the TV, in its own space: the middle of the
     set. */
@@ -196,6 +204,10 @@ export function useHutScene(
     let setupDone = false;
     let drawn = 0;
     let logoPaintFrames = 0;
+    let settling = false;
+    /** How many steps coarser than usual the hut is drawn (see
+        HEAVY_FRAME_MS). */
+    let coarser = 0;
     let lastProgress = -1;
     const reportProgress = (value: number) => {
       const clamped = clamp(value, 0, 1);
@@ -234,7 +246,7 @@ export function useHutScene(
     const sizeDots = () => {
       if (width < 1 || height < 1) return;
       const shown = ((PHONE.height / PHONE_PIXELS) * FOCAL * height) / 2 / ARM;
-      const dot = hutPixel(width, height) / shown;
+      const dot = hutPixel(width, height, coarser) / shown;
       phoneElement.style.setProperty("--room-dot", `${dot.toFixed(2)}px`);
     };
     sizeDots();
@@ -312,7 +324,16 @@ export function useHutScene(
         if (loader === null) {
           loader = createHutLoader(canvasElement);
         }
+        // A piece of setup can hold the page up for a moment. The frame
+        // after one that got somewhere is left free, so the loading screen
+        // shows how far it has come before the next piece starts.
+        if (settling) {
+          settling = false;
+          return;
+        }
+        const was = loader.progress();
         const finished = loader.step(false);
+        settling = loader.progress() > was;
         reportProgress(1 / 12 + loader.progress() * (9 / 12));
         if (!finished) return;
         setupDone = true;
@@ -469,7 +490,7 @@ export function useHutScene(
       ];
       const extraW = room.eyes ? foreshadow.extraWatchers : 0;
 
-      renderer?.draw({
+      const picture: HutFrame = {
         width,
         height,
         view,
@@ -499,7 +520,9 @@ export function useHutScene(
         time: beat,
         tv,
         push: want.push,
-      });
+        coarser,
+      };
+      renderer?.draw(picture);
 
       // The scan tags' marks on things in the room: put where the
       // hut has them, at the size they are at that distance.
@@ -517,7 +540,27 @@ export function useHutScene(
       if (drawn < READY_AFTER) {
         drawn += 1;
         reportProgress((10 + drawn) / 12);
-        if (drawn === READY_AFTER) latest.current.onReady();
+        if (drawn === READY_AFTER) {
+          // Before the hut is shown: see how the graphics card copes with
+          // it, and draw it coarser if it cannot. The quickest of a few
+          // tries counts, so that a busy moment does not.
+          while (renderer !== null && coarser < COARSEST) {
+            const frameMs = Math.min(
+              renderer.cost(picture),
+              renderer.cost(picture),
+              renderer.cost(picture),
+            );
+            if (frameMs <= HEAVY_FRAME_MS) break;
+            coarser += 1;
+            picture.coarser = coarser;
+            renderer.draw(picture);
+            console.info(
+              `Hut: a frame took the graphics card ${frameMs.toFixed(1)} ms, so it is drawn coarser (step ${coarser} of ${COARSEST}).`,
+            );
+          }
+          sizeDots();
+          latest.current.onReady();
+        }
       }
     };
     request = requestAnimationFrame(frame);

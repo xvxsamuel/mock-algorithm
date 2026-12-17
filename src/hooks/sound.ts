@@ -1,272 +1,725 @@
 /*
- * The hut's diegetic sounds. Synthesized in the browser with Web Audio API
- * plus StereoPannerNode spatial positioning (window left = -0.55, TV right =
- * +0.50, door right = +0.65, scale right = +0.55). Drop a real clip into
- * src/assets/sounds/<name>.mp3 to override any synth.
+ * The hut's sounds. All of them are real recordings (who made each one is
+ * in src/assets/sounds/CREDITS.md), played through one mixer in three
+ * layers:
+ *
+ *   - the room: each thing sounds from where it stands in the hut, turns
+ *     with your head, and echoes in the same small room;
+ *   - outside: birds, steps and the camera, dulled by the window glass;
+ *   - the system: the feed's own machinery and the phone dying, dry and in
+ *     the middle of your head, like the HUD.
+ *
+ * Six loops run all the time (fire, birds, wind, the whistle at the door,
+ * a low rumble and the TV's hum) and `setRoom` says how the hut is, which
+ * sets how loud each one is. The wall clock ticks on its own. Everything
+ * else is a single sound started with `play`.
+ *
+ * Every loudness is in LEVELS and `mix` below, to tune by ear.
  */
 
-export type SoundName =
-  | "creak"
-  | "paper"
-  | "hammer"
-  | "whoosh"
-  | "flicker"
-  | "deal"
-  | "lock"
-  | "thud"
-  | "scrape"
-  | "servo"
-  | "clink"
-  | "scratch"
-  | "ember";
+import {
+  CAMERA_POLE,
+  CLOCK,
+  DOOR,
+  EYE,
+  HALF_DEPTH,
+  HALF_WIDTH,
+  STOVE,
+  TALLY,
+  tvPoseAt,
+  WINDOW,
+} from "../scene/layout";
+import { lerp, radians, smoothstep, type Vec3 } from "../scene/math";
+import type { RoomMarkAnchor } from "./useStory";
 
-const CLIPS = import.meta.glob<string>("../assets/sounds/*.{mp3,ogg,wav}", {
+export type SoundName =
+  | "pickup"
+  | "paper"
+  | "chain"
+  | "clink"
+  | "drag"
+  | "thump"
+  | "door"
+  | "scratch"
+  | "knock"
+  | "lock"
+  | "puff"
+  | "ember"
+  | "creak"
+  | "servo"
+  | "step"
+  | "boot"
+  | "hud"
+  | "relay"
+  | "geiger"
+  | "static"
+  | "crt"
+  | "boom"
+  | "tick"
+  | "tock";
+
+/** How loud each sound is next to the others. The files all come at the
+    same loudness, so these are the mix: what happens often is quiet, what
+    happens once is loud. */
+const LEVELS: Record<SoundName, number> = {
+  pickup: 0.5,
+  paper: 0.4,
+  chain: 0.5,
+  clink: 0.3,
+  drag: 0.6,
+  thump: 0.6,
+  door: 0.6,
+  scratch: 0.4,
+  knock: 0.45,
+  lock: 0.5,
+  puff: 0.5,
+  ember: 0.6,
+  creak: 0.4,
+  servo: 0.8,
+  step: 0.5,
+  boot: 0.35,
+  hud: 0.3,
+  relay: 0.4,
+  geiger: 0.25,
+  static: 0.3,
+  crt: 0.7,
+  boom: 2,
+  tick: 0.3,
+  tock: 0.3,
+};
+
+type LoopName = "fire" | "birds" | "wind" | "whistle" | "rumble" | "hum";
+
+const LOOP_NAMES: readonly LoopName[] = [
+  "fire",
+  "birds",
+  "wind",
+  "whistle",
+  "rumble",
+  "hum",
+];
+
+/** Where things sound from, in the hut's own units (scene/layout.ts). */
+export const SPOTS = {
+  stove: [STOVE[0] + 60, 170, STOVE[2]],
+  clock: CLOCK,
+  window: [
+    (WINDOW.x0 + WINDOW.x1) / 2,
+    (WINDOW.y0 + WINDOW.y1) / 2,
+    -HALF_DEPTH,
+  ],
+  /** The padlocks, down the left side of the window frame. */
+  locks: [WINDOW.x0, 520, -HALF_DEPTH + 20],
+  camera: CAMERA_POLE.headAt,
+  /** The trees, and the gravel under the window. */
+  trees: [(WINDOW.x0 + WINDOW.x1) / 2, 700, -HALF_DEPTH - 900],
+  yard: [WINDOW.x0 + 120, 120, -HALF_DEPTH - 260],
+  door: [HALF_WIDTH, 380, (DOOR.z0 + DOOR.z1) / 2],
+  /** Where the flyers come in under the door. */
+  doormat: [HALF_WIDTH - 70, 10, (DOOR.z0 + DOOR.z1) / 2],
+  /** The brass scale on the side table (SCALE_AT in scene/hut.ts). */
+  scale: [815, 250, -765],
+  tally: [TALLY.x + TALLY.gap, TALLY.y - 40, -HALF_DEPTH],
+  /** The candle on the shelf (CANDLE in scene/hut.ts). */
+  candle: [-150, 560, -HALF_DEPTH + 50],
+} as const satisfies Record<string, Vec3>;
+
+/** The TV's speaker, when the TV has come `share` of the way to you. */
+export function tvSpot(share: number): Vec3 {
+  const { at } = tvPoseAt(share);
+  return [at[0], 330, at[2]];
+}
+
+/** How the hut is right now. The loops and the clock follow it. */
+export type RoomMix = {
+  /** False until you pick the phone up: the room is silent. */
+  live: boolean;
+  /** The phone has died. */
+  ended: boolean;
+  /** 0 (a sunny afternoon) to 1 (night). */
+  darkness: number;
+  /** How much fire is left in the stove, 1 to 0. */
+  fire: number;
+  /** How far the door has opened, 0 to 4. */
+  door: number;
+  /** How far the TV has come towards you, 0 to 1. */
+  tv: number;
+  /** How far through the run you are, 0 to 1. */
+  arc: number;
+  /** The thing in the room you are looking at: it comes forward. */
+  focus: RoomMarkAnchor | null;
+};
+
+type Loop = {
+  seconds: number;
+  /** Where it stands; null is all around you. */
+  at: Vec3 | null;
+  via: "room" | "glass" | "outdoors";
+  /** How much of it the room echoes. */
+  echo: number;
+};
+
+/** `seconds` is how long each loop's file repeats after (`loop=` in
+    scripts/sound-pipeline/build.py). */
+const LOOPS: Record<LoopName, Loop> = {
+  fire: { seconds: 20, at: SPOTS.stove, via: "room", echo: 0.3 },
+  birds: { seconds: 26, at: SPOTS.trees, via: "glass", echo: 0 },
+  wind: { seconds: 30, at: null, via: "outdoors", echo: 0 },
+  whistle: { seconds: 30, at: SPOTS.door, via: "outdoors", echo: 0 },
+  rumble: { seconds: 20, at: null, via: "outdoors", echo: 0 },
+  hum: { seconds: 4, at: tvSpot(0), via: "room", echo: 0.2 },
+};
+
+/** Each loop's file has this much of the loop again at both ends, so the
+    silence an mp3 starts and ends with is never in the part that repeats.
+    The same as LOOP_PAD in scripts/sound-pipeline/build.py. */
+const LOOP_PAD = 0.5;
+
+const MASTER = 0.8;
+/** How loud the room's echo is, and how much of a sound is sent to it. */
+const ECHO = 0.8;
+const ECHO_SEND = 0.35;
+/** What the window glass lets through, in Hz. */
+const GLASS_HZ = 3000;
+/** The room, next to the phone: while you scroll, while you look at
+    something in it, and once the phone is dead. */
+const ROOM_SCROLLING = 1;
+const ROOM_LOOKING = 1.6;
+const ROOM_AFTER = 1.5;
+/** How long the room holds its breath when the phone dies. */
+const END_HUSH_MS = 1600;
+/** The clock ticks faster as you go, like its hands on the wall: by the
+    end of the run a second lasts this much of one. 1 keeps it steady. */
+const CLOCK_RUSH = 0.72;
+/** A sound asked for before its file was ready is dropped if this late. */
+const LATE = 1.5;
+
+type Shot = {
+  /** Where in the hut it comes from. Leave out for a sound in your own
+      hands or in the HUD: dry, in the middle. */
+  at?: Vec3;
+  /** On top of the sound's own level. */
+  gain?: number;
+  /** Seconds from now. */
+  delay?: number;
+  /** Above 1 is faster and higher. */
+  rate?: number;
+  /** Which recording of it (from 0). Left out, any but the last one. */
+  take?: number;
+  /** Outside the window: dulled by the glass, with no echo. */
+  outside?: boolean;
+  /** How much the room echoes it. */
+  echo?: number;
+};
+
+type Rig = {
+  ctx: AudioContext;
+  master: GainNode;
+  room: GainNode;
+  outdoors: GainNode;
+  glass: BiquadFilterNode;
+  system: GainNode;
+  echo: ConvolverNode;
+  clock: GainNode;
+  loops: Record<LoopName, { level: GainNode; tone: BiquadFilterNode }>;
+  hum: PannerNode | null;
+};
+
+// As files of their own, however small: none of them is needed before the
+// first click, so none should be packed into the page's script.
+const FILES = import.meta.glob<string>("../assets/sounds/*.mp3", {
   eager: true,
-  query: "?url",
+  query: "?no-inline",
   import: "default",
 });
 
-function clipFor(name: SoundName): string | null {
-  for (const [path, url] of Object.entries(CLIPS)) {
-    const file = path.split("/").pop() ?? "";
-    if (file.replace(/\.[a-z0-9]+$/, "") === name) return url;
-  }
-  return null;
+/** "door-2.mp3" is the second recording of "door". */
+function filesOf(name: string): string[] {
+  return Object.entries(FILES)
+    .filter(([path]) => {
+      const file = (path.split("/").pop() ?? "").replace(/\.mp3$/, "");
+      return file === name || file.replace(/-\d+$/, "") === name;
+    })
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, url]) => url);
 }
 
-let context: AudioContext | null = null;
-let master: GainNode | null = null;
-let drone: { gain: GainNode; filter: BiquadFilterNode } | null = null;
+let rig: Rig | null = null;
 let muted = false;
+let mix: RoomMix = {
+  live: false,
+  ended: false,
+  darkness: 0,
+  fire: 1,
+  door: 0,
+  tv: 0,
+  arc: 0,
+  focus: null,
+};
+let look = { yaw: 0, pitch: -18 };
+/** When the phone died, and until when the outside holds still (ms). */
+let endedAt: number | null = null;
+let hushUntil = 0;
+/** The clock: when the next tick is due (audio time), and which it is. */
+let nextTick = 0;
+let tock = false;
+/** When the next ember pops and the next timber creaks (ms). */
+let nextEmber = 0;
+let nextCreak = 0;
 
-/** Starts audio. Browsers only allow it after a click or a key (e.g. PICK UP PHONE). */
-export function unlockSound(): void {
-  if (context !== null) {
-    if (context.state === "suspended") void context.resume();
+const downloads = new Map<string, Promise<ArrayBuffer | null>>();
+const decoding = new Map<string, Promise<AudioBuffer[]>>();
+const ready = new Map<string, AudioBuffer[]>();
+const lastTake = new Map<string, number>();
+
+function download(url: string): Promise<ArrayBuffer | null> {
+  let wait = downloads.get(url);
+  if (wait === undefined) {
+    wait = fetch(url)
+      .then((response) => (response.ok ? response.arrayBuffer() : null))
+      .catch(() => null);
+    downloads.set(url, wait);
+  }
+  return wait;
+}
+
+/** Starts downloading every sound, so they are there by the first click. */
+export function preloadSound(): void {
+  for (const url of Object.values(FILES)) void download(url);
+}
+
+/** Every recording of a sound, ready to play. */
+function takesOf(ctx: AudioContext, name: string): Promise<AudioBuffer[]> {
+  let wait = decoding.get(name);
+  if (wait === undefined) {
+    wait = Promise.all(
+      filesOf(name).map(async (url) => {
+        const data = await download(url);
+        if (data === null) return null;
+        try {
+          return await ctx.decodeAudioData(data);
+        } catch {
+          return null;
+        }
+      }),
+    ).then((list) => {
+      const takes = list.filter((take): take is AudioBuffer => take !== null);
+      ready.set(name, takes);
+      return takes;
+    });
+    decoding.set(name, wait);
+  }
+  return wait;
+}
+
+/** Puts a sound at a place in the hut, for your two ears. How loud it is
+    stays ours to set: the distance only changes where it comes from. */
+function placed(ctx: AudioContext, at: Vec3): PannerNode {
+  const node = ctx.createPanner();
+  node.panningModel = "HRTF";
+  node.rolloffFactor = 0;
+  node.positionX.value = at[0];
+  node.positionY.value = at[1];
+  node.positionZ.value = at[2];
+  return node;
+}
+
+const aimedAt = new WeakMap<AudioParam, number>();
+
+/** Glides a dial to `value`, most of the way there after `seconds`. */
+function aim(
+  ctx: AudioContext,
+  param: AudioParam,
+  value: number,
+  seconds: number,
+): void {
+  // Asked many times a second: only a new value is worth a new glide.
+  if (Math.abs((aimedAt.get(param) ?? NaN) - value) < 1e-4) return;
+  aimedAt.set(param, value);
+  param.setTargetAtTime(value, ctx.currentTime, seconds / 3);
+}
+
+function turnHead(made: Rig): void {
+  const { ctx } = made;
+  const ear = ctx.listener;
+  const yaw = radians(look.yaw);
+  const pitch = radians(look.pitch);
+  const x = Math.sin(yaw) * Math.cos(pitch);
+  const y = Math.sin(pitch);
+  const z = -Math.cos(yaw) * Math.cos(pitch);
+  // Older Firefox has only the call, not the dials.
+  if (ear.forwardX === undefined) {
+    ear.setPosition(EYE[0], EYE[1], EYE[2]);
+    ear.setOrientation(x, y, z, 0, 1, 0);
     return;
   }
-  const Ctor = window.AudioContext;
-  if (typeof Ctor !== "function") return;
-  context = new Ctor();
-  master = context.createGain();
-  master.gain.value = muted ? 0 : 0.7;
-  master.connect(context.destination);
-  startDrone(context, master);
+  ear.positionX.value = EYE[0];
+  ear.positionY.value = EYE[1];
+  ear.positionZ.value = EYE[2];
+  aim(ctx, ear.forwardX, x, 0.15);
+  aim(ctx, ear.forwardY, y, 0.15);
+  aim(ctx, ear.forwardZ, z, 0.15);
+}
+
+/** The last thing before the speakers. Sounds that land on the same
+    moment can add up to more than the speakers take: this rounds such a
+    peak off instead of letting it crackle. Anything quieter passes as is. */
+function guard(ctx: AudioContext): AudioNode {
+  const SOFT = 0.6;
+  const REACH = 2;
+  const curve = new Float32Array(1025);
+  for (let i = 0; i < curve.length; i++) {
+    const x = ((i / (curve.length - 1)) * 2 - 1) * REACH;
+    const over = Math.abs(x) - SOFT;
+    curve[i] =
+      over <= 0
+        ? x
+        : Math.sign(x) * (SOFT + (1 - SOFT) * Math.tanh(over / (1 - SOFT)));
+  }
+  const shrink = ctx.createGain();
+  shrink.gain.value = 1 / REACH;
+  const shaper = ctx.createWaveShaper();
+  shaper.curve = curve;
+  shaper.oversample = "2x";
+  shrink.connect(shaper);
+  shaper.connect(ctx.destination);
+  return shrink;
+}
+
+function startLoop(made: Rig, name: LoopName): void {
+  const { ctx } = made;
+  const plan = LOOPS[name];
+  const { level, tone } = made.loops[name];
+  tone.type = "lowpass";
+  tone.frequency.value = 18_000;
+  level.gain.value = 0;
+  tone.connect(level);
+  if (plan.at === null) {
+    level.connect(made[plan.via]);
+  } else {
+    const place = placed(ctx, plan.at);
+    level.connect(place);
+    place.connect(made[plan.via]);
+    if (name === "hum") made.hum = place;
+  }
+  if (plan.echo > 0) {
+    const send = ctx.createGain();
+    send.gain.value = plan.echo;
+    level.connect(send);
+    send.connect(made.echo);
+  }
+  void takesOf(ctx, `bed-${name}`).then(([buffer]) => {
+    if (buffer === undefined) return;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.loopStart = LOOP_PAD / 2;
+    source.loopEnd = LOOP_PAD / 2 + plan.seconds;
+    source.connect(tone);
+    // Anywhere in the loop, so no two runs start on the same gust.
+    source.start(0, LOOP_PAD / 2 + Math.random() * plan.seconds);
+  });
+}
+
+function build(ctx: AudioContext): Rig {
+  const master = ctx.createGain();
+  master.gain.value = muted ? 0 : MASTER;
+  master.connect(guard(ctx));
+
+  const room = ctx.createGain();
+  room.gain.value = 0;
+  room.connect(master);
+  const system = ctx.createGain();
+  system.connect(master);
+  const outdoors = ctx.createGain();
+  outdoors.connect(room);
+  const glass = ctx.createBiquadFilter();
+  glass.type = "lowpass";
+  glass.frequency.value = GLASS_HZ;
+  glass.Q.value = 0.5;
+  glass.connect(outdoors);
+
+  const echo = ctx.createConvolver();
+  const echoLevel = ctx.createGain();
+  echoLevel.gain.value = ECHO;
+  echo.connect(echoLevel);
+  echoLevel.connect(room);
+  void takesOf(ctx, "room").then(([impulse]) => {
+    if (impulse !== undefined) echo.buffer = impulse;
+  });
+
+  const clock = ctx.createGain();
+  const clockAt = placed(ctx, SPOTS.clock);
+  const clockEcho = ctx.createGain();
+  clockEcho.gain.value = 0.5;
+  clock.connect(clockAt);
+  clockAt.connect(room);
+  clock.connect(clockEcho);
+  clockEcho.connect(echo);
+
+  const loop = () => ({
+    level: ctx.createGain(),
+    tone: ctx.createBiquadFilter(),
+  });
+  const made: Rig = {
+    ctx,
+    master,
+    room,
+    outdoors,
+    glass,
+    system,
+    echo,
+    clock,
+    loops: {
+      fire: loop(),
+      birds: loop(),
+      wind: loop(),
+      whistle: loop(),
+      rumble: loop(),
+      hum: loop(),
+    },
+    hum: null,
+  };
+  for (const name of LOOP_NAMES) startLoop(made, name);
+  // The phone first: it is the first thing you hear.
+  void takesOf(ctx, "pickup");
+  for (const name of Object.keys(LEVELS)) void takesOf(ctx, name);
+  turnHead(made);
+  balance(made);
+  window.setInterval(() => direct(made), 200);
+  return made;
+}
+
+/** Sets how loud everything that is always there should be right now. */
+function balance(made: Rig): void {
+  const { ctx, loops } = made;
+  const now = performance.now();
+  const { darkness, fire, tv, focus } = mix;
+  const near = (anchor: RoomMarkAnchor) => (focus === anchor ? 1.8 : 1);
+
+  // The whole room: silent before you pick the phone up, a step forward
+  // while you look at it, and when the phone dies it holds its breath and
+  // then is all that is left.
+  const sinceEnd = endedAt === null ? null : now - endedAt;
+  if (!mix.live) aim(ctx, made.room.gain, 0, 0.3);
+  else if (sinceEnd === null)
+    aim(ctx, made.room.gain, focus ? ROOM_LOOKING : ROOM_SCROLLING, 1.2);
+  else if (sinceEnd < END_HUSH_MS) aim(ctx, made.room.gain, 0.03, 0.08);
+  else aim(ctx, made.room.gain, ROOM_AFTER, 4);
+
+  const hushed = now < hushUntil;
+  aim(ctx, made.outdoors.gain, hushed ? 0.05 : 1, hushed ? 0.5 : 2.5);
+
+  // Birds while there is daylight; the wind takes over as it gets dark.
+  aim(
+    ctx,
+    loops.birds.level.gain,
+    0.4 * (1 - smoothstep(0.08, 0.45, darkness)) * near("window"),
+    2,
+  );
+  aim(
+    ctx,
+    loops.wind.level.gain,
+    0.4 * smoothstep(0.12, 0.9, darkness) * near("window"),
+    2,
+  );
+  aim(ctx, loops.rumble.level.gain, 0.6 * darkness ** 1.6, 2);
+  // It whistles through the door as far as the door stands open.
+  aim(
+    ctx,
+    loops.whistle.level.gain,
+    0.45 * (mix.door / 4) ** 1.2 * near("door"),
+    2,
+  );
+  // The fire gets quieter and duller as it burns down.
+  aim(
+    ctx,
+    loops.fire.level.gain,
+    0.32 * (0.15 + 0.85 * fire) * near("fire"),
+    2,
+  );
+  aim(ctx, loops.fire.tone.frequency, 2500 + 9000 * fire, 2);
+  // The TV hums from the start, far off and muffled. Each step closer it
+  // is louder and sharper.
+  aim(ctx, loops.hum.level.gain, (0.05 + 0.45 * tv ** 1.2) * near("tv"), 2);
+  aim(ctx, loops.hum.tone.frequency, 900 + 7000 * tv, 2);
+  if (made.hum !== null) {
+    const at = tvSpot(tv);
+    aim(ctx, made.hum.positionX, at[0], 2);
+    aim(ctx, made.hum.positionZ, at[2], 2);
+  }
+  aim(ctx, made.clock.gain, (0.7 + 0.5 * mix.arc) * near("clock"), 1.2);
+}
+
+/** Runs a few times a second: keeps the clock ticking, and lets the fire
+    pop and the timber creak now and then. */
+function direct(made: Rig): void {
+  const { ctx } = made;
+  balance(made);
+  if (!mix.live || muted) {
+    nextTick = 0;
+    return;
+  }
+
+  const ticks = ready.get("tick");
+  const tocks = ready.get("tock");
+  if (ticks !== undefined && tocks !== undefined) {
+    // Once the phone is dead the clock goes back to real seconds.
+    const gap = mix.ended ? 0.5 : 0.5 * lerp(1, CLOCK_RUSH, mix.arc ** 1.5);
+    if (nextTick < ctx.currentTime) nextTick = ctx.currentTime + 0.1;
+    while (nextTick < ctx.currentTime + 0.5) {
+      const takes = tock ? tocks : ticks;
+      const buffer = takes[Math.floor(Math.random() * takes.length)];
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      const level = ctx.createGain();
+      level.gain.value = LEVELS.tick * (0.9 + Math.random() * 0.2);
+      source.connect(level);
+      level.connect(made.clock);
+      source.onended = () => level.disconnect();
+      source.start(nextTick);
+      tock = !tock;
+      nextTick += gap;
+    }
+  }
+
+  const now = performance.now();
+  // A dying fire pops: the lower it burns, the longer between pops.
+  if (mix.fire < 0.5 && !mix.ended && now >= nextEmber) {
+    if (nextEmber > 0) {
+      play("ember", { at: SPOTS.stove, gain: 0.6 + Math.random() * 0.4 });
+    }
+    nextEmber =
+      now + lerp(16_000, 7000, mix.fire / 0.5) * (0.5 + Math.random());
+  }
+  // At night the timber works, somewhere in the walls or the roof.
+  if (mix.darkness > 0.5 && now >= nextCreak) {
+    if (nextCreak > 0) {
+      play("creak", {
+        at: [
+          (Math.random() * 2 - 1) * HALF_WIDTH,
+          500 + Math.random() * 600,
+          (Math.random() * 2 - 1) * HALF_DEPTH,
+        ],
+        gain: 0.6 + Math.random() * 0.5,
+        echo: 0.5,
+      });
+    }
+    nextCreak = now + 20_000 + Math.random() * 30_000;
+  }
+}
+
+/** Starts audio. Browsers only allow it after a click or a key. */
+export function unlockSound(): void {
+  if (rig !== null) {
+    if (rig.ctx.state === "suspended") void rig.ctx.resume();
+    return;
+  }
+  if (typeof window.AudioContext !== "function") return;
+  rig = build(new window.AudioContext());
 }
 
 export function setMuted(value: boolean): void {
   muted = value;
-  if (master !== null && context !== null) {
-    master.gain.setTargetAtTime(value ? 0 : 0.7, context.currentTime, 0.05);
-  }
+  if (rig !== null) aim(rig.ctx, rig.master.gain, value ? 0 : MASTER, 0.15);
 }
 
 export function isMuted(): boolean {
   return muted;
 }
 
-function startDrone(ctx: AudioContext, out: AudioNode): void {
-  const gain = ctx.createGain();
-  gain.gain.value = 0;
-  const filter = ctx.createBiquadFilter();
-  filter.type = "lowpass";
-  filter.frequency.value = 180;
-  for (const [freq, type] of [
-    [43.6, "sawtooth"],
-    [44.1, "sawtooth"],
-    [65.4, "triangle"],
-  ] as const) {
-    const osc = ctx.createOscillator();
-    osc.type = type;
-    osc.frequency.value = freq;
-    osc.connect(filter);
-    osc.start();
+/** Tells the mixer how the hut is. Call it whenever something changes. */
+export function setRoom(next: RoomMix): void {
+  if (next.ended && !mix.ended) endedAt = performance.now();
+  if (!next.ended) endedAt = null;
+  if (next.live && !mix.live) {
+    nextEmber = 0;
+    nextCreak = 0;
   }
-  filter.connect(gain);
-  gain.connect(out);
-  drone = { gain, filter };
+  mix = next;
+  if (rig !== null) balance(rig);
 }
 
-export function setDarkness(darkness: number): void {
-  if (context === null || drone === null) return;
-  const t = context.currentTime;
-  drone.gain.gain.setTargetAtTime(0.11 * darkness ** 1.6, t, 1.2);
-  drone.filter.frequency.setTargetAtTime(140 + 320 * darkness, t, 1.2);
+/** Which way you are looking, in degrees, as the hut's camera has it. */
+export function setListener(yaw: number, pitch: number): void {
+  look = { yaw, pitch };
+  if (rig !== null) turnHead(rig);
 }
 
-function noiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
-  const buffer = ctx.createBuffer(
-    1,
-    Math.ceil(ctx.sampleRate * seconds),
-    ctx.sampleRate,
-  );
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-  return buffer;
+/** Everything outside goes quiet for a while. */
+export function hushOutside(seconds: number): void {
+  hushUntil = performance.now() + seconds * 1000;
+  if (rig !== null) balance(rig);
 }
 
-function noise(
-  ctx: AudioContext,
-  out: AudioNode,
-  at: number,
-  length: number,
-  filterType: BiquadFilterType,
-  freq: number,
-  peak: number,
-  attack = 0.005,
-): BiquadFilterNode {
+function start(
+  made: Rig,
+  name: SoundName,
+  takes: AudioBuffer[],
+  shot: Shot,
+  late: number,
+): number {
+  if (takes.length === 0) return 0;
+  const { ctx } = made;
+  let take = shot.take;
+  if (take === undefined) {
+    // Never the same recording twice in a row.
+    take = Math.floor(Math.random() * takes.length);
+    if (takes.length > 1 && take === lastTake.get(name)) {
+      take = (take + 1) % takes.length;
+    }
+  }
+  take = Math.min(Math.max(take, 0), takes.length - 1);
+  lastTake.set(name, take);
+  const buffer = takes[take];
+
   const source = ctx.createBufferSource();
-  source.buffer = noiseBuffer(ctx, length);
-  const filter = ctx.createBiquadFilter();
-  filter.type = filterType;
-  filter.frequency.value = freq;
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, at);
-  gain.gain.exponentialRampToValueAtTime(peak, at + attack);
-  gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
-  source.connect(filter);
-  filter.connect(gain);
-  gain.connect(out);
-  source.start(at);
-  source.stop(at + length + 0.05);
-  return filter;
-}
-
-function tone(
-  ctx: AudioContext,
-  out: AudioNode,
-  at: number,
-  length: number,
-  from: number,
-  to: number,
-  peak: number,
-  type: OscillatorType = "sine",
-): void {
-  const osc = ctx.createOscillator();
-  osc.type = type;
-  osc.frequency.setValueAtTime(from, at);
-  osc.frequency.exponentialRampToValueAtTime(Math.max(to, 1), at + length);
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, at);
-  gain.gain.exponentialRampToValueAtTime(peak, at + 0.01);
-  gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
-  osc.connect(gain);
-  gain.connect(out);
-  osc.start(at);
-  osc.stop(at + length + 0.05);
-}
-
-function creak(ctx: AudioContext, out: AudioNode, at: number): void {
-  const osc = ctx.createOscillator();
-  osc.type = "sawtooth";
-  osc.frequency.setValueAtTime(190, at);
-  osc.frequency.linearRampToValueAtTime(320, at + 0.5);
-  osc.frequency.linearRampToValueAtTime(240, at + 1.1);
-  const wobble = ctx.createOscillator();
-  wobble.frequency.value = 23;
-  const depth = ctx.createGain();
-  depth.gain.value = 40;
-  wobble.connect(depth);
-  depth.connect(osc.frequency);
-  const band = ctx.createBiquadFilter();
-  band.type = "bandpass";
-  band.frequency.value = 900;
-  band.Q.value = 6;
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, at);
-  gain.gain.exponentialRampToValueAtTime(0.25, at + 0.08);
-  gain.gain.setValueAtTime(0.25, at + 0.9);
-  gain.gain.exponentialRampToValueAtTime(0.0001, at + 1.2);
-  osc.connect(band);
-  band.connect(gain);
-  gain.connect(out);
-  osc.start(at);
-  wobble.start(at);
-  osc.stop(at + 1.3);
-  wobble.stop(at + 1.3);
-}
-
-const SYNTHS: Record<
-  SoundName,
-  (ctx: AudioContext, out: AudioNode, at: number) => void
-> = {
-  creak,
-  paper: (ctx, out, at) => {
-    const filter = noise(ctx, out, at, 0.35, "bandpass", 2600, 0.22, 0.04);
-    filter.frequency.linearRampToValueAtTime(4200, at + 0.35);
-  },
-  deal: (ctx, out, at) => {
-    noise(ctx, out, at, 0.12, "highpass", 3000, 0.25);
-    noise(ctx, out, at + 0.09, 0.08, "bandpass", 1200, 0.18);
-  },
-  thud: (ctx, out, at) => {
-    tone(ctx, out, at, 0.4, 90, 38, 0.5);
-  },
-  hammer: (ctx, out, at) => {
-    for (const offset of [0, 0.32]) {
-      tone(ctx, out, at + offset, 0.14, 420, 180, 0.35, "triangle");
-      noise(ctx, out, at + offset, 0.09, "bandpass", 2400, 0.4);
+  source.buffer = buffer;
+  // And never quite the same: a touch higher or lower, louder or softer.
+  const rate = (shot.rate ?? 1) * (0.97 + Math.random() * 0.06);
+  source.playbackRate.value = rate;
+  const level = ctx.createGain();
+  level.gain.value =
+    LEVELS[name] * (shot.gain ?? 1) * (0.9 + Math.random() * 0.2);
+  source.connect(level);
+  const nodes: AudioNode[] = [level];
+  if (shot.at === undefined) {
+    level.connect(made.system);
+  } else {
+    const place = placed(ctx, shot.at);
+    level.connect(place);
+    place.connect(shot.outside ? made.glass : made.room);
+    nodes.push(place);
+    const echo = shot.echo ?? (shot.outside ? 0 : ECHO_SEND);
+    if (echo > 0) {
+      const send = ctx.createGain();
+      send.gain.value = echo;
+      level.connect(send);
+      send.connect(made.echo);
+      nodes.push(send);
     }
-  },
-  whoosh: (ctx, out, at) => {
-    const filter = noise(ctx, out, at, 1.4, "bandpass", 300, 0.35, 0.35);
-    filter.frequency.exponentialRampToValueAtTime(1600, at + 1.2);
-  },
-  flicker: (ctx, out, at) => {
-    for (const offset of [0, 0.34]) {
-      tone(ctx, out, at + offset, 0.16, 120, 118, 0.2, "square");
-    }
-  },
-  scrape: (ctx, out, at) => {
-    const filter = noise(ctx, out, at, 1.3, "bandpass", 220, 0.4, 0.2);
-    filter.frequency.exponentialRampToValueAtTime(120, at + 1.2);
-    tone(ctx, out, at + 1.15, 0.3, 80, 40, 0.35);
-  },
-  lock: (ctx, out, at) => {
-    tone(ctx, out, at, 0.05, 2400, 1800, 0.25, "square");
-    tone(ctx, out, at + 0.06, 0.08, 1600, 900, 0.25, "square");
-  },
-  /** Window surveillance camera servo whir + tiny lens focus click. */
-  servo: (ctx, out, at) => {
-    tone(ctx, out, at, 0.24, 340, 520, 0.14, "sawtooth");
-    tone(ctx, out, at + 0.24, 0.04, 1800, 1100, 0.16, "square");
-  },
-  /** Brass balance scale tilt clink. */
-  clink: (ctx, out, at) => {
-    tone(ctx, out, at, 0.28, 1680, 1640, 0.18, "sine");
-    tone(ctx, out, at + 0.04, 0.22, 2420, 2390, 0.1, "triangle");
-  },
-  /** Wall tally mark scratched into wood. */
-  scratch: (ctx, out, at) => {
-    const filter = noise(ctx, out, at, 0.16, "bandpass", 3200, 0.2, 0.015);
-    filter.frequency.exponentialRampToValueAtTime(1400, at + 0.15);
-  },
-  /** Soft dying fireplace ember pop. */
-  ember: (ctx, out, at) => {
-    noise(ctx, out, at, 0.06, "highpass", 2200, 0.15, 0.004);
-    tone(ctx, out, at + 0.02, 0.14, 180, 75, 0.16, "sine");
-  },
-};
+  }
+  source.onended = () => {
+    for (const node of nodes) node.disconnect();
+  };
+  source.start(ctx.currentTime + 0.01 + Math.max((shot.delay ?? 0) - late, 0));
+  return buffer.duration / rate;
+}
 
-/** Plays a sound with optional stereo pan (-1 left .. +1 right). */
-export function play(name: SoundName, pan = 0): void {
-  if (context === null || master === null || muted) return;
-  const clip = clipFor(name);
-  if (clip !== null) {
-    const audio = new Audio(clip);
-    audio.volume = 0.7;
-    void audio.play().catch(() => undefined);
-    return;
-  }
-  let target: AudioNode = master;
-  if (
-    Math.abs(pan) > 0.01 &&
-    typeof context.createStereoPanner === "function"
-  ) {
-    const panner = context.createStereoPanner();
-    panner.pan.value = Math.min(Math.max(pan, -1), 1);
-    panner.connect(master);
-    target = panner;
-  }
-  SYNTHS[name](context, target, context.currentTime + 0.01);
+/**
+ * Plays a sound, and says how long it lasts in seconds (0 when nothing
+ * plays yet: before the first click, muted, or its file still loading).
+ */
+export function play(name: SoundName, shot: Shot = {}): number {
+  const made = rig;
+  if (made === null || muted) return 0;
+  const takes = ready.get(name);
+  if (takes !== undefined) return start(made, name, takes, shot, 0);
+  // Asked for before its file was ready, like the phone on the first click.
+  const asked = made.ctx.currentTime;
+  void takesOf(made.ctx, name).then((loaded) => {
+    const late = made.ctx.currentTime - asked;
+    if (late < LATE) start(made, name, loaded, shot, late);
+  });
+  return 0;
 }

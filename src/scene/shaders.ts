@@ -1,8 +1,8 @@
 import { MOVING_SHADOWS, SHADOW_CASTERS } from "./layout";
 
-/* The programs the graphics card runs: one colours the hut, one turns that
-   picture into the one you see. They are written in GLSL, the language WebGL
-   takes them in.
+/* The programs the graphics card runs: a few colour the hut, each its own
+   materials, and two turn that picture into the one you see. They are
+   written in GLSL, the language WebGL takes them in.
 
    The hut looks like a game on an old console from start to finish: a small
    picture shown in big pixels, patterns made of coarse squares, corners that
@@ -64,17 +64,89 @@ export const MATERIAL = {
   metal: 23,
 } as const;
 
-const MATERIAL_NAMES = Object.entries(MATERIAL)
-  .map(([name, id]) => `const int M_${name.toUpperCase()} = ${id};`)
-  .join("\n");
+type MaterialName = keyof typeof MATERIAL;
 
-/** The shadow casters as GLSL constants: each box's lowest and highest
-    corner. */
-const glslVec3 = (v: readonly number[]) =>
-  `vec3(${v.map((n) => n.toFixed(1)).join(", ")})`;
-const CASTERS = `const int CASTERS = ${SHADOW_CASTERS.length};
-const vec3 CASTER_MIN[${SHADOW_CASTERS.length}] = vec3[](${SHADOW_CASTERS.map(([min]) => glslVec3(min)).join(", ")});
-const vec3 CASTER_MAX[${SHADOW_CASTERS.length}] = vec3[](${SHADOW_CASTERS.map(([, max]) => glslVec3(max)).join(", ")});`;
+const MATERIALS = Object.keys(MATERIAL).filter(
+  (name): name is MaterialName => name in MATERIAL,
+);
+
+const MATERIAL_NAMES = MATERIALS.map(
+  (name) => `const int M_${name.toUpperCase()} = ${MATERIAL[name]};`,
+).join("\n");
+
+/* One program that could paint every material was about ten thousand
+   instructions long once the graphics card's compiler had written it out,
+   and the time that takes grows much faster than the length: half a minute,
+   with the page waiting. So the materials are shared out over a few smaller
+   programs, which together take a fraction of that and can be built side by
+   side. Each program is the same text. What differs is which materials it
+   knows: the others' paint is left out of it.
+
+   The renderer sorts every mesh's triangles by program (see MATERIAL_PROGRAM)
+   and gives each program only its own. */
+
+/** Which of the hut's programs paints each material. Materials that are
+    painted alike, or that take about as long to build, go together. */
+const PROGRAM_OF: Record<MaterialName, number> = {
+  wall: 0,
+
+  floor: 1,
+  roof: 1,
+  rug: 1,
+
+  fabric: 2,
+  quilt: 2,
+
+  plain: 3,
+  mark: 3,
+  wood: 3,
+  dusty: 3,
+  metal: 3,
+  skin: 3,
+  brick: 3,
+  tile: 3,
+  screen: 3,
+
+  sky: 4,
+  picture: 4,
+  fire: 4,
+  tv: 4,
+  led: 4,
+  dark: 4,
+  web: 4,
+  jar: 4,
+  glass: 4,
+};
+
+/** How many programs paint the hut. */
+export const HUT_PROGRAMS = Math.max(...Object.values(PROGRAM_OF)) + 1;
+
+/** The program that paints a material, by the material's number. */
+export const MATERIAL_PROGRAM: readonly number[] = MATERIALS.reduce<number[]>(
+  (programs, name) => {
+    programs[MATERIAL[name]] = PROGRAM_OF[name];
+    return programs;
+  },
+  [],
+);
+
+/** For one program: a test for each material, which is always false for the
+    ones the program does not paint. The compiler then drops their paint. */
+function materialTests(program: number): string {
+  return MATERIALS.map((name) => {
+    const upper = name.toUpperCase();
+    const known = PROGRAM_OF[name] === program;
+    return `#define IS_${upper} ${known ? `(vMaterial == M_${upper})` : "false"}`;
+  }).join("\n");
+}
+
+/** How many shadow boxes the hut program has room for: the ones that stand
+    still, then the ones that move. */
+export const SHADOW_BOXES = SHADOW_CASTERS.length + MOVING_SHADOWS;
+/** How many steps the light in the air is added up over, and how many
+    layers the cloudy noise has. */
+export const SHAFT_STEPS = 20;
+export const NOISE_LAYERS = 4;
 
 export const HUT_VERTEX = `#version 300 es
 ${MATERIAL_NAMES}
@@ -132,12 +204,8 @@ void main() {
 }
 `;
 
-export const HUT_FRAGMENT = `#version 300 es
-precision highp float;
-
-${MATERIAL_NAMES}
-${CASTERS}
-
+/** Everything in a hut program after the list of materials it knows. */
+const HUT_BODY = `
 in vec3 vWorld;
 in vec3 vLocal;
 in vec3 vNormal;
@@ -186,12 +254,22 @@ uniform float uFlame;
 uniform sampler2D uTvScreen;
 uniform vec3 uTvAt;
 uniform vec3 uTvFacing;
-// The shadow boxes of the things that move (the TV and the coffee table),
-// where they stand now.
-const int MOVERS = ${MOVING_SHADOWS};
-uniform vec3 uMoverMin[MOVERS];
-uniform vec3 uMoverMax[MOVERS];
 uniform vec3 uTvLight;
+// Every shadow box, the ones that stand still and then the ones that move
+// (the TV and the coffee table): its lowest and highest corner, and what it
+// covers seen from above (lowest x and z, then highest).
+const int SHADOW_BOXES = ${SHADOW_BOXES};
+uniform vec3 uCasterMin[SHADOW_BOXES];
+uniform vec3 uCasterMax[SHADOW_BOXES];
+uniform vec4 uCasterFoot[SHADOW_BOXES];
+// How many times each loop below goes round: once for each shadow box, for
+// each step through the dusty air, and for each layer of the cloudy noise.
+// These are passed in, not written down here, on purpose. A compiler that
+// can read how often a loop runs writes its body out that many times,
+// everywhere the loop is used, and takes many times as long over it.
+uniform int uCasters;
+uniform int uShaftSteps;
+uniform int uNoiseLayers;
 // How much dust hangs in the air for the light to catch.
 uniform float uHaze;
 // Seconds, for the flames and the dust.
@@ -273,7 +351,7 @@ vec2 squares(vec2 uv, vec2 count) {
 float fbm(vec2 p) {
   float sum = 0.0;
   float weight = 0.5;
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < uNoiseLayers; i++) {
     sum += weight * noise(p);
     p = p * 2.03 + 17.7;
     weight *= 0.5;
@@ -909,26 +987,15 @@ float cornerShade(vec3 at) {
 
 // --- Shadows ---
 
-// Every shadow box: the fixed ones first, then the ones that move.
-const int ALL_CASTERS = CASTERS + MOVERS;
-
-vec3 casterMin(int i) {
-  return i < CASTERS ? CASTER_MIN[i] : uMoverMin[i - CASTERS];
-}
-
-vec3 casterMax(int i) {
-  return i < CASTERS ? CASTER_MAX[i] : uMoverMax[i - CASTERS];
-}
-
 // How far along the way from a spot towards a light the nearest shadow
 // caster sits, or far if nothing is in the way. A box does not shade itself.
 float nearestBlock(vec3 at, vec3 way, float far) {
   // Nudged off zero, so no part of the way divides by nothing.
   vec3 inverse = 1.0 / (way + vec3(1e-5));
   float nearest = far;
-  for (int i = 0; i < ALL_CASTERS; i++) {
-    vec3 a = (casterMin(i) - at) * inverse;
-    vec3 b = (casterMax(i) - at) * inverse;
+  for (int i = 0; i < uCasters; i++) {
+    vec3 a = (uCasterMin[i] - at) * inverse;
+    vec3 b = (uCasterMax[i] - at) * inverse;
     vec3 near = min(a, b);
     vec3 farther = max(a, b);
     float enter = max(max(near.x, near.y), near.z);
@@ -956,18 +1023,6 @@ float windowOpen(vec3 at, vec3 way, float far) {
   return smoothstep(0.15, 0.7, spread);
 }
 
-// What a caster covers seen from above (lowest x and z, then highest). A
-// thing standing close to a wall shades all the way to it, so no thin lit
-// strip shows between them.
-vec4 footprint(int i) {
-  vec2 lo = casterMin(i).xz;
-  vec2 hi = casterMax(i).xz;
-  vec2 wall = uRoom.xz + 10.0;
-  lo = mix(lo, -wall, step(lo, -uRoom.xz + 40.0));
-  hi = mix(hi, wall, step(uRoom.xz - 40.0, hi));
-  return vec4(lo, hi);
-}
-
 // The dark patch right under each caster, on the floor: hard edged, with a
 // lighter rim, and fainter under what stands higher. 1 is no shadow.
 float underShade(vec3 at) {
@@ -977,25 +1032,25 @@ float underShade(vec3 at) {
     // it is dark at once, fading out a little way down. The light comes
     // down from the window, so the shadow leans away from it as it falls.
     float lean = sign(at.x - uWindowAt.x) * 0.7;
-    float slack = vMaterial == M_WALL ? TEXEL * 0.5 : 0.0;
-    for (int i = 0; i < ALL_CASTERS; i++) {
+    float slack = IS_WALL ? TEXEL * 0.5 : 0.0;
+    for (int i = 0; i < uCasters; i++) {
       // Walls are lit at the middle of each of their squares, so the row of
       // squares that meets the underside can have its middle just above it.
-      float gap = casterMin(i).y - at.y;
+      float gap = uCasterMin[i].y - at.y;
       if (gap < -slack) continue;
       gap = max(gap, 0.0);
       vec2 src = at.xz - vec2(gap * lean, 0.0);
-      vec4 box = footprint(i);
+      vec4 box = uCasterFoot[i];
       vec2 out2 = max(max(box.xy - 4.0 - src, src - box.zw - 4.0), 0.0);
       if (max(out2.x, out2.y) > 0.0) continue;
       shade = min(shade, mix(0.5, 1.0, smoothstep(0.0, 150.0, gap)));
     }
     return shade;
   }
-  for (int i = 0; i < ALL_CASTERS; i++) {
-    float high = casterMin(i).y;
+  for (int i = 0; i < uCasters; i++) {
+    float high = uCasterMin[i].y;
     float rim = 10.0 + high * 0.1;
-    vec4 box = footprint(i);
+    vec4 box = uCasterFoot[i];
     vec2 out2 = max(max(box.xy - at.xz, at.xz - box.zw), 0.0);
     float away = max(out2.x, out2.y);
     float dark = mix(0.3, 0.55, smoothstep(0.0, 400.0, high));
@@ -1037,16 +1092,17 @@ vec3 lightAt(vec3 at, vec3 normal, float shade, bool object) {
   // A surface the window's light only skims, like the wall the window is
   // in, gets no shadow from it: there is no light there to block.
   open = mix(1.0, open, smoothstep(0.0, 0.3, dot(normal, window)));
-  shade *= mix(0.4, 1.0, open) * underShade(at);
+  float under = underShade(at);
+  shade *= mix(0.4, 1.0, open) * under;
 
   // On objects, sides and undersides are darker than real, so every shape
   // reads clearly. The walls keep their light.
   float up = object ? 0.58 + 0.42 * normal.y
-    : vMaterial == M_WALL ? 0.7 + 0.3 * normal.y : 0.82 + 0.18 * normal.y;
+    : IS_WALL ? 0.7 + 0.3 * normal.y : 0.82 + 0.18 * normal.y;
   // Stylized chromatic shadows: cast shadows and deep corners cool toward a
   // graphic indigo-plum by day and a bruised midnight-teal as decay deepens,
   // instead of flattening into muddy grey.
-  float shadowMask = clamp(1.0 - open * underShade(at), 0.0, 1.0);
+  float shadowMask = clamp(1.0 - open * under, 0.0, 1.0);
   vec3 coolShadow = mix(
     vec3(0.76, 0.8, 1.14),
     vec3(0.68, 0.82, 1.12),
@@ -1112,7 +1168,7 @@ vec3 lightAt(vec3 at, vec3 normal, float shade, bool object) {
   // emerging naturally as dusk and night take over the room.
   float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 2.4);
   float rimStep = step(0.42, fresnel) * 0.5 + step(0.7, fresnel) * 0.5;
-  float tvRim = (object || vMaterial == M_SKIN)
+  float tvRim = (object || IS_SKIN)
     ? rimStep * tvFront * tvClear * tvReach * smoothstep(0.08, 0.75, uNight) * 0.72
     : 0.0;
   light += uTvLight * (tvDirect + tvRim + 0.14 * tvReach * shade);
@@ -1123,13 +1179,11 @@ vec3 lightAt(vec3 at, vec3 normal, float shade, bool object) {
 // look at, and add up the dust that is in the beam on the way. Each pixel
 // starts its walk at a slightly different step, which turns the stripes
 // that few steps would give into dots.
-const int SHAFT_STEPS = 20;
-
 float shaftTo(vec3 at) {
-  vec3 stride = (at - uEye) / float(SHAFT_STEPS);
+  vec3 stride = (at - uEye) / float(uShaftSteps);
   float first = pattern(ivec2(gl_FragCoord.xy));
   float sum = 0.0;
-  for (int i = 0; i < SHAFT_STEPS; i++) {
+  for (int i = 0; i < uShaftSteps; i++) {
     vec3 p = uEye + stride * (float(i) + first);
     float lit = beamAt(p);
     if (lit <= 0.0) continue;
@@ -1152,9 +1206,9 @@ float roundedBox(vec2 p, vec2 size, float radius) {
 
 // The colour of this spot, lit, and how solid it is.
 vec4 surface() {
-  if (vMaterial == M_SKY) return vec4(skyColor(squares(vExtra, vec2(128.0))), 1.0);
-  if (vMaterial == M_DARK) return vec4(0.0, 0.0, 0.0, 1.0);
-  if (vMaterial == M_TV) {
+  if (IS_SKY) return vec4(skyColor(squares(vExtra, vec2(128.0))), 1.0);
+  if (IS_DARK) return vec4(0.0, 0.0, 0.0, 1.0);
+  if (IS_TV) {
     vec2 uv = vec2(vExtra.x, 1.0 - vExtra.y);
     vec3 img = texture(uTvScreen, uv).rgb;
     vec2 edge = abs(uv - 0.5) * 2.0;
@@ -1163,13 +1217,13 @@ vec4 surface() {
     // readable TV pass while still contributing its bright glow to room bloom.
     return vec4(img * (0.35 + 0.85 * bezel) * 1.15, 0.72);
   }
-  if (vMaterial == M_LED) {
+  if (IS_LED) {
     float pulse = vExtra.x > 0.5
       ? mix(0.5, 1.0, 0.5 + 0.5 * sin(uTime * 1.5))
       : 0.9;
     return vec4(vColor * pulse, 1.0);
   }
-  if (vMaterial == M_FIRE) {
+  if (IS_FIRE) {
     vec2 uv = squares(vExtra, vec2(16.0, 18.0));
     float sway = sin(uv.y * 5.0 - uTime * 3.4) * 0.08 * uv.y;
     float edge = 1.0 - smoothstep(0.32, 0.52, abs(uv.x - 0.5 + sway));
@@ -1200,9 +1254,9 @@ vec4 surface() {
   float shade = 1.0;
   float alpha = 1.0;
 
-  if (vMaterial == M_SCREEN) {
+  if (IS_SCREEN) {
     color = vec3(0.1, 0.1, 0.11);
-  } else if (vMaterial == M_WALL) {
+  } else if (IS_WALL) {
     float id = vExtra.x;
     vec2 wallUv;
     if (mod(id, 2.0) > 0.5) {
@@ -1215,33 +1269,33 @@ vec4 surface() {
     color = wallColor(wallUv, id);
     normal = wallNormal(normal, wallUv, id);
     shade = cornerShade(at) * wallShade(wallUv);
-  } else if (vMaterial == M_FLOOR) {
+  } else if (IS_FLOOR) {
     at.xz = texels(at.xz, FLOOR_TEXEL);
     color = floorColor(at.xz);
     shade = cornerShade(at);
-  } else if (vMaterial == M_ROOF) {
+  } else if (IS_ROOF) {
     color = roofColor(texels(vec2(vWorld.z, abs(vWorld.x) * 1.147)));
     shade = mix(0.8, 0.5, uDecay);
-  } else if (vMaterial == M_WOOD) {
+  } else if (IS_WOOD) {
     color = woodColor(vColor, texels(vLocal));
-  } else if (vMaterial == M_FABRIC) {
+  } else if (IS_FABRIC) {
     color = fabricColor(vColor, vLocal, normal, vExtra.x);
-  } else if (vMaterial == M_QUILT) {
+  } else if (IS_QUILT) {
     color = quiltColor(vExtra, vLocal);
     normal = quiltNormal(normal, vExtra);
-  } else if (vMaterial == M_BRICK) {
+  } else if (IS_BRICK) {
     color = brickColor(vLocal, normal);
     normal = brickNormal(normal, vLocal);
     shade = cornerShade(at);
-  } else if (vMaterial == M_TILE) {
+  } else if (IS_TILE) {
     color = tileColor(vLocal, normal, vExtra.x);
     shade = cornerShade(at);
-  } else if (vMaterial == M_METAL) {
+  } else if (IS_METAL) {
     color = metalColor(vColor, vLocal, vExtra.x);
-  } else if (vMaterial == M_DUSTY) {
+  } else if (IS_DUSTY) {
     float value = dot(color, vec3(0.333));
     color = mix(color, vec3(value) * vec3(0.8, 0.76, 0.7), uDecay * 0.65);
-  } else if (vMaterial == M_SKIN) {
+  } else if (IS_SKIN) {
     // Keep the interpolated anatomical normals: flat triangle normals made
     // even rounded fingers look chipped and angular under the screen light.
     // Old skin comes up as the hand turns: uneven, sallow patches and a
@@ -1257,22 +1311,22 @@ vec4 surface() {
     float spot = step(0.76, hash12(spotCell)) *
       (1.0 - smoothstep(0.12, 0.3, length(fract(skinAt / 7.0) - 0.5 - spotCentre)));
     color = mix(color, color * vec3(0.66, 0.52, 0.42), spot * turned * 0.6);
-  } else if (vMaterial == M_RUG) {
+  } else if (IS_RUG) {
     at.xz = texels(at.xz);
     color = rugColor(squares(vExtra, vec2(96.0, 80.0)));
     shade = cornerShade(at);
-  } else if (vMaterial == M_PICTURE) {
+  } else if (IS_PICTURE) {
     color = pictureColor(squares(vExtra, vec2(48.0, 36.0)));
-  } else if (vMaterial == M_WEB) {
+  } else if (IS_WEB) {
     float strand = webAt(squares(vExtra, vec2(64.0)), vColor);
     if (strand < 0.1) discard;
     color = mix(vec3(0.62, 0.61, 0.58), vec3(0.84, 0.83, 0.79), strand);
     shade = cornerShade(at) * 0.65 + 0.35;
-  } else if (vMaterial == M_JAR) {
+  } else if (IS_JAR) {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
     float along = abs(dot(normal, normalize(uEye - vWorld)));
     if (along > 0.5 && ((pixel.x | pixel.y) & 1) != 0) discard;
-  } else if (vMaterial == M_GLASS) {
+  } else if (IS_GLASS) {
     // Dirt on the panes: most in the corners of each one.
     vec2 uv = squares(vExtra, vec2(44.0));
     vec2 pane = abs(fract(uv * 2.0) - 0.5) * 2.0;
@@ -1284,31 +1338,31 @@ vec4 surface() {
   }
 
   // Your hand keeps its soft, warm light: it has to stand out.
-  bool object = vMaterial == M_PLAIN || vMaterial == M_WOOD ||
-    vMaterial == M_DUSTY || vMaterial == M_FABRIC ||
-    vMaterial == M_QUILT || vMaterial == M_METAL;
+  bool object = IS_PLAIN || IS_WOOD ||
+    IS_DUSTY || IS_FABRIC ||
+    IS_QUILT || IS_METAL;
   vec3 lit = color * lightAt(at, normal, shade, object);
 
   // Stylized two-step sheen on brushed metal, glazed tiles, and plush cloth.
-  if (vMaterial == M_METAL || vMaterial == M_TILE) {
+  if (IS_METAL || IS_TILE) {
     vec3 viewDir = normalize(uEye - vWorld);
     vec3 hWin = normalize(normalize(uWindowAt - vWorld) + viewDir + vec3(0.0, 1e-4, 0.0));
     vec3 hFire = normalize(normalize(uFireAt - vWorld) + viewDir + vec3(0.0, 1e-4, 0.0));
     vec3 hTv = normalize(normalize(uTvAt - vWorld) + viewDir + vec3(0.0, 1e-4, 0.0));
-    float power = vMaterial == M_TILE ? 18.0 : (vExtra.x < 0.5 ? 12.0 : 24.0);
-    float strength = vMaterial == M_TILE ? 0.2 : (vExtra.x < 0.5 ? 0.28 : 0.62);
+    float power = IS_TILE ? 18.0 : (vExtra.x < 0.5 ? 12.0 : 24.0);
+    float strength = IS_TILE ? 0.2 : (vExtra.x < 0.5 ? 0.28 : 0.62);
     float specWin = step(0.65, pow(max(dot(normal, hWin), 0.0001), power));
     float specFire = step(0.62, pow(max(dot(normal, hFire), 0.0001), power)) /
       (1.0 + dot(uFireAt - vWorld, uFireAt - vWorld) / (460.0 * 460.0));
     float specTv = step(0.64, pow(max(dot(normal, hTv), 0.0001), power)) /
       (1.0 + dot(uTvAt - vWorld, uTvAt - vWorld) / (760.0 * 760.0));
-    vec3 specTint = mix(vec3(1.0), color + vec3(0.25), vMaterial == M_METAL ? 0.65 : 0.15);
+    vec3 specTint = mix(vec3(1.0), color + vec3(0.25), IS_METAL ? 0.65 : 0.15);
     lit += specTint * strength * (
       uSkyLight * specWin * 0.75 +
       uFire * specFire * 1.1 +
       uTvLight * specTv * 0.65
     );
-  } else if (vMaterial == M_FABRIC || vMaterial == M_QUILT) {
+  } else if (IS_FABRIC || IS_QUILT) {
     // Soft plush velvet/wool wrap grazing sheen on upholstery and bedding.
     vec3 viewDir = normalize(uEye - vWorld);
     float graze = pow(max(1.0 - max(dot(normal, viewDir), 0.0), 0.0001), 2.8);
@@ -1320,7 +1374,7 @@ vec4 surface() {
 }
 
 void main() {
-  if (vMaterial == M_SCREEN) {
+  if (IS_SCREEN) {
     float edge = roundedBox(vLocal.xy, uPhoneSize.xy, uPhoneSize.z);
     if (edge > 0.0) discard;
     // Nothing is drawn here: the real phone on the page shows through.
@@ -1333,9 +1387,11 @@ void main() {
   vec4 seen = surface();
   vec3 lit = seen.rgb;
   // The panes are see-through: the light in the air is on what is behind.
-  if (vMaterial != M_GLASS && vMaterial != M_TV) {
-    lit += uBeam * shaftTo(vWorld) * uHaze;
+  if (!IS_GLASS && !IS_TV) {
+    if (uShaftSteps > 0) lit += uBeam * shaftTo(vWorld) * uHaze;
     // Faint dusty phosphor haze hanging in front of the CRT as night falls.
+    // It hangs still: anything in it that moved made the dots of the dark
+    // walls behind it flicker.
     vec3 seg = vWorld - uEye;
     float segLen = max(length(seg), 1.0);
     vec3 rayDir = seg / segLen;
@@ -1344,14 +1400,55 @@ void main() {
     vec3 fromTv = closest - uTvAt;
     float coneDist = length(fromTv);
     float inCone = smoothstep(-0.05, 0.55, dot(fromTv / max(coneDist, 1.0), uTvFacing));
-    float dust = 0.7 + 0.3 * hash13(floor((closest + vec3(0.0, uTime * 4.0, 0.0)) / 14.0));
-    lit += uTvLight * inCone * dust * smoothstep(0.15, 0.85, uNight) * 0.12 /
+    lit += uTvLight * inCone * 0.85 * smoothstep(0.15, 0.85, uNight) * 0.12 /
       (1.0 + coneDist * coneDist / (240.0 * 240.0));
   }
   // Bright parts roll off instead of clipping to white.
   vec3 over = max(lit - 0.75, 0.0);
   lit = min(lit, 0.75) + over / (1.0 + over * 2.2);
   outColor = vec4(lit, seen.a);
+}
+`;
+
+/** The hut's programs, one for each group of materials. */
+export const HUT_FRAGMENTS: readonly string[] = Array.from(
+  { length: HUT_PROGRAMS },
+  (_, program) => `#version 300 es
+precision highp float;
+
+${MATERIAL_NAMES}
+${materialTests(program)}
+${HUT_BODY}`,
+);
+
+/* The hut is drawn twice. The first time only how far away each thing is
+   gets written, by this small program, which costs next to nothing. The
+   second time its colours are worked out, and only for what is nearest:
+   nothing is spent on a wall behind a couch. Webs and jars sit out the first
+   time, because which of their pixels are there at all is worked out with
+   their colour. */
+export const DEPTH_FRAGMENT = `#version 300 es
+precision highp float;
+
+${MATERIAL_NAMES}
+
+in vec3 vLocal;
+flat in int vMaterial;
+
+// Half the phone's width and height, and the radius of its corners.
+uniform vec4 uPhoneSize;
+
+out vec4 outColor;
+
+void main() {
+  if (vMaterial == M_WEB || vMaterial == M_JAR) discard;
+  if (vMaterial == M_SCREEN) {
+    // The same rounded box as the hut programs cut the phone's front to.
+    vec2 q = abs(vLocal.xy) - uPhoneSize.xy + uPhoneSize.z;
+    float edge = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uPhoneSize.z;
+    if (edge > 0.0) discard;
+  }
+  outColor = vec4(0.0);
 }
 `;
 
@@ -1363,25 +1460,41 @@ void main() {
 }
 `;
 
-/** Takes the small picture of the hut and makes the one you see: stylized
-    big pixels with curated inks, dynamic cross-hatched shadows, delicate
-    illustrated ink contours, mood-reactive bloom, and a full-resolution
-    perspective-correct CRT window so the television news broadcast stays
-    genuinely readable through the filter. */
-export const SCREEN_FRAGMENT = `#version 300 es
+/** What both of the programs below need: a "random" number for a place, the
+    classic 4x4 pattern (which dots turn on first as a shade gets lighter),
+    and how bright a colour is. */
+const SCREEN_SHARED = `
+float hash12(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+
+float pattern(ivec2 cell) {
+  const float order[16] = float[16](
+    0.0, 8.0, 2.0, 10.0,
+    12.0, 4.0, 14.0, 6.0,
+    3.0, 11.0, 1.0, 9.0,
+    15.0, 7.0, 13.0, 5.0
+  );
+  return (order[(cell.x & 3) + (cell.y & 3) * 4] + 0.5) / 16.0;
+}
+
+float luma(vec3 c) {
+  return dot(c, vec3(0.299, 0.587, 0.114));
+}
+`;
+
+/** Takes the small picture of the hut and inks it: curated inks, dynamic
+    cross-hatched shadows, delicate illustrated ink contours and
+    mood-reactive bloom. It makes one pixel for each pixel of the hut, so
+    all of this is worked out once for each of them, and not again for every
+    pixel of the page that one covers. Its alpha says what the pixel is:
+    0 the hole for the phone, a half the TV's glass, 1 anything else. */
+export const INK_FRAGMENT = `#version 300 es
 precision highp float;
 
 uniform sampler2D uScene;
-// Live 640x480 broadcast texture sampled at full native resolution on TV glass.
-uniform sampler2D uTvScreen;
-// Inverse of the hut camera matrix, to intersect full-res rays with the TV plane.
-uniform mat4 uInvCamera;
-// World-space bottom-left corner and axis vectors of the CRT glass quad.
-uniform vec3 uTvOrigin;
-uniform vec3 uTvRight;
-uniform vec3 uTvUp;
-// How many pixels of the page one pixel of the hut covers.
-uniform float uCell;
 // How many shades of brightness there are.
 uniform float uLevels;
 // How much of the way between two shades or two colours is dotted.
@@ -1393,29 +1506,19 @@ uniform vec3 uPaper;
 // How dark the corners are, and how blotchy that dark is.
 uniform float uVignette;
 uniform float uGrime;
-// How much the dots are shaken about, and a stepped clock for crawling grain.
+// How far the dots are knocked out of their neat pattern, for a dirty look.
+// They hold still: dots that jumped about made every dark wall flicker.
 uniform float uGrain;
-uniform float uTick;
 // Below 2, dark shades come out a little lighter than they went in.
 uniform float uLift;
 // How much light the bright things bleed around them.
 uniform float uBloom;
-// How dark the line under each row of pixels is.
-uniform float uScan;
-// Dynamic mood inputs driven by broadcast cuts, news bleakness, and time of day.
-uniform float uGlitch;
+// Dynamic mood inputs driven by news bleakness and time of day.
 uniform float uSeverity;
 uniform float uNight;
-uniform float uTime;
 
 out vec4 outColor;
-
-float hash12(vec2 p) {
-  vec3 q = fract(vec3(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
-
+${SCREEN_SHARED}
 float noise(vec2 p) {
   vec2 cell = floor(p);
   vec2 f = fract(p);
@@ -1425,17 +1528,6 @@ float noise(vec2 p) {
     mix(hash12(cell + vec2(0.0, 1.0)), hash12(cell + vec2(1.0, 1.0)), u.x),
     u.y
   );
-}
-
-// The classic 4x4 pattern: which dots turn on first as a shade gets lighter.
-float pattern(ivec2 cell) {
-  const float order[16] = float[16](
-    0.0, 8.0, 2.0, 10.0,
-    12.0, 4.0, 14.0, 6.0,
-    3.0, 11.0, 1.0, 9.0,
-    15.0, 7.0, 13.0, 5.0
-  );
-  return (order[(cell.x & 3) + (cell.y & 3) * 4] + 0.5) / 16.0;
 }
 
 // Curated hut inks at full brightness: lime plaster, sage wainscoting, brick,
@@ -1507,10 +1599,6 @@ vec3 sceneAt(ivec2 cell) {
   return fetchCell(cell).rgb;
 }
 
-float luma(vec3 c) {
-  return dot(c, vec3(0.299, 0.587, 0.114));
-}
-
 // What is brighter than this bleeds light.
 const float BRIGHT = 0.6;
 
@@ -1518,14 +1606,22 @@ vec3 bleed(vec3 color) {
   return max(color - BRIGHT, 0.0);
 }
 
-// Two-ring lumpy phosphor/sunlight bloom around bright sources.
+// Two-ring lumpy phosphor/sunlight bloom around bright sources: eight
+// pixels round this one, 3 away, and eight more, 7 away.
+const ivec2 NEAR_RING[8] = ivec2[8](
+  ivec2(3, 0), ivec2(2, 2), ivec2(0, 3), ivec2(-2, 2),
+  ivec2(-3, 0), ivec2(-2, -2), ivec2(0, -3), ivec2(2, -2)
+);
+const ivec2 FAR_RING[8] = ivec2[8](
+  ivec2(7, 0), ivec2(5, 5), ivec2(0, 7), ivec2(-5, 5),
+  ivec2(-7, 0), ivec2(-5, -5), ivec2(0, -7), ivec2(5, -5)
+);
+
 vec3 bloomAt(ivec2 cell) {
   vec3 sum = vec3(0.0);
   for (int i = 0; i < 8; i++) {
-    float turn = float(i) * 0.7854;
-    vec2 way = vec2(cos(turn), sin(turn));
-    sum += bleed(sceneAt(cell + ivec2(round(way * 3.0)))) * 0.62;
-    sum += bleed(sceneAt(cell + ivec2(round(way * 7.0)))) * 0.38;
+    sum += bleed(sceneAt(cell + NEAR_RING[i])) * 0.62;
+    sum += bleed(sceneAt(cell + FAR_RING[i])) * 0.38;
   }
   return sum / 8.0;
 }
@@ -1546,6 +1642,149 @@ float contourAt(ivec2 cell, vec3 center) {
   return smoothstep(0.16, 0.42, diff) * strength;
 }
 
+void main() {
+  ivec2 sceneDims = textureSize(uScene, 0);
+  ivec2 cell = ivec2(gl_FragCoord.xy);
+  vec4 scene = fetchCell(cell);
+
+  // The hole for the phone stays a hole.
+  if (scene.a < 0.25) {
+    outColor = vec4(0.0);
+    return;
+  }
+
+  // Visible CRT television glass: left for the next program, which draws it
+  // at the page's own sharpness.
+  if (scene.a < 0.88) {
+    outColor = vec4(0.0, 0.0, 0.0, 0.5);
+    return;
+  }
+
+  vec2 uv = (vec2(cell) + 0.5) / vec2(sceneDims);
+  vec2 fromMiddle = uv - 0.5;
+  float corner = smoothstep(0.08, 1.0, dot(fromMiddle, fromMiddle) * 2.0);
+
+  // Subtle peripheral analog-lens chromatic split near the viewport edges,
+  // keeping the middle of the room sharp while adding eerie late-night depth.
+  float edgeFringe = corner * (0.35 + uGrime * 0.95);
+  ivec2 shift = ivec2(round(fromMiddle * edgeFringe * 2.6));
+  vec4 tapPlus = fetchCell(cell + shift);
+  vec4 tapMinus = fetchCell(cell - shift);
+  vec3 base = vec3(
+    tapPlus.a >= 0.88 ? tapPlus.r : scene.r,
+    scene.g,
+    tapMinus.a >= 0.88 ? tapMinus.b : scene.b
+  );
+
+  // Mood-reactive bloom: warm amber halation in afternoon sun, shifting to
+  // electric cyan / crimson-alert phosphor glow as night and severity deepen.
+  vec3 bloomTint = mix(
+    vec3(1.06, 0.96, 0.84),
+    mix(vec3(0.84, 0.98, 1.12), vec3(1.12, 0.72, 0.78), smoothstep(0.55, 1.0, uSeverity)),
+    uNight
+  );
+  vec3 color = base + bloomAt(cell) * bloomTint * uBloom;
+
+  // Delicate architectural ink contour lines along sharp silhouette edges.
+  float contour = contourAt(cell, scene.rgb);
+  vec3 inkLine = mix(
+    vec3(0.08, 0.05, 0.06),
+    mix(vec3(0.03, 0.04, 0.09), vec3(0.07, 0.02, 0.04), uSeverity * 0.6),
+    uNight
+  );
+  color = mix(color, inkLine, contour * mix(0.32, 0.52, uGrime));
+
+  // Dark creeps in from the corners, unevenly, like dirt on a lens.
+  float blotch = noise(uv * 5.0 + 3.0) * 0.6 + noise(uv * 13.0) * 0.4;
+  color *= 1.0 - uVignette * corner * (1.0 + uGrime * (blotch * 2.0 - 1.0));
+  color *= 1.0 - uGrime * 0.24 * smoothstep(0.55, 0.82, blotch);
+
+  // Stylized engraved cross-hatching in cast shadows & deep umbra!
+  // Mid-shadows pick up crisp 45-degree diagonal hatching; deepest shadows
+  // cross-hatch into woodcut/noir grain that moves dynamically as shadows shift.
+  float rawLum = luma(color);
+  float midShadow = 1.0 - smoothstep(0.14, 0.34, rawLum);
+  float deepShadow = 1.0 - smoothstep(0.04, 0.16, rawLum);
+  float hatchA = ((cell.x + cell.y) & 3) == 0 ? 1.0 : 0.0;
+  float hatchB = ((cell.x - cell.y + 1024) & 3) == 0 ? 1.0 : 0.0;
+  float hatchMask = max(hatchA * midShadow * 0.65, hatchB * deepShadow * 0.95);
+  float hatchPower = mix(0.22, 0.38, max(uNight, uGrime));
+  color *= 1.0 - hatchMask * hatchPower;
+
+  float value = luma(color);
+  color = mix(color, mix(uInk, uPaper, value), uMono);
+
+  // Tonal-adaptive ordered dithering: crisp highlights, smooth stepped
+  // midtones, and grit mainly inside the shadows.
+  float bright = max(max(color.r, color.g), max(color.b, 0.0001));
+  float shadowGrain = uGrain * mix(1.15, 0.35, smoothstep(0.15, 0.65, bright));
+  float shaken = spread(pattern(cell)) +
+    (hash12(vec2(cell)) - 0.5) * shadowGrain;
+  float shade = clamp(floor(sqrt(bright) * uLevels + shaken) / uLevels, 0.0, 1.0);
+
+  // Curated ink quantization with rotated secondary dither only near boundaries.
+  vec3 inks = inksFor(color / bright);
+  float toSecond = smoothstep(0.5 - 0.12 * uSpread, 0.5, inks.z) * 0.5;
+  float pick = pattern(cell.yx + ivec2(1, 2)) < toSecond ? inks.y : inks.x;
+  vec3 tint = INK[int(pick)];
+
+  // Dynamic split-tone temperature ramp: shadows lean rich indigo-violet (or
+  // bruised teal-noir at night) while sunlit/lit highlights lean warm cream
+  // by day and crisp phosphor-cool at night.
+  vec3 shadowTone = mix(
+    vec3(0.76, 0.8, 1.08),
+    mix(vec3(0.7, 0.86, 1.12), vec3(0.88, 0.72, 0.96), uSeverity * 0.45),
+    uNight
+  );
+  vec3 highlightTone = mix(
+    vec3(1.03, 0.99, 0.93),
+    vec3(0.95, 0.99, 1.04),
+    uNight * 0.7
+  );
+  tint = mix(tint * shadowTone, tint * highlightTone, smoothstep(0.12, 0.78, shade));
+  tint /= max(max(tint.r, tint.g), max(tint.b, 0.0001));
+
+  outColor = vec4(tint * pow(shade, uLift), 1.0);
+}
+`;
+
+/** Puts the inked picture on the page, in big pixels with a darker line
+    under each row of them, and draws the TV's glass: a full-resolution
+    perspective-correct CRT window, so the television news broadcast stays
+    genuinely readable through the filter. This one runs for every pixel of
+    the page, so apart from the glass it does next to nothing. */
+export const SCREEN_FRAGMENT = `#version 300 es
+precision highp float;
+
+// The inked picture of the hut, one pixel for each of the hut's.
+uniform sampler2D uInked;
+// Live 640x480 broadcast texture sampled at full native resolution on TV glass.
+uniform sampler2D uTvScreen;
+// Inverse of the hut camera matrix, to intersect full-res rays with the TV plane.
+uniform mat4 uInvCamera;
+// World-space bottom-left corner and axis vectors of the CRT glass quad.
+uniform vec3 uTvOrigin;
+uniform vec3 uTvRight;
+uniform vec3 uTvUp;
+// How many pixels of the page one pixel of the hut covers.
+uniform float uCell;
+// How far the colours are pulled to the two below: shadow and light.
+uniform float uMono;
+uniform vec3 uInk;
+uniform vec3 uPaper;
+// How dirty the glass is, and a stepped clock for its snow.
+uniform float uGrime;
+uniform float uTick;
+// How dark the line under each row of pixels is.
+uniform float uScan;
+// Dynamic mood inputs driven by broadcast cuts, news bleakness, and time of day.
+uniform float uGlitch;
+uniform float uSeverity;
+uniform float uNight;
+uniform float uTime;
+
+out vec4 outColor;
+${SCREEN_SHARED}
 // Projects a full-resolution screen pixel onto the 3D CRT glass plane to get
 // exact perspective-correct UVs even when the television sits at an angle.
 vec2 projectTvUv(vec2 fragCoord, vec2 sceneSize) {
@@ -1684,108 +1923,24 @@ vec3 renderTvGlass(vec2 sceneSize) {
 }
 
 void main() {
-  ivec2 sceneDims = textureSize(uScene, 0);
+  ivec2 size = textureSize(uInked, 0);
   ivec2 cell = ivec2(gl_FragCoord.xy / uCell);
-  vec4 scene = texelFetch(uScene, clamp(cell, ivec2(0), sceneDims - 1), 0);
+  vec4 inked = texelFetch(uInked, clamp(cell, ivec2(0), size - 1), 0);
 
   // The hole for the phone stays a hole.
-  if (scene.a < 0.25) {
+  if (inked.a < 0.25) {
     outColor = vec4(0.0);
     return;
   }
 
   // Visible CRT television glass: bypass chunky pixelation, grime, and coarse
   // ink dithering so the broadcast and carp anchor read clearly from the couch.
-  if (scene.a < 0.88) {
-    outColor = vec4(renderTvGlass(vec2(sceneDims)), 1.0);
+  if (inked.a < 0.75) {
+    outColor = vec4(renderTvGlass(vec2(size)), 1.0);
     return;
   }
 
-  vec2 uv = (vec2(cell) + 0.5) / vec2(sceneDims);
-  vec2 fromMiddle = uv - 0.5;
-  float corner = smoothstep(0.08, 1.0, dot(fromMiddle, fromMiddle) * 2.0);
-
-  // Subtle peripheral analog-lens chromatic split near the viewport edges,
-  // keeping the middle of the room sharp while adding eerie late-night depth.
-  float edgeFringe = corner * (0.35 + uGrime * 0.95);
-  ivec2 shift = ivec2(round(fromMiddle * edgeFringe * 2.6));
-  vec4 tapPlus = fetchCell(cell + shift);
-  vec4 tapMinus = fetchCell(cell - shift);
-  vec3 base = vec3(
-    tapPlus.a >= 0.88 ? tapPlus.r : scene.r,
-    scene.g,
-    tapMinus.a >= 0.88 ? tapMinus.b : scene.b
-  );
-
-  // Mood-reactive bloom: warm amber halation in afternoon sun, shifting to
-  // electric cyan / crimson-alert phosphor glow as night and severity deepen.
-  vec3 bloomTint = mix(
-    vec3(1.06, 0.96, 0.84),
-    mix(vec3(0.84, 0.98, 1.12), vec3(1.12, 0.72, 0.78), smoothstep(0.55, 1.0, uSeverity)),
-    uNight
-  );
-  vec3 color = base + bloomAt(cell) * bloomTint * uBloom;
-
-  // Delicate architectural ink contour lines along sharp silhouette edges.
-  float contour = contourAt(cell, scene.rgb);
-  vec3 inkLine = mix(
-    vec3(0.08, 0.05, 0.06),
-    mix(vec3(0.03, 0.04, 0.09), vec3(0.07, 0.02, 0.04), uSeverity * 0.6),
-    uNight
-  );
-  color = mix(color, inkLine, contour * mix(0.32, 0.52, uGrime));
-
-  // Dark creeps in from the corners, unevenly, like dirt on a lens.
-  float blotch = noise(uv * 5.0 + 3.0) * 0.6 + noise(uv * 13.0) * 0.4;
-  color *= 1.0 - uVignette * corner * (1.0 + uGrime * (blotch * 2.0 - 1.0));
-  color *= 1.0 - uGrime * 0.24 * smoothstep(0.55, 0.82, blotch);
-
-  // Stylized engraved cross-hatching in cast shadows & deep umbra!
-  // Mid-shadows pick up crisp 45-degree diagonal hatching; deepest shadows
-  // cross-hatch into woodcut/noir grain that moves dynamically as shadows shift.
-  float rawLum = luma(color);
-  float midShadow = 1.0 - smoothstep(0.14, 0.34, rawLum);
-  float deepShadow = 1.0 - smoothstep(0.04, 0.16, rawLum);
-  float hatchA = ((cell.x + cell.y) & 3) == 0 ? 1.0 : 0.0;
-  float hatchB = ((cell.x - cell.y + 1024) & 3) == 0 ? 1.0 : 0.0;
-  float hatchMask = max(hatchA * midShadow * 0.65, hatchB * deepShadow * 0.95);
-  float hatchPower = mix(0.22, 0.38, max(uNight, uGrime));
-  color *= 1.0 - hatchMask * hatchPower;
-
-  float value = luma(color);
-  color = mix(color, mix(uInk, uPaper, value), uMono);
-
-  // Tonal-adaptive ordered dithering: crisp highlights, smooth stepped
-  // midtones, and animated grain that crawls mainly inside the shadows.
-  float bright = max(max(color.r, color.g), max(color.b, 0.0001));
-  float shadowGrain = uGrain * mix(1.15, 0.35, smoothstep(0.15, 0.65, bright));
-  float shaken = spread(pattern(cell)) +
-    (hash12(vec2(cell) + uTick * 17.0) - 0.5) * shadowGrain;
-  float shade = clamp(floor(sqrt(bright) * uLevels + shaken) / uLevels, 0.0, 1.0);
-
-  // Curated ink quantization with rotated secondary dither only near boundaries.
-  vec3 inks = inksFor(color / bright);
-  float toSecond = smoothstep(0.5 - 0.12 * uSpread, 0.5, inks.z) * 0.5;
-  float pick = pattern(cell.yx + ivec2(1, 2)) < toSecond ? inks.y : inks.x;
-  vec3 tint = INK[int(pick)];
-
-  // Dynamic split-tone temperature ramp: shadows lean rich indigo-violet (or
-  // bruised teal-noir at night) while sunlit/lit highlights lean warm cream
-  // by day and crisp phosphor-cool at night.
-  vec3 shadowTone = mix(
-    vec3(0.76, 0.8, 1.08),
-    mix(vec3(0.7, 0.86, 1.12), vec3(0.88, 0.72, 0.96), uSeverity * 0.45),
-    uNight
-  );
-  vec3 highlightTone = mix(
-    vec3(1.03, 0.99, 0.93),
-    vec3(0.95, 0.99, 1.04),
-    uNight * 0.7
-  );
-  tint = mix(tint * shadowTone, tint * highlightTone, smoothstep(0.12, 0.78, shade));
-  tint /= max(max(tint.r, tint.g), max(tint.b, 0.0001));
-
-  vec3 shown = tint * pow(shade, uLift);
+  vec3 shown = inked.rgb;
   // Subtle darker line under each row of pixels, balanced so brightness holds.
   float row = mod(gl_FragCoord.y, uCell);
   if (uCell >= 2.0 && row < 1.0) shown *= 1.0 - uScan;

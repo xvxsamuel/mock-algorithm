@@ -19,6 +19,7 @@ import {
   PHONE,
   PHONE_CORNER,
   PHONE_RIM,
+  SHADOW_CASTERS,
   STOVE,
   STOVE_YAW,
   WINDOW,
@@ -27,6 +28,7 @@ import {
   tvFacing,
   tvLightAt,
   tvPoseAt,
+  type Box,
   type Pose,
 } from "./layout";
 import {
@@ -51,11 +53,18 @@ import {
 } from "./math";
 import { clearMesh, createMesh, VERTEX_SIZE, type Mesh } from "./mesh";
 import {
-  HUT_FRAGMENT,
+  DEPTH_FRAGMENT,
+  HUT_FRAGMENTS,
+  HUT_PROGRAMS,
   HUT_VERTEX,
+  INK_FRAGMENT,
   MATERIAL,
+  MATERIAL_PROGRAM,
+  NOISE_LAYERS,
   SCREEN_FRAGMENT,
   SCREEN_VERTEX,
+  SHADOW_BOXES,
+  SHAFT_STEPS,
 } from "./shaders";
 import { daylightAt } from "./time";
 import {
@@ -67,10 +76,18 @@ import {
   type TvSessionBridge,
 } from "./tvScreen";
 
-/* Draws the hut with WebGL, in two steps: first the hut itself into a small
-   picture off screen, then that picture onto the page in big pixels and few
-   colours. Where the phone's screen is, the page is left see-through, so the
-   real phone underneath shows. */
+/* Draws the hut with WebGL, in three steps: first the hut itself into a
+   small picture off screen, then that picture inked in few colours (still
+   small), and last the inked one onto the page in big pixels. Where the
+   phone's screen is, the page is left see-through, so the real phone
+   underneath shows.
+
+   The hut itself is painted by a few programs, each with its own materials
+   (see shaders.ts for why), after a small one has written how far away
+   everything is.
+
+   Nearly all the work is in the first two, so it is done once for each of
+   the hut's pixels and never for each pixel of the page. */
 
 /** The most pixels of the page drawn on, however big or sharp it is. */
 const MAX_PIXELS = 2_200_000;
@@ -100,25 +117,34 @@ const PAPER: Vec3 = [0.86, 0.8, 0.64];
 const LEAFLET_FLIGHT = 1.2;
 const LEAFLET_GAP = 0.35;
 
+/** The most steps a frame can be made easier to draw by (see HutFrame). */
+export const COARSEST = 4;
+
 /** How the page is cut into the hut's pixels. The page is drawn on `sharp`
     times as sharp as CSS counts, up to a limit, and each pixel of the hut
-    covers a square of `cell` of those. */
-function gridOf(width: number, height: number) {
+    covers a square of `cell` of those.
+
+    For a graphics card that cannot keep up, `coarser` makes that less work.
+    The first two steps make the hut's pixels bigger, which still looks
+    crisp. The two after that draw on a less sharp page instead, with the
+    hut's pixels about as big as at the second: softer to look at, so it
+    comes last. */
+function gridOf(width: number, height: number, coarser: number) {
+  const step = clamp(Math.round(coarser), 0, COARSEST);
   const sharp = Math.min(
     window.devicePixelRatio,
     2,
-    Math.sqrt(MAX_PIXELS / (width * height)),
+    Math.sqrt(MAX_PIXELS / 2 ** Math.max(step - 2, 0) / (width * height)),
   );
-  const cell = Math.max(
-    2,
-    Math.round((Math.min(width, height) / ROWS) * sharp),
-  );
+  const cell =
+    Math.max(2, Math.round((Math.min(width, height) / ROWS) * sharp)) +
+    (step <= 2 ? step : COARSEST - step);
   return { sharp, cell };
 }
 
 /** How big one pixel of the hut is on a page of this size, in CSS pixels. */
-export function hutPixel(width: number, height: number): number {
-  const { sharp, cell } = gridOf(width, height);
+export function hutPixel(width: number, height: number, coarser = 0): number {
+  const { sharp, cell } = gridOf(width, height, coarser);
   return cell / sharp;
 }
 
@@ -157,6 +183,9 @@ export type HutFrame = {
   /** The push step the feed has reached, for the TV's headline card and
       its channel bug, or null before the push. */
   push: Omit<TvPush, "card"> | null;
+  /** How many steps easier than usual the frame is made to draw, 0 to
+      COARSEST: 0 unless the graphics card cannot keep up. */
+  coarser?: number;
 };
 
 /** How long the TV shows a new push step as a full-screen card, in
@@ -165,6 +194,10 @@ const PUSH_CARD_S = 4.5;
 
 export type HutRenderer = {
   draw: (frame: HutFrame) => void;
+  /** How long the graphics card takes over this frame, in milliseconds. It
+      is drawn a few times and waited for, so this holds the page up: for
+      once, while the hut loads, not for every frame. */
+  cost: (frame: HutFrame) => number;
   /** Frees everything it made on the graphics card. */
   dispose: () => void;
 };
@@ -190,15 +223,55 @@ type Layer = {
   shape: WebGLVertexArrayObject;
   vertices: WebGLBuffer;
   indices: WebGLBuffer;
+  /** The mesh's triangles, sorted by the hut program that paints them. */
+  sorted: Uint16Array;
+  /** Where each program's triangles start in that list, and after the last
+      program, where the list ends. */
+  starts: Int32Array;
 };
 
-/** The small picture off screen that the hut is drawn into. */
+/** Where a corner's material is among its numbers (see mesh.ts). */
+const MATERIAL_AT = 9;
+/** While sorting: where each program's next triangle goes. */
+const sortingTo = new Int32Array(HUT_PROGRAMS);
+
+/** Sorts a mesh's triangles by the hut program that paints them, so each
+    program can be handed its own in one go. A triangle is all of one
+    material: the one its last corner carries, which is the one the graphics
+    card goes by too. */
+function sortForPrograms(layer: Layer): void {
+  const { mesh, sorted, starts } = layer;
+  const { vertices, indices, indexCount } = mesh;
+  const programOf = (triangle: number): number =>
+    MATERIAL_PROGRAM[
+      Math.round(vertices[indices[triangle + 2] * VERTEX_SIZE + MATERIAL_AT])
+    ] ?? 0;
+  starts.fill(0);
+  for (let i = 0; i < indexCount; i += 3) starts[programOf(i) + 1] += 3;
+  for (let program = 0; program < HUT_PROGRAMS; program++) {
+    starts[program + 1] += starts[program];
+    sortingTo[program] = starts[program];
+  }
+  for (let i = 0; i < indexCount; i += 3) {
+    const program = programOf(i);
+    const to = sortingTo[program];
+    sorted[to] = indices[i];
+    sorted[to + 1] = indices[i + 1];
+    sorted[to + 2] = indices[i + 2];
+    sortingTo[program] = to + 3;
+  }
+}
+
+/** The small pictures off screen: the one the hut is drawn into, and the
+    one that is inked into. */
 type Target = {
   width: number;
   height: number;
   drawn: WebGLFramebuffer;
   texture: WebGLTexture;
   depth: WebGLRenderbuffer;
+  inkedInto: WebGLFramebuffer;
+  inked: WebGLTexture;
 };
 
 type PendingProgram = {
@@ -269,6 +342,8 @@ function finishProgram(
   return program;
 }
 
+type Inputs = ReturnType<typeof inputsOf>;
+
 /** Sets a program's numbers by name. The program has to be in use. */
 function inputsOf(gl: WebGL2RenderingContext, program: WebGLProgram) {
   const places = new Map<string, WebGLUniformLocation | null>();
@@ -306,6 +381,14 @@ function createLayer(
   const vertices = gl.createBuffer();
   const indices = gl.createBuffer();
   if (shape === null || vertices === null || indices === null) return null;
+  const layer: Layer = {
+    mesh,
+    shape,
+    vertices,
+    indices,
+    sorted: new Uint16Array(rebuilt ? mesh.indices.length : mesh.indexCount),
+    starts: new Int32Array(HUT_PROGRAMS + 1),
+  };
   gl.bindVertexArray(shape);
   gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
@@ -317,16 +400,13 @@ function createLayer(
       gl.DYNAMIC_DRAW,
     );
   } else {
+    sortForPrograms(layer);
     gl.bufferData(
       gl.ARRAY_BUFFER,
       mesh.vertices.subarray(0, mesh.vertexCount * VERTEX_SIZE),
       gl.STATIC_DRAW,
     );
-    gl.bufferData(
-      gl.ELEMENT_ARRAY_BUFFER,
-      mesh.indices.subarray(0, mesh.indexCount),
-      gl.STATIC_DRAW,
-    );
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, layer.sorted, gl.STATIC_DRAW);
   }
   // The parts of a corner, in the order mesh.ts writes them.
   const stride = VERTEX_SIZE * 4;
@@ -338,7 +418,7 @@ function createLayer(
     offset += size;
   });
   gl.bindVertexArray(null);
-  return { mesh, shape, vertices, indices };
+  return layer;
 }
 
 /** Sends a rebuilt mesh to the graphics card. */
@@ -353,18 +433,34 @@ function refresh(gl: WebGL2RenderingContext, layer: Layer): void {
     0,
     mesh.vertexCount * VERTEX_SIZE,
   );
+  sortForPrograms(layer);
   gl.bufferSubData(
     gl.ELEMENT_ARRAY_BUFFER,
     0,
-    mesh.indices,
+    layer.sorted,
     0,
     mesh.indexCount,
   );
 }
 
+/** Draws all of a layer. */
 function drawLayer(gl: WebGL2RenderingContext, layer: Layer): void {
   gl.bindVertexArray(layer.shape);
   gl.drawElements(gl.TRIANGLES, layer.mesh.indexCount, gl.UNSIGNED_SHORT, 0);
+}
+
+/** Draws the triangles of a layer that one hut program paints. */
+function drawPart(
+  gl: WebGL2RenderingContext,
+  layer: Layer,
+  program: number,
+): void {
+  const from = layer.starts[program];
+  const count = layer.starts[program + 1] - from;
+  if (count === 0) return;
+  gl.bindVertexArray(layer.shape);
+  // Each index is two bytes long.
+  gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, from * 2);
 }
 
 function deleteLayer(gl: WebGL2RenderingContext, layer: Layer): void {
@@ -381,14 +477,26 @@ function createTarget(
   const drawn = gl.createFramebuffer();
   const texture = gl.createTexture();
   const depth = gl.createRenderbuffer();
-  if (drawn === null || texture === null || depth === null) return null;
-  // Its pixels are shown as they are: hard squares, nothing smoothed.
-  gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const inkedInto = gl.createFramebuffer();
+  const inked = gl.createTexture();
+  if (
+    drawn === null ||
+    texture === null ||
+    depth === null ||
+    inkedInto === null ||
+    inked === null
+  ) {
+    return null;
+  }
+  // Their pixels are shown as they are: hard squares, nothing smoothed.
+  for (const picture of [texture, inked]) {
+    gl.bindTexture(gl.TEXTURE_2D, picture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
   gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
   gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
   gl.bindFramebuffer(gl.FRAMEBUFFER, drawn);
@@ -405,14 +513,24 @@ function createTarget(
     gl.RENDERBUFFER,
     depth,
   );
+  gl.bindFramebuffer(gl.FRAMEBUFFER, inkedInto);
+  gl.framebufferTexture2D(
+    gl.FRAMEBUFFER,
+    gl.COLOR_ATTACHMENT0,
+    gl.TEXTURE_2D,
+    inked,
+    0,
+  );
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  return { width, height, drawn, texture, depth };
+  return { width, height, drawn, texture, depth, inkedInto, inked };
 }
 
 function deleteTarget(gl: WebGL2RenderingContext, target: Target): void {
   gl.deleteFramebuffer(target.drawn);
   gl.deleteTexture(target.texture);
   gl.deleteRenderbuffer(target.depth);
+  gl.deleteFramebuffer(target.inkedInto);
+  gl.deleteTexture(target.inked);
 }
 
 type TvQuad = {
@@ -448,7 +566,11 @@ function extractTvQuad(mesh: Mesh): TvQuad {
 }
 
 type RendererResources = {
-  hutProgram: WebGLProgram;
+  /** Writes how far away everything in the hut is. */
+  depthProgram: WebGLProgram;
+  /** Paint the hut, each its own materials. */
+  hutPrograms: WebGLProgram[];
+  inkProgram: WebGLProgram;
   screenProgram: WebGLProgram;
   hut: Layer;
   glass: Layer;
@@ -469,6 +591,20 @@ function poseMatrix(pose: Pose): Mat4 {
   return multiply(translation(pose.at), rotationY(pose.yaw));
 }
 
+/** What a shadow box covers seen from above: its lowest x and z, then its
+    highest. A thing standing close to a wall shades all the way to it, so
+    no thin lit strip shows between them. */
+function footprintOf([min, max]: Box): [number, number, number, number] {
+  const toWall = (low: number, high: number, half: number) =>
+    [
+      low <= -half + 40 ? -half - 10 : low,
+      high >= half - 40 ? half + 10 : high,
+    ] as const;
+  const [x0, x1] = toWall(min[0], max[0], HALF_WIDTH);
+  const [z0, z1] = toWall(min[2], max[2], HALF_DEPTH);
+  return [x0, z0, x1, z1];
+}
+
 /** The TV's glass where the TV stands now. */
 function placeQuad(quad: TvQuad, model: Mat4): TvQuad {
   return {
@@ -484,7 +620,9 @@ function createRendererHandle(
   resources: RendererResources,
 ): HutRenderer {
   const {
-    hutProgram,
+    depthProgram,
+    hutPrograms,
+    inkProgram,
     screenProgram,
     hut,
     glass,
@@ -498,8 +636,27 @@ function createRendererHandle(
     tvTexture,
     tvQuad: tvLocalQuad,
   } = resources;
-  const hutInputs = inputsOf(gl, hutProgram);
+  const depthInputs = inputsOf(gl, depthProgram);
+  const painters = hutPrograms.map((program) => ({
+    program,
+    inputs: inputsOf(gl, program),
+    casterMinAt: gl.getUniformLocation(program, "uCasterMin"),
+    casterMaxAt: gl.getUniformLocation(program, "uCasterMax"),
+    casterFootAt: gl.getUniformLocation(program, "uCasterFoot"),
+  }));
+  const inkInputs = inputsOf(gl, inkProgram);
   const screenInputs = inputsOf(gl, screenProgram);
+  // Every shadow box as the hut programs take them: the ones that stand
+  // still, written here once, and after them the ones that move.
+  const casterMin = new Float32Array(SHADOW_BOXES * 3);
+  const casterMax = new Float32Array(SHADOW_BOXES * 3);
+  const casterFoot = new Float32Array(SHADOW_BOXES * 4);
+  const setCaster = (i: number, box: Box): void => {
+    casterMin.set(box[0], i * 3);
+    casterMax.set(box[1], i * 3);
+    casterFoot.set(footprintOf(box), i * 4);
+  };
+  SHADOW_CASTERS.forEach((box, i) => setCaster(i, box));
 
   let target: Target | null = null;
   // What the rebuilt meshes were last built for.
@@ -526,7 +683,11 @@ function createRendererHandle(
     if (frame.width < 1 || frame.height < 1) return;
 
     // The hut is a much smaller picture than the page it is drawn on.
-    const { sharp, cell } = gridOf(frame.width, frame.height);
+    const { sharp, cell } = gridOf(
+      frame.width,
+      frame.height,
+      frame.coarser ?? 0,
+    );
     const pageWidth = Math.max(1, Math.round(frame.width * sharp));
     const pageHeight = Math.max(1, Math.round(frame.height * sharp));
     const width = Math.ceil(pageWidth / cell);
@@ -663,7 +824,7 @@ function createRendererHandle(
       lastFrameTime < 0 ? 0 : clamp(frame.time - lastFrameTime, 0, 0.1);
     lastFrameTime = frame.time;
     const moodEase = dt === 0 ? 1 : 1 - Math.exp(-dt * 0.9);
-    const wantTvLight = tvLightFor(report, decay, light.night, frame.time);
+    const wantTvLight = tvLightFor(report, decay, light.night);
     currentTvLight =
       currentTvLight === null
         ? wantTvLight
@@ -672,28 +833,17 @@ function createRendererHandle(
       dt === 0
         ? report.severity
         : lerp(currentSeverity, report.severity, moodEase);
-    gl.useProgram(hutProgram);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, tvTexture);
-    hutInputs.int("uTvScreen", 1);
     // The TV and the coffee table stand where the push has shoved them.
     const tvPose = tvPoseAt(frame.tv);
     const tablePose = tablePoseAt(frame.tv);
     const tvModel = poseMatrix(tvPose);
     const tableModel = poseMatrix(tablePose);
     const tvQuad = placeQuad(tvLocalQuad, tvModel);
-    hutInputs.vector("uTvAt", tvLightAt(tvPose));
-    hutInputs.vector("uTvFacing", tvFacing(tvPose));
-    const shadows = movingShadows(tvPose, tablePose);
-    gl.uniform3fv(
-      gl.getUniformLocation(hutProgram, "uMoverMin"),
-      shadows.flatMap(([min]) => min),
+    movingShadows(tvPose, tablePose).forEach((box, i) =>
+      setCaster(SHADOW_CASTERS.length + i, box),
     );
-    gl.uniform3fv(
-      gl.getUniformLocation(hutProgram, "uMoverMax"),
-      shadows.flatMap(([, max]) => max),
-    );
-    hutInputs.vector("uTvLight", currentTvLight);
     // The small picture's squares stick out past the right and top of the
     // page by part of a square. The view is fitted to the page, not to
     // them, so that the hole stays over the real phone.
@@ -706,126 +856,215 @@ function createRendererHandle(
       perspective(FOCAL, pageWidth / pageHeight, NEAR, FAR),
       frame.view,
     ].reduce(multiply);
-    hutInputs.matrix("uCamera", camera);
-    hutInputs.vector("uEye", EYE);
-    hutInputs.number("uDecay", decay);
-    hutInputs.vector("uAmbient", light.ambient);
-    hutInputs.vector("uSkyLight", light.skyLight);
-    hutInputs.vector("uBeam", light.beam);
-    hutInputs.vector("uBeamFrom", BEAM_FROM);
-    hutInputs.four("uWindow", WINDOW.x0, WINDOW.y0, WINDOW.x1, WINDOW.y1);
-    hutInputs.vector("uWindowAt", [
+    const tvAt = tvLightAt(tvPose);
+    const tvFace = tvFacing(tvPose);
+    const tvLight = currentTvLight;
+    // With no light coming through the window there is none in the air
+    // either, and no steps are taken through it.
+    const beamLit = light.beam.some((part) => part > 0);
+    const windowAt: Vec3 = [
       (WINDOW.x0 + WINDOW.x1) / 2,
       (WINDOW.y0 + WINDOW.y1) / 2,
       -HALF_DEPTH,
-    ]);
-    hutInputs.vector("uSkyTop", light.skyTop);
-    hutInputs.vector("uSkyLow", light.skyLow);
-    hutInputs.number("uNight", light.night);
-    hutInputs.number("uLand", light.land);
-    hutInputs.vector("uPhoneAt", transformPoint(frame.phone, [0, 0, 0]));
-    hutInputs.vector(
-      "uPhoneFacing",
-      normalize(transformDirection(frame.phone, [0, 0, 1])),
-    );
-    hutInputs.vector("uGlow", scale(frame.glow, GLOW));
-    hutInputs.four(
+    ];
+    const phoneAt = transformPoint(frame.phone, [0, 0, 0]);
+    const phoneFacing = normalize(transformDirection(frame.phone, [0, 0, 1]));
+    const glow = scale(frame.glow, GLOW);
+    const gloom = smoothstep(0.2, 1, decay) * (0.35 + 0.65 * light.night);
+    // The fire burns down as the hut goes. Its light only breathes, slowly:
+    // no flicker across the walls.
+    const flame = clamp(frame.fire, 0, 1);
+    const flicker = 1 + 0.02 * Math.sin(frame.time * 1.3);
+    const fire = scale(FIRE, flame * flicker);
+    // More dust hangs in the air as the hut goes. Moonlight shows less of it.
+    const haze = lerp(0.0016, 0.002, decay) * lerp(1, 0.4, light.night);
+
+    /** Tells one of the hut's programs all about this frame. The program
+        has to be in use. */
+    const describe = (painter: (typeof painters)[number]): void => {
+      const { inputs } = painter;
+      inputs.int("uTvScreen", 1);
+      inputs.vector("uTvAt", tvAt);
+      inputs.vector("uTvFacing", tvFace);
+      gl.uniform3fv(painter.casterMinAt, casterMin);
+      gl.uniform3fv(painter.casterMaxAt, casterMax);
+      gl.uniform4fv(painter.casterFootAt, casterFoot);
+      inputs.int("uCasters", SHADOW_BOXES);
+      inputs.int("uNoiseLayers", NOISE_LAYERS);
+      inputs.int("uShaftSteps", beamLit ? SHAFT_STEPS : 0);
+      inputs.vector("uTvLight", tvLight);
+      inputs.matrix("uCamera", camera);
+      inputs.vector("uEye", EYE);
+      inputs.number("uDecay", decay);
+      inputs.vector("uAmbient", light.ambient);
+      inputs.vector("uSkyLight", light.skyLight);
+      inputs.vector("uBeam", light.beam);
+      inputs.vector("uBeamFrom", BEAM_FROM);
+      inputs.four("uWindow", WINDOW.x0, WINDOW.y0, WINDOW.x1, WINDOW.y1);
+      inputs.vector("uWindowAt", windowAt);
+      inputs.vector("uSkyTop", light.skyTop);
+      inputs.vector("uSkyLow", light.skyLow);
+      inputs.number("uNight", light.night);
+      inputs.number("uLand", light.land);
+      inputs.vector("uPhoneAt", phoneAt);
+      inputs.vector("uPhoneFacing", phoneFacing);
+      inputs.vector("uGlow", glow);
+      inputs.four(
+        "uPhoneSize",
+        PHONE.width / 2,
+        PHONE.height / 2,
+        PHONE_CORNER,
+        PHONE_RIM,
+      );
+      inputs.vector("uRoom", [HALF_WIDTH, EAVE, HALF_DEPTH]);
+      inputs.number("uGloom", gloom);
+      inputs.vector("uFireAt", FIRE_AT);
+      inputs.vector("uFire", fire);
+      inputs.number("uFlame", flame);
+      inputs.number("uHaze", haze);
+      inputs.number("uTime", frame.time);
+    };
+
+    // Everything solid, with the program in use. The hut's corners jump to
+    // whole pixels. The hand's do not: the real phone moves smoothly, and
+    // the hole has to stay on it.
+    const drawSolids = (
+      inputs: Inputs,
+      drawOne: (layer: Layer) => void,
+    ): void => {
+      inputs.matrix("uModel", IDENTITY);
+      inputs.pair("uSnap", width / 2, height / 2);
+      inputs.number("uHeld", 0);
+      drawOne(hut);
+      drawOne(props);
+      drawOne(body);
+      inputs.matrix("uModel", tvModel);
+      drawOne(tv);
+      inputs.matrix("uModel", tableModel);
+      drawOne(table);
+      inputs.matrix("uModel", frame.phone);
+      inputs.pair("uSnap", 0, 0);
+      inputs.number("uHeld", 1);
+      drawOne(hand);
+    };
+
+    // Colouring one pixel of the hut is a lot of work, and most of the hut
+    // is behind something else. So everything is drawn twice. First only
+    // how far away it is, which is cheap, and a hair further than it is.
+    // Then for real, each program painting its own materials: now whatever
+    // is hidden fails the depth test before any of that work is done on it.
+    gl.useProgram(depthProgram);
+    depthInputs.matrix("uCamera", camera);
+    depthInputs.four(
       "uPhoneSize",
       PHONE.width / 2,
       PHONE.height / 2,
       PHONE_CORNER,
       PHONE_RIM,
     );
-    hutInputs.vector("uRoom", [HALF_WIDTH, EAVE, HALF_DEPTH]);
-    hutInputs.number(
-      "uGloom",
-      smoothstep(0.2, 1, decay) * (0.35 + 0.65 * light.night),
-    );
-    // The fire burns down as the hut goes. Its light only breathes, slowly:
-    // no flicker across the walls.
-    const flame = clamp(frame.fire, 0, 1);
-    const flicker = 1 + 0.02 * Math.sin(frame.time * 1.3);
-    hutInputs.vector("uFireAt", FIRE_AT);
-    hutInputs.vector("uFire", scale(FIRE, flame * flicker));
-    hutInputs.number("uFlame", flame);
-    // More dust hangs in the air as the hut goes. Moonlight shows less of it.
-    hutInputs.number(
-      "uHaze",
-      lerp(0.0016, 0.002, decay) * lerp(1, 0.4, light.night),
-    );
-    hutInputs.number("uTime", frame.time);
+    gl.colorMask(false, false, false, false);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(1, 4);
+    drawSolids(depthInputs, (layer) => drawLayer(gl, layer));
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.colorMask(true, true, true, true);
+    painters.forEach((painter, program) => {
+      gl.useProgram(painter.program);
+      describe(painter);
+      drawSolids(painter.inputs, (layer) => drawPart(gl, layer, program));
+    });
 
-    // The hut's corners jump to whole pixels. The hand's do not: the real
-    // phone moves smoothly, and the hole has to stay on it.
-    hutInputs.matrix("uModel", IDENTITY);
-    hutInputs.pair("uSnap", width / 2, height / 2);
-    hutInputs.number("uHeld", 0);
-    drawLayer(gl, hut);
-    drawLayer(gl, props);
-    drawLayer(gl, body);
-    hutInputs.matrix("uModel", tvModel);
-    drawLayer(gl, tv);
-    hutInputs.matrix("uModel", tableModel);
-    drawLayer(gl, table);
-    hutInputs.matrix("uModel", frame.phone);
-    hutInputs.pair("uSnap", 0, 0);
-    hutInputs.number("uHeld", 1);
-    drawLayer(gl, hand);
+    // The panes go on top of what is behind them, and hide nothing. The
+    // program that paints glass already knows about this frame.
+    const panes = painters[MATERIAL_PROGRAM[MATERIAL.glass]];
+    if (panes !== undefined) {
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(
+        gl.SRC_ALPHA,
+        gl.ONE_MINUS_SRC_ALPHA,
+        gl.ZERO,
+        gl.ONE,
+      );
+      gl.depthMask(false);
+      gl.useProgram(panes.program);
+      panes.inputs.matrix("uModel", IDENTITY);
+      panes.inputs.pair("uSnap", width / 2, height / 2);
+      panes.inputs.number("uHeld", 0);
+      drawLayer(gl, glass);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
 
-    // The panes go on top of what is behind them, and hide nothing.
-    gl.enable(gl.BLEND);
-    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-    gl.depthMask(false);
-    hutInputs.matrix("uModel", IDENTITY);
-    hutInputs.pair("uSnap", width / 2, height / 2);
-    hutInputs.number("uHeld", 0);
-    drawLayer(gl, glass);
-    gl.depthMask(true);
-    gl.disable(gl.BLEND);
-
-    // --- That picture, in big pixels and few colours, onto the page ---
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, pageWidth, pageHeight);
+    // --- That picture, inked: still small, in few colours ---
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.inkedInto);
     gl.disable(gl.DEPTH_TEST);
-    gl.useProgram(screenProgram);
+    gl.useProgram(inkProgram);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, target.texture);
+    const gone = smoothstep(0.15, 1, decay);
+    const mono = smoothstep(0.3, 1, decay) * 0.34;
+    const tick = Math.floor(frame.time * 5) % 1000;
+    inkInputs.int("uScene", 0);
+    // Enough shades that light and shadow fall off in small steps, not in
+    // big flat clumps.
+    inkInputs.number("uLevels", lerp(18, 10, gone));
+    // Dots only near the edge between two steps at first, so that little
+    // of the pattern slides over the hut as you look around. A ruined hut
+    // is dotted all over, like a bad signal.
+    inkInputs.number("uSpread", lerp(0.4, 1, gone));
+    inkInputs.number("uMono", mono);
+    inkInputs.vector("uInk", INK);
+    inkInputs.vector("uPaper", PAPER);
+    inkInputs.number("uVignette", lerp(0.22, 0.56, gone));
+    inkInputs.number("uGrime", gone);
+    // The dots keep their neat pattern while the hut is cosy. Later they
+    // are knocked out of it, for a dirtier picture. They never move: dots
+    // that jumped about made the dark walls flicker.
+    inkInputs.number("uGrain", 0.3 * smoothstep(0.25, 1, decay));
+    inkInputs.number("uLift", lerp(2, 1.35, smoothstep(0.3, 0.9, decay)));
+    inkInputs.number("uBloom", lerp(0.48, 0.42, gone));
+    inkInputs.number("uSeverity", currentSeverity);
+    inkInputs.number("uNight", light.night);
+    gl.bindVertexArray(nothing);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // --- And that one in big pixels onto the page, with the TV's glass ---
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, pageWidth, pageHeight);
+    gl.useProgram(screenProgram);
+    gl.bindTexture(gl.TEXTURE_2D, target.inked);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, tvTexture);
-    const gone = smoothstep(0.15, 1, decay);
-    screenInputs.int("uScene", 0);
+    screenInputs.int("uInked", 0);
     screenInputs.int("uTvScreen", 1);
     screenInputs.matrix("uInvCamera", invert(camera));
     screenInputs.vector("uTvOrigin", tvQuad.origin);
     screenInputs.vector("uTvRight", tvQuad.right);
     screenInputs.vector("uTvUp", tvQuad.up);
     screenInputs.number("uCell", cell);
-    // Enough shades that light and shadow fall off in small steps, not in
-    // big flat clumps.
-    screenInputs.number("uLevels", lerp(18, 10, gone));
-    // Dots only near the edge between two steps at first, so that little
-    // of the pattern slides over the hut as you look around. A ruined hut
-    // is dotted all over, like a bad signal.
-    screenInputs.number("uSpread", lerp(0.4, 1, gone));
-    screenInputs.number("uMono", smoothstep(0.3, 1, decay) * 0.34);
+    screenInputs.number("uMono", mono);
     screenInputs.vector("uInk", INK);
     screenInputs.vector("uPaper", PAPER);
-    screenInputs.number("uVignette", lerp(0.22, 0.56, gone));
     screenInputs.number("uGrime", gone);
-    // No shaking while the hut is cosy. Later the dots shake, a few times a
-    // second rather than every frame.
-    screenInputs.number("uGrain", 0.3 * smoothstep(0.25, 1, decay));
-    screenInputs.number("uTick", Math.floor(frame.time * 5) % 1000);
-    screenInputs.number("uLift", lerp(2, 1.35, smoothstep(0.3, 0.9, decay)));
-    screenInputs.number("uBloom", lerp(0.48, 0.42, gone));
+    screenInputs.number("uTick", tick);
     screenInputs.number("uScan", 0.09);
     screenInputs.number("uGlitch", glitch);
     screenInputs.number("uSeverity", currentSeverity);
     screenInputs.number("uNight", light.night);
     screenInputs.number("uTime", frame.time);
-    gl.bindVertexArray(nothing);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);
+  };
+
+  const cost = (frame: HutFrame): number => {
+    const TIMES = 2;
+    const pixel = new Uint8Array(4);
+    const from = performance.now();
+    for (let i = 0; i < TIMES; i++) draw(frame);
+    // Asking for a pixel back waits until the card has drawn them all.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    return (performance.now() - from) / TIMES;
   };
 
   const dispose = (): void => {
@@ -835,25 +1074,51 @@ function createRendererHandle(
     gl.deleteVertexArray(nothing);
     gl.deleteTexture(tvTexture);
     if (target !== null) deleteTarget(gl, target);
-    gl.deleteProgram(hutProgram);
+    gl.deleteProgram(depthProgram);
+    for (const program of hutPrograms) gl.deleteProgram(program);
+    gl.deleteProgram(inkProgram);
     gl.deleteProgram(screenProgram);
   };
 
-  return { draw, dispose };
+  return { draw, cost, dispose };
+}
+
+/** A program on its way to the graphics card. */
+type ProgramJob = {
+  vertex: string;
+  fragment: string;
+  pending: PendingProgram | null;
+  program: WebGLProgram | null;
+};
+
+function programJob(vertex: string, fragment: string): ProgramJob {
+  return { vertex, fragment, pending: null, program: null };
 }
 
 /**
- * Sets the hut up on this canvas in real, incremental steps so the loading
- * screen can advance as each stage completes and drivers with
- * KHR_parallel_shader_compile can build shaders off the main thread.
+ * Sets the hut up on this canvas a piece at a time, so the loading screen can
+ * move on after each piece and the page is never held up for long.
+ *
+ * Building the programs is by far the slowest piece. Where the browser can
+ * build them off this thread (KHR_parallel_shader_compile), all of them are
+ * started together and each is picked up when it is ready. Where it cannot,
+ * they are built one for each step, so the page gets to draw between two.
+ * They come last: nothing else has to wait behind them.
  */
 export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
   let gl: WebGL2RenderingContext | null = null;
   let parallel: KHR_parallel_shader_compile | null = null;
-  let screenPending: PendingProgram | null = null;
-  let hutPending: PendingProgram | null = null;
-  let screenProgram: WebGLProgram | null = null;
-  let hutProgram: WebGLProgram | null = null;
+  const screenJob = programJob(SCREEN_VERTEX, SCREEN_FRAGMENT);
+  const inkJob = programJob(SCREEN_VERTEX, INK_FRAGMENT);
+  const depthJob = programJob(HUT_VERTEX, DEPTH_FRAGMENT);
+  const hutJobs = HUT_FRAGMENTS.map((fragment) =>
+    programJob(HUT_VERTEX, fragment),
+  );
+  // The small ones first: without the browser's help they are built in
+  // this order, and the loading screen moves soonest this way.
+  const jobs = [screenJob, inkJob, depthJob, ...hutJobs];
+  let programsStarted = false;
+  let built = 0;
   let hut: Layer | null = null;
   let glass: Layer | null = null;
   let props: Layer | null = null;
@@ -866,6 +1131,8 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
   let tvTexture: WebGLTexture | null = null;
   let tvQuad: TvQuad | null = null;
 
+  /** The pieces before the programs, and then one for each program. */
+  const PIECES = 4 + jobs.length;
   let stage = 0;
   let currentProgress = 0;
   let done = false;
@@ -873,21 +1140,15 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
 
   const cleanupPartial = (): void => {
     if (gl === null) return;
-    if (screenPending !== null) {
-      deletePendingProgram(gl, screenPending);
-      screenPending = null;
-    }
-    if (hutPending !== null) {
-      deletePendingProgram(gl, hutPending);
-      hutPending = null;
-    }
-    if (screenProgram !== null) {
-      gl.deleteProgram(screenProgram);
-      screenProgram = null;
-    }
-    if (hutProgram !== null) {
-      gl.deleteProgram(hutProgram);
-      hutProgram = null;
+    for (const job of jobs) {
+      if (job.pending !== null) {
+        deletePendingProgram(gl, job.pending);
+        job.pending = null;
+      }
+      if (job.program !== null) {
+        gl.deleteProgram(job.program);
+        job.program = null;
+      }
     }
     if (hut !== null) {
       deleteLayer(gl, hut);
@@ -948,12 +1209,7 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
         });
         if (gl === null) return fail();
         parallel = gl.getExtension("KHR_parallel_shader_compile");
-        // Kick off both shaders right away so GPU worker threads compile while
-        // CPU mesh building runs in the next steps.
-        screenPending = startProgram(gl, SCREEN_VERTEX, SCREEN_FRAGMENT);
-        hutPending = startProgram(gl, HUT_VERTEX, HUT_FRAGMENT);
-        if (screenPending === null || hutPending === null) return fail();
-        currentProgress = 1 / 9;
+        currentProgress = 1 / PIECES;
         stage = 1;
         return false;
       }
@@ -971,7 +1227,7 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
         buildCoffeeTable(tableMesh);
         table = createLayer(gl, tableMesh, false);
         if (hut === null || tv === null || table === null) return fail();
-        currentProgress = 2 / 9;
+        currentProgress = 2 / PIECES;
         stage = 2;
         return false;
       }
@@ -982,6 +1238,8 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
         buildGlass(glassMesh);
         glass = createLayer(gl, glassMesh, false);
         props = createLayer(gl, createMesh(12000), true);
+        // Smooth surfaces share vertices and need about six indices per
+        // vertex. Leave room for both buffers, including all persona details.
         hand = createLayer(gl, createMesh(18000), true);
         body = createLayer(gl, createMesh(28000), true);
         if (
@@ -992,14 +1250,14 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
         ) {
           return fail();
         }
-        currentProgress = 3 / 9;
+        currentProgress = 3 / PIECES;
         stage = 3;
         return false;
       }
 
       case 3: {
         if (gl === null) return fail();
-        // The second program draws one triangle it makes up itself.
+        // The last two programs draw one triangle they make up themselves.
         nothing = gl.createVertexArray();
         tvScreen = createTvScreen();
         tvTexture = gl.createTexture();
@@ -1029,37 +1287,14 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
           }
         }
         gl.bindTexture(gl.TEXTURE_2D, null);
-        currentProgress = 4 / 9;
+        currentProgress = 4 / PIECES;
         stage = 4;
         return false;
       }
 
       case 4: {
-        if (gl === null || screenPending === null) return fail();
-        if (
-          !blocking &&
-          parallel !== null &&
-          gl.getProgramParameter(
-            screenPending.program,
-            parallel.COMPLETION_STATUS_KHR,
-          ) === false
-        ) {
-          return false;
-        }
-        const pending = screenPending;
-        screenPending = null;
-        screenProgram = finishProgram(gl, pending);
-        if (screenProgram === null) return fail();
-        currentProgress = 6 / 9;
-        stage = 5;
-        return false;
-      }
-
-      case 5: {
         if (
           gl === null ||
-          hutPending === null ||
-          screenProgram === null ||
           hut === null ||
           glass === null ||
           props === null ||
@@ -1074,23 +1309,59 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
         ) {
           return fail();
         }
-        if (
-          !blocking &&
-          parallel !== null &&
-          gl.getProgramParameter(
-            hutPending.program,
-            parallel.COMPLETION_STATUS_KHR,
-          ) === false
-        ) {
-          return false;
+        if (parallel !== null && !programsStarted) {
+          for (const job of jobs) {
+            job.pending = startProgram(gl, job.vertex, job.fragment);
+            if (job.pending === null) return fail();
+          }
+          programsStarted = true;
+          if (!blocking) return false;
         }
-        const pending = hutPending;
-        hutPending = null;
-        hutProgram = finishProgram(gl, pending);
-        if (hutProgram === null) return fail();
+        for (const job of jobs) {
+          if (job.program !== null) continue;
+          if (job.pending === null) {
+            job.pending = startProgram(gl, job.vertex, job.fragment);
+            if (job.pending === null) return fail();
+          } else if (
+            !blocking &&
+            parallel !== null &&
+            gl.getProgramParameter(
+              job.pending.program,
+              parallel.COMPLETION_STATUS_KHR,
+            ) === false
+          ) {
+            // Still being built. Look again next time.
+            continue;
+          }
+          // Asking how it went waits for it, if it is not ready yet.
+          const pending = job.pending;
+          job.pending = null;
+          job.program = finishProgram(gl, pending);
+          if (job.program === null) return fail();
+          built += 1;
+          currentProgress = (4 + built) / PIECES;
+          // That may have held the page up for a while: let it draw.
+          if (!blocking && parallel === null) break;
+        }
+        if (built < jobs.length) return false;
+
+        const hutPrograms: WebGLProgram[] = [];
+        for (const job of hutJobs) {
+          if (job.program !== null) hutPrograms.push(job.program);
+        }
+        if (
+          screenJob.program === null ||
+          inkJob.program === null ||
+          depthJob.program === null ||
+          hutPrograms.length !== hutJobs.length
+        ) {
+          return fail();
+        }
         result = createRendererHandle(canvas, gl, {
-          hutProgram,
-          screenProgram,
+          depthProgram: depthJob.program,
+          hutPrograms,
+          inkProgram: inkJob.program,
+          screenProgram: screenJob.program,
           hut,
           glass,
           props,

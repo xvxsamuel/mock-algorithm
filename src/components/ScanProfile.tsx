@@ -37,7 +37,7 @@ function ScanProfile({ profile }: { profile: ProfileState }) {
     <HudWindow
       name="YOUR FILE"
       end={`${profile.signals.toLocaleString("en-US")} NOTES`}
-      label="Your file: who it thinks you are"
+      label="Your file: who the feed thinks you are"
       className="hud-file"
     >
       <div className="hud-file-top">
@@ -62,7 +62,7 @@ function ScanProfile({ profile }: { profile: ProfileState }) {
         </div>
       )}
       <div className="hud-know">
-        <span className="hud-k">HOW WELL IT KNOWS YOU</span>
+        <span className="hud-k">HOW WELL YOU ARE KNOWN</span>
         <b>{sure}%</b>
       </div>
       <Meter value={profile.confidence} blocks={20} />

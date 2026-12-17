@@ -712,7 +712,7 @@
   display: block;
   width: 100%;
   height: auto;
-  margin: 2px 0 8px;
+  margin: 2px 0 0;
   font-size: 17px;
   shape-rendering: crispEdges;
 }
@@ -746,6 +746,7 @@
   dominant-baseline: central;
 }
 
+/* Steps you went down: red, brightest where you stand now. */
 .hud-band.is-done .hud-band-wall {
   fill: #4a2a2c;
   stroke: #6b3d41;
@@ -757,44 +758,58 @@
 
 .hud-band.is-now .hud-band-wall {
   fill: var(--scan-red);
-  stroke: #fff;
+  stroke: #a3132f;
 }
 
 .hud-band.is-now text {
   fill: #fff;
 }
 
-/* The step under test: a glass that fills while you watch. When it is full
-   it commits and the band turns solid. */
+/* The step being tried on you: a glass that fills while you watch. When
+   it is full you drop into it and the band turns solid. */
 .hud-band.is-testing .hud-band-wall {
   fill: #160f0c;
-  stroke: var(--scan-red);
-  stroke-dasharray: 6 4;
-  animation: hud-probe 1.6s steps(2) infinite;
 }
 
 .hud-band-fill {
   fill: #c81c3c;
 }
 
-.hud-band.is-testing text {
-  fill: #ffd9df;
-}
-
-@keyframes hud-probe {
-  50% {
-    stroke: var(--scan-tan);
-  }
-}
-
 .hud-band.is-refused .hud-band-wall {
   fill: #120d0a;
-  stroke: var(--scan-dim);
 }
 
 .hud-band.is-refused line {
-  stroke: var(--scan-dim);
+  stroke: var(--scan-tan);
   stroke-width: 2;
+}
+
+.hud-band.is-picked text {
+  fill: #fff;
+}
+
+/* The picked step: cream is kept for this, so the ring, the arrow, the
+   line and the box under the funnel read as one thing. */
+.hud-pick-ring,
+.hud-pick-lead {
+  fill: none;
+  stroke: var(--scan-text);
+  stroke-width: 3;
+}
+
+.hud-pick-lead {
+  stroke-width: 2;
+}
+
+.hud-pick-arrow {
+  fill: var(--scan-text);
+  animation: hud-point 900ms step-end infinite;
+}
+
+@keyframes hud-point {
+  50% {
+    transform: translateX(-3px);
+  }
 }
 
 /* You: on the rim at first, then in the band of the step you are on. */
@@ -803,7 +818,45 @@
   transition: transform 500ms steps(5);
 }
 
-.hud-hole .hud-next {
+/* What the picked step is, in words. */
+.hud-step {
+  padding: 10px 10px 11px;
+  background: #160f0c;
+  border: 2px solid var(--scan-text);
+}
+
+.hud-step-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 9px;
+}
+
+.hud-step-chip {
+  flex: none;
+  padding: 3px 7px 2px;
+  background: var(--scan-text);
+  color: #120c09;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+}
+
+.hud-step-state {
+  color: var(--scan-tan);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+
+.hud-step.is-trying .hud-step-state {
+  color: #ff7d93;
+}
+
+.hud-step .hud-k {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.hud-step .hud-next {
   color: var(--scan-tan);
 }
 
@@ -863,7 +916,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hud-band.is-testing .hud-band-wall,
+  .hud-pick-arrow,
   .hud-you {
     animation: none;
     transition: none;
