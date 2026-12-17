@@ -1,4 +1,5 @@
 import type { PersonaId } from "../algorithm/reflection";
+import { addBodySurface, addCuff } from "./anatomy";
 import { PHONE, PHONE_CORNER } from "./layout";
 import {
   add,
@@ -18,6 +19,7 @@ import {
   addQuad,
   addRoundCone,
   addSlab,
+  addTube,
   withTransform,
   type Mesh,
   type Paint,
@@ -32,8 +34,8 @@ import { MATERIAL } from "./shaders";
    patterns are shaping. The seated body is built separately in static
    hut-space by `renderer.ts` so looking up never drags the torso forward. */
 
-const SIDES = 12;
-const ROWS = 3;
+const SIDES = 24;
+const ROWS = 6;
 
 function cone(
   mesh: Mesh,
@@ -169,7 +171,7 @@ function thumbAt(press: number, tip: readonly [number, number]): Vec3[] {
   );
 }
 
-function addFinger(
+export function addFinger(
   mesh: Mesh,
   joints: readonly Vec3[],
   radii: readonly number[],
@@ -190,61 +192,99 @@ function addFinger(
     ),
   );
   const thin = 0.98 - visuals.thinning * scaleFactor;
-  for (let i = 0; i < 3; i++) {
-    cone(
-      mesh,
-      points[i],
-      points[i + 1],
-      radii[i] * thin,
-      radii[i + 1] * thin,
-      skin,
-    );
-  }
-  for (const i of [1, 2]) {
-    const knuckle = radii[i] * visuals.knuckleScale;
-    ball(mesh, points[i], [knuckle, knuckle, knuckle], skin);
-  }
+  const jointRadius = (i: number) =>
+    radii[i] *
+    (i === 1 || i === 2 ? thin * 0.45 + visuals.knuckleScale * 0.55 : thin);
+  const along = normalize(sub(points[3], points[2]));
+  const tip = radii[3] * thin;
+  // One continuous finger replaces the intersecting capsules and knuckle
+  // balls. Its rounded pad closes beyond the final joint without a hard seam.
+  addBodySurface(
+    mesh,
+    [
+      ...points.map((at, i) => ({
+        at,
+        width: jointRadius(i),
+        depth: jointRadius(i) * 0.94,
+      })),
+      {
+        at: add(points[3], scale(along, tip * 0.65)),
+        width: tip * 0.76,
+        depth: tip * 0.72,
+      },
+      {
+        at: add(points[3], scale(along, tip * 0.96)),
+        width: tip * 0.28,
+        depth: tip * 0.26,
+      },
+      { at: add(points[3], scale(along, tip)), width: 0.02, depth: 0.02 },
+    ],
+    skin,
+    normalize(cross(along, nailFaces)),
+    0,
+    SIDES,
+    3,
+  );
 
   // Optional gold band on ring finger for THE CUSTOMER
   if (withGoldRing) {
     const ringAt = mix(points[1], points[2], 0.45);
     const ringR = radii[1] * thin * 1.14;
-    const gold: Paint = { color: [0.88, 0.72, 0.3], material: MATERIAL.plain };
-    ball(mesh, ringAt, [ringR, ringR * 0.55, ringR], gold);
+    const gold: Paint = {
+      color: [0.88, 0.72, 0.3],
+      material: MATERIAL.metal,
+      extra: [1, 0],
+    };
+    const direction = normalize(sub(points[2], points[1]));
+    addBodySurface(
+      mesh,
+      [
+        { at: add(ringAt, scale(direction, -0.8)), width: ringR, depth: ringR },
+        { at: ringAt, width: ringR + 0.2, depth: ringR + 0.2 },
+        { at: add(ringAt, scale(direction, 0.8)), width: ringR, depth: ringR },
+      ],
+      gold,
+      nailFaces,
+      0,
+      24,
+      2,
+    );
   }
 
-  // Skin creases only appear when the persona has wrinkles (zero at Frame 0).
-  if (visuals.creases > 0.08) {
-    const crease = darker(skin, 1 - 0.32 * visuals.creases);
-    const r = 0.14 + 0.12 * visuals.creases;
+  // Faint natural joint creases deepen with the persona's existing ageing.
+  {
+    const crease = darker(skin, 0.95 - 0.24 * visuals.creases);
+    const r = 0.06 + 0.1 * visuals.creases;
     for (const i of [1, 2]) {
       const axis = normalize(sub(points[i + 1], points[i - 1]));
       const out = normalize(sub(nailFaces, scale(axis, dot(nailFaces, axis))));
       const side = cross(axis, out);
-      const knuckle = radii[i] * visuals.knuckleScale;
+      const knuckle = jointRadius(i);
       for (const shift of [-0.55, 0.45]) {
-        const middle = add(
-          add(points[i], scale(out, knuckle * 0.97)),
-          scale(axis, shift),
-        );
-        addRoundCone(
+        const middle = add(points[i], scale(axis, shift));
+        const arc = Array.from({ length: 7 }, (_, j): Vec3 => {
+          const angle = (j / 6 - 0.5) * 1.1;
+          return add(
+            middle,
+            add(
+              scale(out, Math.cos(angle) * knuckle * 0.95),
+              scale(side, Math.sin(angle) * knuckle),
+            ),
+          );
+        });
+        addTube(
           mesh,
-          add(middle, scale(side, -knuckle * 0.55)),
-          add(middle, scale(side, knuckle * 0.5)),
-          r,
-          r,
+          arc,
+          arc.map(() => r),
           crease,
-          5,
-          1,
+          6,
         );
       }
     }
   }
 
-  const along = normalize(sub(points[3], points[2]));
   const up = normalize(sub(nailFaces, scale(along, dot(nailFaces, along))));
-  const across = cross(along, up);
-  const tip = radii[3] * thin;
+  const across = cross(up, along);
   const long = tip * (0.56 + visuals.nailGrowth * scaleFactor);
   const middle = add(
     add(points[3], scale(along, long - tip * 0.95)),
@@ -252,7 +292,7 @@ function addFinger(
   );
   const frame: Mat4 = [...across, 0, ...up, 0, ...along, 0, ...middle, 1];
   withTransform(mesh, frame, () =>
-    ball(mesh, [0, 0, 0], [tip * 0.7, tip * 0.26, long], nail),
+    ball(mesh, [0, 0, 0], [tip * 0.67, tip * 0.13, long], nail),
   );
 }
 
@@ -319,27 +359,45 @@ export function buildHand(
     nail,
   );
 
-  ball(mesh, [5, -12, BACK - 4.6], [15, 20, 5], skin);
-  ball(mesh, [15.5, -27, BACK - 3.4], [6.5, 9, 5], skin);
-  ball(mesh, [8, -31, BACK - 5], [12, 6.5, 5.4], skin);
+  addBodySurface(
+    mesh,
+    [
+      { at: [10.5, -38, BACK - 5.6], width: 7.5, depth: 4.6 },
+      { at: [9, -29, BACK - 5], width: 11.5, depth: 5.3 },
+      { at: [5, -15, BACK - 4.8], width: 15, depth: 5.4 },
+      { at: [1, -2, BACK - 4.5], width: 12, depth: 4.4 },
+      { at: [-1, 4, BACK - 4], width: 8, depth: 3.4 },
+    ],
+    skin,
+  );
+  ball(mesh, [13, -27, BACK - 4.1], [6.5, 9, 4.8], skin);
 
   const wrist: Vec3 = [10.5, -37, -9];
   const forearm: Vec3 = [22, -75, 10];
   const elbow: Vec3 = [40, -135, 44];
   cone(mesh, wrist, forearm, 7.6, 9, skin);
   ball(mesh, add(wrist, [5.5, -4, 1]), [3.2, 3.6, 3.2], skin);
-  cone(mesh, mix(wrist, forearm, 0.44), mix(wrist, forearm, 0.56), 10.4, 10.4, {
+  addCuff(mesh, mix(wrist, forearm, 0.41), mix(wrist, forearm, 0.63), 10.4, {
     color: visuals.cuff,
-    material: MATERIAL.dusty,
+    material: MATERIAL.fabric,
+    extra: [2, 0],
   });
-  const cloth: Paint = { color: visuals.sleeve, material: MATERIAL.dusty };
-  cone(mesh, mix(wrist, forearm, 0.55), elbow, 11.2, 14, cloth);
-  cone(
+  const cloth: Paint = {
+    color: visuals.sleeve,
+    material: MATERIAL.fabric,
+    extra: [2, 0],
+  };
+  addBodySurface(
     mesh,
-    mix(wrist, forearm, 0.5),
-    mix(wrist, forearm, 0.66),
-    12,
-    12,
+    [
+      { at: mix(wrist, forearm, 0.59), width: 10.6, depth: 10.6 },
+      { at: mix(wrist, forearm, 0.85), width: 12.5, depth: 11.8 },
+      { at: mix(forearm, elbow, 0.24), width: 14.5, depth: 13 },
+      { at: mix(forearm, elbow, 0.65), width: 16.5, depth: 15 },
+      { at: elbow, width: 16, depth: 16 },
+    ],
     cloth,
+    [1, 0, 0],
+    0.55,
   );
 }

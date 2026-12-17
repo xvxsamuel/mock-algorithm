@@ -334,12 +334,15 @@ export function addDrum(
  * A smooth grid surface (`rows[r][c]`). Normals are averaged from neighbouring
  * quads (`cross(colStep, rowStep)`). With `mapped`, each vertex carries
  * continuous `[c / (cols - 1), r / (rows - 1)]` coordinates in `extra`.
+ * With `wrapColumns`, each row repeats its first point at the end and shares
+ * normals across that seam.
  */
 export function addSurface(
   mesh: Mesh,
   rows: readonly (readonly Vec3[])[],
   paint: Paint,
   mapped = false,
+  wrapColumns = false,
 ): void {
   const rowCount = rows.length;
   if (rowCount < 2) return;
@@ -351,8 +354,11 @@ export function addSurface(
     const rPrev = Math.max(0, r - 1);
     const rNext = Math.min(rowCount - 1, r + 1);
     for (let c = 0; c < colCount; c++) {
-      const cPrev = Math.max(0, c - 1);
-      const cNext = Math.min(colCount - 1, c + 1);
+      // Closed rings repeat their first point at the end. Share the tangent
+      // across that seam so a smooth sleeve never gets a hard lighting stripe.
+      const cPrev = wrapColumns && c === 0 ? colCount - 2 : Math.max(0, c - 1);
+      const cNext =
+        wrapColumns && c === colCount - 1 ? 1 : Math.min(colCount - 1, c + 1);
       const du = sub(rows[r][cNext], rows[r][cPrev]);
       const dv = sub(rows[rNext][c], rows[rPrev][c]);
       const rawN = cross(du, dv);
