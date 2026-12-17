@@ -1242,9 +1242,8 @@ vec4 surface() {
     float value = dot(color, vec3(0.333));
     color = mix(color, vec3(value) * vec3(0.8, 0.76, 0.7), uDecay * 0.65);
   } else if (vMaterial == M_SKIN) {
-    // Flat faces, like a model with too few of them.
-    normal = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-    if (dot(normal, uEye - vWorld) < 0.0) normal = -normal;
+    // Keep the interpolated anatomical normals: flat triangle normals made
+    // even rounded fingers look chipped and angular under the screen light.
     // Old skin comes up as the hand turns: uneven, sallow patches and a
     // scatter of soft brown age spots. No lines.
     float turned = vExtra.x;
