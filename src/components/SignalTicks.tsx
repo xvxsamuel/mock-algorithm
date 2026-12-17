@@ -40,7 +40,7 @@ function actionTicks(
   if (now.liked && !before.liked) ticks.push(["LIKED", 2]);
   if (now.commentsOpened && !before.commentsOpened)
     ticks.push(["READ THE COMMENTS", 2]);
-  if (now.pauses > before.pauses) ticks.push(["PAUSED ON IT", 1]);
+  if (now.pauses > before.pauses) ticks.push(["PAUSED", 1]);
   if (now.notInterested && !before.notInterested)
     ticks.push(["NOT INTERESTED", -3]);
   return ticks;

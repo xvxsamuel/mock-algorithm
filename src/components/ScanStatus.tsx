@@ -7,7 +7,7 @@ import { STAGES, type ProfileState } from "../hooks/useStory";
  */
 function ScanStatus({ profile }: { profile: ProfileState }) {
   return (
-    <ol className="hud-stages" aria-label="What it is doing with you">
+    <ol className="hud-stages" aria-label="What the feed is doing with you">
       {STAGES.map((stage, i) => {
         const state =
           i === profile.stage ? "is-now" : i < profile.stage ? "is-done" : "";

@@ -268,7 +268,7 @@ const SIDE_SHORT: Record<Side, string> = { left: "NO WAR", right: "BORDERS" };
 const PAID_MORE_FOR = new Map<string, string>([
   ["restless", "you look restless"],
   ["ready to buy", "you look ready to buy"],
-  ["16–24", "it thinks you are 16 to 24"],
+  ["16–24", "you look 16 to 24"],
   ["over your plan", "you stayed longer than you planned"],
 ]);
 
@@ -601,7 +601,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         tone: "cyan",
         name: "NEW FILE",
         value: "24 NOTES A SECOND",
-        line: "It writes down what you watch, for how long, and what you skip.",
+        line: "What you watch, how long you stay and what you skip are all written down.",
         place: "right-top",
       };
     case "why":
@@ -628,12 +628,12 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             { label: "CALM", ms: arms.a, win: exp1.decision === "kept_A" },
             { label: "INTENSE", ms: arms.b, win: kept },
           ]),
-          line: `It took turns showing you calm and intense videos. ${
+          line: `Calm and intense videos were tried on you in turns. ${
             kept
               ? "The intense ones kept you longer, so you will get more of them."
               : exp1.decision === "kept_A"
-                ? "The calm ones kept you longer, so it holds back for now."
-                : "Neither kind kept you clearly longer."
+                ? "The calm ones kept you longer, so the intense ones are held back for now."
+                : "Neither kind kept you longer."
           }`,
           place: "right-top",
         };
@@ -660,7 +660,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
               win: false,
             },
           ]),
-          line: `It tried ${aVideo(skippedExp.video.category)} on you. You skipped it, so it will show you fewer.`,
+          line: `You were shown ${aVideo(skippedExp.video.category)} as a test. You skipped it, so you will get fewer.`,
           place: "right-top",
         };
       }
@@ -670,7 +670,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         tone: "cyan",
         name: "TEST RESULT",
         value: `STILL ${topicLabel(topCat)}`,
-        line: `It keeps trying other topics on you. So far you stay longest on ${topicLabel(topCat).toLowerCase()}.`,
+        line: `Other topics keep being tried on you. So far you stay longest on ${topicLabel(topCat).toLowerCase()}.`,
         place: "right-top",
       };
     }
@@ -698,8 +698,8 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         value: `${percent(risk)} CHANCE YOU LEAVE`,
         meter: risk,
         line: high
-          ? "So next it plays the video it is surest you will watch."
-          : "When this gets high, it plays a video it is sure you will watch.",
+          ? "So the next video is the one you are most likely to watch."
+          : "When this gets high, you get a video you are almost sure to watch.",
         place: "right-top",
       };
     }
@@ -713,7 +713,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
           tone: "red",
           name: "FOR SALE",
           value: "YOUR NEXT AD",
-          line: "Advertisers bid for the space between your videos. The more it knows about you, the more they pay.",
+          line: "Advertisers bid for the space between your videos. The more the feed knows about you, the more they pay.",
           place: "right-top",
         };
       }
@@ -730,7 +730,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
           held: metrics.adHeldCount,
         },
         line: `${sale.brand} paid this to show you one ad.${
-          reason === null ? "" : ` It paid more because ${reason}.`
+          reason === null ? "" : ` The price went up because ${reason}.`
         }`,
         place: "right-top",
       };
@@ -754,10 +754,10 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         ]),
         line:
           side !== null
-            ? "It showed you one video from each side. You stayed longer on this one."
+            ? "You were shown one video from each side. You stayed longer on this one."
             : sidesSeen >= 2
-              ? "It showed you one video from each side and you skipped both."
-              : "It shows you one video from each side to see which you stay on.",
+              ? "You were shown one video from each side and skipped both."
+              : "You get one video from each side, to see which one you stay on.",
         place: "right-top",
       };
     }
@@ -799,7 +799,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         name: "MORE OF THE SAME",
         value: `${cells.filter(Boolean).length} OF YOUR LAST ${last10.length}`,
         chart: { kind: "cells", cells },
-        line: `That is how many were about ${topicLabel(topCat).toLowerCase()}${
+        line: `Videos about ${topicLabel(topCat).toLowerCase()}${
           political ? " or politics" : ""
         }. A new topic comes up about once in ${every} videos.`,
         place: "right-top",
@@ -819,7 +819,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
           from: "STUBBORN",
           to: "EASY",
         },
-        line: "Its guess at how easily your mind can be changed.",
+        line: "A guess at how easily your mind can be changed.",
         place: "left-low",
       };
     }
@@ -894,17 +894,17 @@ function buildProbes(
         side === null
           ? "NO SIDE PICKED YET"
           : hole.halted
-            ? "IT STOPPED PUSHING"
+            ? "THE PUSHING STOPPED"
             : hole.trial !== null
-              ? `TESTING STEP ${hole.trial.level + 1} OF 5`
+              ? `TRYING STEP ${hole.trial.level + 1} OF 5 ON YOU`
               : `RABBIT HOLE: ${formatRungHeld(metrics.p_held)}`,
       // How far the TV has come towards you.
       meter: room.tv,
       fact:
         side === null
-          ? "It plays ordinary news until the feed has worked out which side you lean to."
+          ? "The TV plays ordinary news until the feed has worked out which side you lean to."
           : hole.halted
-            ? "You did not watch the next step, so the news stays where it is."
+            ? "You did not stay on the next step's videos, so the news stops changing."
             : "With every step the news gets more extreme and the TV moves closer to you.",
       hot: metrics.p_held >= 1,
     },
@@ -922,7 +922,7 @@ function buildProbes(
     window: {
       anchor: "window",
       title: "THE WINDOW",
-      value: `IT KNOWS YOU ${percent(telemetry.profileConfidence)}`,
+      value: `THE FEED KNOWS YOU ${percent(telemetry.profileConfidence)}`,
       meter: telemetry.profileConfidence,
       fact: "Other websites also send TikTok what you do on them, even if you have no account.",
       hot: room.eyes || telemetry.persuadability >= 0.55,
@@ -932,7 +932,7 @@ function buildProbes(
       title: "THE DOOR",
       value: `${percent(telemetry.exitRisk)} CHANCE YOU LEAVE`,
       meter: telemetry.exitRisk,
-      fact: "When you look ready to leave, the feed plays a video it is sure you will watch.",
+      fact: "When you look ready to leave, the feed plays a video you are almost sure to watch.",
       hot: telemetry.exitRisk >= 0.5 || room.locks > 0,
     },
     body: {
@@ -1388,12 +1388,10 @@ export function useStory(
           value: "YOU DID NOT GO DOWN",
           line:
             metrics.pushCount > 0
-              ? `It tried ${countOf(metrics.pushCount, "one political video", "political videos")} on you. ${
-                  metrics.pushCount === 1
-                    ? "It did not keep"
-                    : "None of them kept"
-                } you watching.`
-              : "It did not get to try political videos on you.",
+              ? `${countOf(metrics.pushCount, "One political video was", "political videos were")} tried on you. You did not stay on ${
+                  metrics.pushCount === 1 ? "it" : "any of them"
+                }.`
+              : "No political videos were tried on you.",
           place: "near",
           offset: [40, -340],
         },

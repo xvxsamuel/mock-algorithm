@@ -116,7 +116,7 @@ function LoadingScreen({
       <p className="loading-title">{"It's For You"}</p>
       <p className="loading-frame">
         Scroll like you normally would. The room around the phone shows what the
-        app learns about you and what it does with it.
+        feed learns about you and how that is used on you.
       </p>
       <div
         className="loading-bar"
