@@ -214,6 +214,12 @@ export function tvShareOf(pushHeld: number, lean = 0): number {
   return at + (next - at) * TV_LEAN * Math.min(Math.max(lean, 0), 1);
 }
 
+/** How many push steps the TV has fully taken (0 to 5) when it stands at
+    `share`. The creep towards a step still being tested does not count. */
+export function tvStepsTaken(share: number): number {
+  return TV_STEPS.filter((step) => share >= step - 1e-6).length;
+}
+
 /** How much of the fire/candle reserve is left: 1 at start, 0.04 near end, 0 when ended. */
 export function candleOf(arcProgress: number, ended: boolean): number {
   if (ended) return 0;

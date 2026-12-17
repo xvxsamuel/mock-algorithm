@@ -72,6 +72,14 @@ const DOTS = `url("data:image/svg+xml,${encodeURIComponent(
   ).join("")}</svg>`,
 )}")`;
 
+/** Safari works SVG filters out on the processor instead of the graphics
+    card, over again for every frame in which something under them moves.
+    On the phone something always moves, so there that is a lot of work for
+    a small effect. In Safari (and every browser on an iPhone or iPad, which
+    are Safari underneath) the screen is shown as it is. */
+const SLOW_FILTERS =
+  typeof navigator !== "undefined" && navigator.vendor.startsWith("Apple");
+
 /** Comfortably framed from the couch: window on the left, shelf and clock
     above the phone, the CRT TV to the right, flyers creeping in below. */
 const HOME_LOOK: Look = { yaw: 0, pitch: -18 };
@@ -95,6 +103,9 @@ function RoomScene() {
   const run = useMemo(() => runFor(window.location.search), []);
   const kiosk = useMemo(() => isKioskMode(window.location.search), []);
   const { videos, hasRealMedia } = useMediaLibrary();
+  // Without its few shades and its dots: for real clips, and where the
+  // filter for the shades is slow.
+  const plainPhone = hasRealMedia || SLOW_FILTERS;
   const feed = useFeed(run, videos);
 
   // Two-stage entry: WebGL compiles first, then PICK UP PHONE unlocks audio & starts feed.
@@ -140,7 +151,13 @@ function RoomScene() {
     hoveredAnchor !== null && !feed.ended && hoverTimedOutFor !== hoveredAnchor;
 
   const story = useStory(feed, run, !entered, hoverPauseActive);
-  useStorySound(story, feed.ended);
+  useStorySound(story, {
+    entered,
+    ended: feed.ended,
+    pulls: feed.history.length,
+    look,
+    focus: hoveredAnchor,
+  });
   const { room } = story;
   const pulls = feed.history.length;
 
@@ -363,7 +380,7 @@ function RoomScene() {
         <div className="room-phone" ref={phone} inert={feed.ended}>
           <section
             className={
-              hasRealMedia ? "room-phone-body is-real-media" : "room-phone-body"
+              plainPhone ? "room-phone-body is-real-media" : "room-phone-body"
             }
             aria-label="Video feed"
             style={{
@@ -387,8 +404,9 @@ function RoomScene() {
             />
             {/* The dots: laid over the screen this faintly, they push each
                 colour up by less than one shade, and the filter below then
-                rounds it down to a whole one. Bypassed when real MP4 clips play. */}
-            {!hasRealMedia && (
+                rounds it down to a whole one. Bypassed when real MP4 clips
+                play, and in Safari (see SLOW_FILTERS). */}
+            {!plainPhone && (
               <div
                 className="room-phone-dots"
                 style={{ backgroundImage: DOTS, opacity: 1 / SHADES }}

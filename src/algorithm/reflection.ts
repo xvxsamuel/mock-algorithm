@@ -581,7 +581,7 @@ export function personaOf(metrics: ReflectionMetrics): Persona {
       return {
         id,
         name: "THE SKEPTIC",
-        line: "You skipped what it pushed at you, and it wrote that down too.",
+        line: "You skipped what was pushed at you. That was written down too.",
         why: [
           [
             "POLITICS SKIPPED",

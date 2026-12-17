@@ -1104,25 +1104,24 @@ function buildBedAndSleepingNook(mesh: Mesh): void {
     },
   );
 
-  // Tall burnished-brass reading floor lamp with graceful curved gooseneck arch.
-  addDrum(mesh, [-365, 0, 785], 16, 44, 34, DARK_IRON, AGED_BRASS, 14);
-  addDrum(mesh, [-365, 16, 785], 568, 6.5, 5.5, AGED_BRASS, AGED_BRASS, 10);
-  addTube(
+  // Tall burnished-brass floor lamp. Its pole runs straight up through the
+  // middle of the shade to a finial on top: from the couch you look up into
+  // the shade, so a pole that met it anywhere else looked broken.
+  const lampAt: Vec3 = [-365, 0, 780];
+  addDrum(mesh, lampAt, 16, 44, 34, DARK_IRON, AGED_BRASS, 14);
+  addDrum(
     mesh,
-    [
-      [-365, 582, 785],
-      [-365, 636, 783],
-      [-365, 678, 766],
-      [-365, 690, 742],
-      [-365, 676, 728],
-    ],
-    [5.5, 5.2, 4.8, 4.5, 4.2],
+    [lampAt[0], 16, lampAt[2]],
+    662,
+    6.5,
+    5,
+    AGED_BRASS,
     AGED_BRASS,
     10,
   );
   addDrum(
     mesh,
-    [-365, 594, 728],
+    [lampAt[0], 594, lampAt[2]],
     84,
     60,
     34,
@@ -1130,6 +1129,7 @@ function buildBedAndSleepingNook(mesh: Mesh): void {
     linen([0.78, 0.72, 0.6]),
     14,
   );
+  addEllipsoid(mesh, [lampAt[0], 684, lampAt[2]], [5, 6, 5], AGED_BRASS, 10, 3);
 }
 
 /** The heirloom Scandinavian cast-iron wood stove / heater on its brick
