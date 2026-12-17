@@ -1,76 +1,35 @@
 import { useEffect, useState } from "react";
-import { VIDEOS, type Video } from "../data/videos";
-
-type MediaOverride = {
-  id: string;
-  mediaUrl?: string;
-  posterUrl?: string;
-  durationSec?: number;
-  creator?: string;
-  overlay?: string;
-  caption?: string;
-  sound?: string;
-  aiGenerated?: boolean;
-  coldStart?: boolean;
-  loopable?: boolean;
-  commentBait?: boolean;
-};
-
-type MediaManifest = {
-  videos?: MediaOverride[];
-};
+import { MOCK_LIBRARY, parseLibrary, type Library } from "../data/library";
 
 /**
- * Optionally loads a private exhibition video manifest from `public/media/library.json`
- * (gitignored so the public GitHub Pages repo stays light and clean). Falls back
- * seamlessly to the built-in 96-clip stylized mock catalog when absent.
+ * The clip library the feed plays from. It starts as the mock cards and
+ * switches to the real clips if `public/media/library.json` is there. That
+ * folder is git-ignored, so only a laptop that ran the video pipeline has
+ * it; the public site keeps the mock cards.
  */
-export function useMediaLibrary(): {
-  videos: readonly Video[];
-  hasRealMedia: boolean;
-} {
-  const [state, setState] = useState<{
-    videos: readonly Video[];
-    hasRealMedia: boolean;
-  }>({ videos: VIDEOS, hasRealMedia: false });
+export function useMediaLibrary(): Library {
+  const [library, setLibrary] = useState<Library>(MOCK_LIBRARY);
 
   useEffect(() => {
     let cancelled = false;
-    const url = `${import.meta.env.BASE_URL}media/library.json`;
+    const base = `${import.meta.env.BASE_URL}media/`;
 
-    fetch(url, { cache: "no-store" })
-      .then((res) => (res.ok ? (res.json() as Promise<MediaManifest>) : null))
-      .then((manifest) => {
-        if (cancelled || !manifest?.videos || manifest.videos.length === 0) {
-          return;
+    fetch(`${base}library.json`, { cache: "no-store" })
+      .then((res): Promise<unknown> => (res.ok ? res.json() : Promise.reject()))
+      .then((json) => {
+        if (cancelled) return;
+        const loaded = parseLibrary(json, base);
+        if (loaded.problems.length > 0) {
+          console.warn(
+            `library.json: ${loaded.problems.length} clip(s) left out\n` +
+              loaded.problems.join("\n"),
+          );
         }
-        const byId = new Map(manifest.videos.map((entry) => [entry.id, entry]));
-        let attached = 0;
-        const merged = VIDEOS.map((video) => {
-          const entry = byId.get(video.id);
-          if (!entry?.mediaUrl) return video;
-          attached += 1;
-          return {
-            ...video,
-            mediaUrl: entry.mediaUrl,
-            posterUrl: entry.posterUrl ?? video.posterUrl,
-            durationSec: entry.durationSec ?? video.durationSec,
-            creator: entry.creator ?? video.creator,
-            overlay: entry.overlay ?? video.overlay,
-            caption: entry.caption ?? video.caption,
-            sound: entry.sound ?? video.sound,
-            aiGenerated: entry.aiGenerated ?? video.aiGenerated,
-            coldStart: entry.coldStart ?? video.coldStart,
-            loopable: entry.loopable ?? video.loopable,
-            commentBait: entry.commentBait ?? video.commentBait,
-          };
-        });
-        if (attached > 0) {
-          setState({ videos: merged, hasRealMedia: true });
-        }
+        if (loaded.attached > 0) setLibrary(loaded);
       })
       .catch(() => {
-        // Expected on public GitHub Pages or before running video-pipeline/
+        // No library here (the public site, or the pipeline has not run):
+        // the mock cards stay.
       });
 
     return () => {
@@ -78,5 +37,5 @@ export function useMediaLibrary(): {
     };
   }, []);
 
-  return state;
+  return library;
 }

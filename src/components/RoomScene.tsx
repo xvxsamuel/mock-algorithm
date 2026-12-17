@@ -102,11 +102,11 @@ function clampLook(look: Look): Look {
 function RoomScene() {
   const run = useMemo(() => runFor(window.location.search), []);
   const kiosk = useMemo(() => isKioskMode(window.location.search), []);
-  const { videos, hasRealMedia } = useMediaLibrary();
+  const library = useMediaLibrary();
   // Without its few shades and its dots: for real clips, and where the
   // filter for the shades is slow.
-  const plainPhone = hasRealMedia || SLOW_FILTERS;
-  const feed = useFeed(run, videos);
+  const plainPhone = library.attached > 0 || SLOW_FILTERS;
+  const feed = useFeed(run, library);
 
   // Two-stage entry: WebGL compiles first, then PICK UP PHONE unlocks audio & starts feed.
   const [logoReady, setLogoReady] = useState(false);
