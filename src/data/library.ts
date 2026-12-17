@@ -28,6 +28,8 @@ export type StandIn = {
   durationSec?: number;
   creator?: string;
   caption?: string;
+  /** The text the content model read in the clip. */
+  overlay?: string;
   sound?: string;
   likes?: number;
   scan?: VideoScan;
@@ -146,6 +148,10 @@ function standInOf(row: Row, mediaUrl: string, base: string): StandIn {
   if (creator !== undefined) standIn.creator = creator.replace(/^@/, "");
   const caption = textOf(row, "caption");
   if (caption !== undefined) standIn.caption = caption;
+  // A scripted card's own overlay text is not in the clip, so the clip's
+  // caption is what the content model reads.
+  const overlay = textOf(row, "overlay") ?? caption;
+  if (overlay !== undefined) standIn.overlay = overlay;
   const sound = textOf(row, "sound");
   if (sound !== undefined) standIn.sound = sound;
   const likes = numberOf(row, "likes");
@@ -171,7 +177,7 @@ function newVideoOf(row: Row, id: string, facts: StandIn): Video | string {
     creator: facts.creator ?? id,
     category,
     emoji: textOf(row, "emoji") ?? TOPIC_EMOJI[category],
-    overlay: textOf(row, "overlay") ?? caption,
+    overlay: facts.overlay ?? "",
     caption,
     durationSec: facts.durationSec,
     likes: facts.likes ?? 0,
