@@ -306,6 +306,7 @@ export function useHutScene(
     /** How dark the room is, eased so it never jumps. */
     let darkness = latest.current.room.darkness;
     let progress = latest.current.room.arcProgress;
+    let sunriseSeconds = 0;
     let door = latest.current.room.doorStep;
     /** How high the stove burns, eased: a fire dies down and picks up
         slowly. */
@@ -431,7 +432,8 @@ export function useHutScene(
       darkness += (room.darkness - darkness) * driftEase;
       // The sun follows time and pulls, even when the outcome gets gentler.
       const target = room.ended ? 1 : room.arcProgress;
-      // Only a new run resets progress. Don't play a sunrise on restart.
+      if (want.title) sunriseSeconds = 0;
+      else sunriseSeconds += elapsed;
       progress = target < progress ? target : lerp(progress, target, driftEase);
       const sunset = smoothstep(0, 1, progress);
       door +=
@@ -615,6 +617,7 @@ export function useHutScene(
         },
         hand: { turned, persona: room.persona, press, tip: tipWithTremor },
         dayHour,
+        sunriseSeconds: calm ? 5 : sunriseSeconds,
         sunset,
         report: want.report,
         glow: screenGlow,

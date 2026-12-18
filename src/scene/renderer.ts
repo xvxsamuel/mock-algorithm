@@ -10,7 +10,7 @@ import {
   buildTv,
   type PropsState,
 } from "./hut";
-import { createLandscape, sunsetTint } from "./landscape";
+import { sunAt } from "./landscape";
 import {
   EAVE,
   EYE,
@@ -168,7 +168,9 @@ export type HutFrame = {
   hand: HandState;
   /** Smoothly eased hour driving daylight & sky, independent of local time. */
   dayHour: number;
-  /** The sun's descent from the title through the end of the session. */
+  /** Seconds since Play for the brief sunrise. */
+  sunriseSeconds: number;
+  /** How far the sunset has progressed through this session. */
   sunset: number;
   /** The broadcast on the CRT TV. */
   report: NewsReport;
@@ -646,28 +648,6 @@ function createRendererHandle(
     tvTexture,
     tvQuad: tvLocalQuad,
   } = resources;
-  // Reuse the title's sky, mountains and lake through the window.
-  const landscape = gl.createTexture();
-  const paintLandscape = createLandscape();
-  let painted = false;
-  if (landscape) {
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, landscape);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      1,
-      1,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      null,
-    );
-    gl.activeTexture(gl.TEXTURE0);
-  }
   const depthInputs = inputsOf(gl, depthProgram);
   const painters = hutPrograms.map((program) => ({
     program,
@@ -863,31 +843,14 @@ function createRendererHandle(
     gl.disable(gl.BLEND);
 
     const light = daylightAt(title ? 23.2 : frame.dayHour);
-    const painting = landscape && paintLandscape(frame.sunset);
-    if (painting) {
-      gl.activeTexture(gl.TEXTURE2);
-      gl.bindTexture(gl.TEXTURE_2D, landscape);
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        gl.RGBA,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        painting,
-      );
-      painted = true;
-    }
-    const belowRidge = smoothstep(0.42, 0.77, frame.sunset);
-    const beamFrom = normalize(
-      mix(BEAM_FROM, LOW_BEAM, smoothstep(0, 0.72, frame.sunset)),
-    );
+    const sun = sunAt(frame.sunriseSeconds, frame.sunset);
+    const beamFrom = normalize(mix(BEAM_FROM, LOW_BEAM, sun.low));
     // The amber shaft turns peach with the sky. Leave moonlight alone.
-    const coral =
-      sunsetTint(frame.sunset) * (1 - belowRidge) * (1 - light.night);
+    const coral = sun.coral * sun.visible * (1 - light.night);
     const [red, green, blue] = light.beam;
     const beam = scale(
       [red, green * (1 - 0.32 * coral), blue * (1 + 0.12 * coral)],
-      1 - 0.8 * belowRidge * (1 - light.night),
+      lerp(0.2 + 0.8 * sun.visible * sun.beamStrength, 1, light.night),
     );
     const dt =
       lastFrameTime < 0 ? 0 : clamp(frame.time - lastFrameTime, 0, 0.1);
@@ -953,8 +916,7 @@ function createRendererHandle(
     const describe = (painter: (typeof painters)[number]): void => {
       const { inputs } = painter;
       inputs.int("uTvScreen", 1);
-      inputs.int("uLandscape", 2);
-      inputs.int("uPainted", painted ? 1 : 0);
+      inputs.four("uSun", sun.x, sun.y, sun.coral, sun.visible);
       inputs.vector("uTvAt", tvAt);
       inputs.vector("uTvFacing", tvFace);
       gl.uniform3fv(painter.casterMinAt, casterMin);
@@ -1154,7 +1116,6 @@ function createRendererHandle(
     }
     gl.deleteVertexArray(nothing);
 
-    gl.deleteTexture(landscape);
     gl.deleteTexture(tvTexture);
     if (target !== null) deleteTarget(gl, target);
     gl.deleteProgram(depthProgram);
