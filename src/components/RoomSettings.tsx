@@ -2,7 +2,8 @@ import { useId } from "react";
 import { DEMO } from "../algorithm/story";
 
 export type RoomSettingsProps = {
-  /** From 0 to 1, as the slider shows it. */
+  brightness: number;
+  onBrightness: (brightness: number) => void;
   volume: number;
   onVolume: (volume: number) => void;
   /** Whether the shorter demo run is selected. */
@@ -14,6 +15,8 @@ export type RoomSettingsProps = {
 };
 
 export default function RoomSettings({
+  brightness,
+  onBrightness,
   volume,
   onVolume,
   demo,
@@ -21,6 +24,7 @@ export default function RoomSettings({
   onBack,
   inGame,
 }: RoomSettingsProps) {
+  const brightnessId = useId();
   const volumeId = useId();
   return (
     <div className="room-menu-settings">
@@ -38,6 +42,20 @@ export default function RoomSettings({
             onVolume(Number(event.currentTarget.value) / 100)
           }
           style={{ ["--fill" as string]: `${volume * 100}%` }}
+        />
+      </div>
+      <div className="room-menu-row">
+        <label htmlFor={brightnessId}>BRIGHTNESS</label>
+        <output htmlFor={brightnessId}>{brightness}%</output>
+        <input
+          id={brightnessId}
+          type="range"
+          min={0}
+          max={100}
+          step={5}
+          value={brightness}
+          onChange={(event) => onBrightness(event.currentTarget.valueAsNumber)}
+          style={{ ["--fill" as string]: `${brightness}%` }}
         />
       </div>
       <div className="room-menu-row">

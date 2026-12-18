@@ -119,6 +119,8 @@ type HutInput = {
   aside: boolean;
   /** Whether the loading screen's logo has decoded and is ready to paint. */
   logoReady: boolean;
+  calibrating: boolean;
+  gamma: number;
   /** Use the view from across the couch until Play is pressed. */
   title: boolean;
   paused: boolean;
@@ -398,6 +400,12 @@ export function useHutScene(
       // Give a slow portrait download a chance to finish before the
       // reveal, but never block the menu indefinitely on a failed request.
       if (renderer && headPending && now < headDeadline) return;
+      // Warm up the renderer behind calibration, then save the phone's
+      // first flash for the moment the visitor can see it.
+      if (latest.current.calibrating && drawn >= READY_AFTER) {
+        before = now;
+        return;
+      }
       if (latest.current.paused) {
         pausedMs += now - before;
         before = now;
@@ -596,6 +604,7 @@ export function useHutScene(
       }
 
       const picture: HutFrame = {
+        gamma: want.gamma,
         titleHead: want.title ? head : null,
         width,
         height,

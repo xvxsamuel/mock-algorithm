@@ -252,6 +252,7 @@ uniform float uGloom;
 uniform vec3 uFireAt;
 uniform vec3 uFire;
 uniform float uFlame;
+uniform vec4 uCandle;
 // The CRT television: its live broadcast texture, where it sits, which way
 // it faces, and the flickering light it casts across the room.
 uniform sampler2D uTvScreen;
@@ -1099,7 +1100,7 @@ vec3 lightAt(vec3 at, vec3 normal, float shade, bool object) {
     uNight
   );
   vec3 ambientTint = mix(vec3(1.0), coolShadow, shadowMask * 0.65);
-  vec3 light = uAmbient * ambientTint * up * shade;
+  vec3 light = uAmbient * ambientTint * up * shade * (1.0 - 0.44 * uGloom);
 
   float facing = max(dot(normal, window), 0.0);
   if (object) facing = banded(facing);
@@ -1139,6 +1140,13 @@ vec3 lightAt(vec3 at, vec3 normal, float shade, bool object) {
   light += uFire * max(dot(normal, toFire / fireFar) * 0.7 + 0.3, 0.0) /
     (1.0 + fireFar * fireFar / (360.0 * 360.0));
 
+  // Pool of light around the shrinking wick, fading before the shelf ends.
+  vec3 wick = uCandle.xyz - at;
+  float radius = max(length(wick), 1.0);
+  float candle = uCandle.w * (1.0 - smoothstep(45.0, 225.0, radius));
+  light += vec3(1.65, 0.68, 0.18) * candle * max(dot(normal, wick / radius), 0.0) /
+    (1.0 + radius * radius / (80.0 * 80.0));
+
   // The CRT television: casts real, hard-edged flickering shadows across the
   // furniture and walls as daylight and the fire fade out, plus a crisp cel
   // rim-light on silhouettes facing the broadcast glow.
@@ -1151,7 +1159,7 @@ vec3 lightAt(vec3 at, vec3 normal, float shade, bool object) {
     : 0.0;
   float tvFace = max(dot(normal, tvDir) * 0.8 + 0.2, 0.0);
   if (object) tvFace = mix(tvFace, banded(tvFace), 0.65);
-  float tvRadius = mix(420.0, 780.0, smoothstep(0.0, 0.8, uNight));
+  float tvRadius = mix(420.0, 350.0, uGloom);
   float tvReach = 1.0 / (1.0 + tvFar * tvFar / (tvRadius * tvRadius));
   float tvDirect = tvFace * tvFront * tvReach * mix(0.14, 1.65, tvClear);
   // Two-step graphic rim highlight on furniture and your hand from the TV glow,
@@ -1171,7 +1179,7 @@ vec3 lightAt(vec3 at, vec3 normal, float shade, bool object) {
 // that few steps would give into dots.
 float shaftTo(vec3 at) {
   vec3 stride = (at - uEye) / float(uShaftSteps);
-  float first = pattern(ivec2(gl_FragCoord.xy));
+  float first = mix(pattern(ivec2(gl_FragCoord.xy)), 0.5, 0.85 * uGloom);
   float sum = 0.0;
   for (int i = 0; i < uShaftSteps; i++) {
     vec3 p = uEye + stride * (float(i) + first);
@@ -1702,7 +1710,7 @@ void main() {
 
   // Subtle peripheral analog-lens chromatic split near the viewport edges,
   // keeping the middle of the room sharp while adding eerie late-night depth.
-  float edgeFringe = corner * (0.35 + uGrime * 0.95);
+  float edgeFringe = corner * (0.35 + uGrime * 0.18);
   ivec2 shift = ivec2(round(fromMiddle * edgeFringe * 2.6));
   vec4 tapPlus = fetchCell(cell + shift);
   vec4 tapMinus = fetchCell(cell - shift);
@@ -1732,23 +1740,25 @@ void main() {
 
   // Dark creeps in from the corners, unevenly, like dirt on a lens.
   float blotch = noise(uv * 5.0 + 3.0) * 0.6 + noise(uv * 13.0) * 0.4;
-  color *= 1.0 - uVignette * corner * (1.0 + uGrime * (blotch * 2.0 - 1.0));
-  color *= 1.0 - uGrime * 0.24 * smoothstep(0.55, 0.82, blotch);
+  color *= 1.0 - uVignette * corner * (1.0 + uGrime * (blotch - 0.5));
+  color *= 1.0 - uGrime * 0.09 * smoothstep(0.55, 0.82, blotch);
 
   // Stylized engraved cross-hatching in cast shadows & deep umbra!
-  // Mid-shadows pick up crisp 45-degree diagonal hatching; deepest shadows
-  // cross-hatch into woodcut/noir grain that moves dynamically as shadows shift.
+  // Fade the hatch as the shadows deepen so unlit areas stay solid.
   float rawLum = luma(color);
   float midShadow = 1.0 - smoothstep(0.14, 0.34, rawLum);
   float deepShadow = 1.0 - smoothstep(0.04, 0.16, rawLum);
   float hatchA = ((cell.x + cell.y) & 3) == 0 ? 1.0 : 0.0;
   float hatchB = ((cell.x - cell.y + 1024) & 3) == 0 ? 1.0 : 0.0;
   float hatchMask = max(hatchA * midShadow * 0.65, hatchB * deepShadow * 0.95);
-  float hatchPower = mix(0.22, 0.38, max(uNight, uGrime));
+  float hatchPower = 0.22 * (1.0 - uGrime);
   color *= 1.0 - hatchMask * hatchPower;
 
   float value = luma(color);
-  color = mix(color, mix(uInk, uPaper, value), uMono);
+  // Let unlit surfaces merge into black before quantizing. Keep the
+  // coloured ink from raising the floor as the picture desaturates.
+  color = mix(color, mix(uInk * (1.0 - uGrime), uPaper, value), uMono);
+  color = max(color - 0.012 * uGrime, vec3(0.0));
 
   // Tonal-adaptive ordered dithering: crisp highlights, smooth stepped
   // midtones, and grit mainly inside the shadows.

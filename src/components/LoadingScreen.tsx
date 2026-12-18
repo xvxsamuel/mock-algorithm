@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import eye from "../assets/title-eye.png";
 import wordmark from "../assets/wordmark.png";
+import BrightnessCalibration from "./BrightnessCalibration";
 import RoomSettings, { type RoomSettingsProps } from "./RoomSettings";
 import "./LoadingScreen.css";
 
@@ -8,6 +9,7 @@ const BLOCKS = 12;
 const LOGO_TIMEOUT_MS = 1500;
 
 type LoadingScreenProps = Omit<RoomSettingsProps, "inGame" | "onBack"> & {
+  calibrating: boolean;
   progress: number;
   menuReady: boolean;
   started: boolean;
@@ -16,6 +18,7 @@ type LoadingScreenProps = Omit<RoomSettingsProps, "inGame" | "onBack"> & {
 };
 
 function LoadingScreen({
+  calibrating,
   progress,
   menuReady,
   started,
@@ -78,7 +81,7 @@ function LoadingScreen({
   const play = useRef<HTMLButtonElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!menuReady || started) return;
+    if (calibrating || !menuReady || started) return;
     if (options)
       controls.current?.querySelector("input")?.focus({ preventScroll: true });
     else play.current?.focus({ preventScroll: true });
@@ -103,7 +106,7 @@ function LoadingScreen({
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [options, menuReady, started]);
+  }, [calibrating, options, menuReady, started]);
   const percent = Math.round(progress * 100);
   const filled = Math.min(BLOCKS - 1, Math.floor(progress * BLOCKS));
 
@@ -111,9 +114,15 @@ function LoadingScreen({
     <div
       className={`loading${started ? " is-ready" : ""}${progress === 1 ? " is-loaded" : ""}${menuReady ? " has-menu" : ""}`}
       inert={started}
-      aria-busy={!menuReady}
+      aria-busy={!menuReady && !calibrating}
     >
-      <div className="loading-mast">
+      {calibrating && (
+        <BrightnessCalibration
+          progress={menuReady ? 100 : percent}
+          onConfirm={settings.onBrightness}
+        />
+      )}
+      <div className="loading-mast" inert={calibrating}>
         <div className="loading-emblem">
           <img
             ref={eyeRef}
