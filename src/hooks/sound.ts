@@ -10,7 +10,7 @@
  *   - the system: the feed's own machinery and the phone dying, dry and in
  *     the middle of your head, like the HUD.
  *
- * Six loops run all the time (fire, birds, wind, the whistle at the door,
+ * Seven loops run all the time (fire, birds, forest, wind, the whistle at the door,
  * a low rumble and the TV's hum) and `setRoom` says how the hut is, which
  * sets how loud each one is. The wall clock ticks on its own. Everything
  * else is a single sound started with `play`.
@@ -70,7 +70,7 @@ const LEVELS: Record<SoundName, number> = {
   boom: 5,
   crt: 3.1,
   // What happens in the room and at the window, to be noticed.
-  servo: 2.8,
+  servo: 1.8,
   knock: 2.25,
   drag: 2.25,
   door: 2,
@@ -80,27 +80,29 @@ const LEVELS: Record<SoundName, number> = {
   pickup: 1.6,
   paper: 1.55,
   boot: 1.55,
-  static: 1.4,
+  static: 0.9,
   puff: 1.4,
   // Small things.
   chain: 1.3,
   scratch: 1.25,
   creak: 1.1,
   clink: 1,
-  hud: 1,
+  hud: 0.64,
   // What keeps coming back.
   ember: 0.8,
-  relay: 0.75,
-  tick: 0.75,
-  tock: 0.75,
-  geiger: 0.45,
+  relay: 0.56,
+  tick: 1.15,
+  tock: 1.15,
+  geiger: 0.28,
 };
 
-type LoopName = "fire" | "birds" | "wind" | "whistle" | "rumble" | "hum";
+type LoopName =
+  "fire" | "birds" | "forest" | "wind" | "whistle" | "rumble" | "hum";
 
 const LOOP_NAMES: readonly LoopName[] = [
   "fire",
   "birds",
+  "forest",
   "wind",
   "whistle",
   "rumble",
@@ -199,6 +201,13 @@ const LOOPS: Record<LoopName, Loop> = {
     echo: 0,
     tone: 4500,
   },
+  forest: {
+    seconds: 36,
+    at: [SPOTS.treesLeft, SPOTS.treesRight],
+    via: "outdoors",
+    echo: 0,
+    tone: 6200,
+  },
   wind: { seconds: 30, at: CORNERS, via: "outdoors", echo: 0 },
   whistle: { seconds: 30, at: SPOTS.door, via: "outdoors", echo: 0 },
   rumble: { seconds: 20, at: SPOTS.chimney, via: "outdoors", echo: 0 },
@@ -229,9 +238,8 @@ const ROOM_LOOKING = 1.6;
 const ROOM_AFTER = 1.5;
 /** How long the room holds its breath when the phone dies. */
 const END_HUSH_MS = 1600;
-/** The clock ticks faster as you go, like its hands on the wall: by the
-    end of the run a second lasts this much of one. 1 keeps it steady. */
-const CLOCK_RUSH = 0.72;
+/** The clock recordings include 10 ms of room tone before the escapement. */
+const CLOCK_ATTACK = 0.01;
 /** A sound asked for before its file was ready is dropped if this late. */
 const LATE = 1.5;
 
@@ -321,9 +329,8 @@ let look = { yaw: 0, pitch: -18 };
 /** When the phone died, and until when the outside holds still (ms). */
 let endedAt: number | null = null;
 let hushUntil = 0;
-/** The clock: when the next tick is due (audio time), and which it is. */
-let nextTick = 0;
-let tock = false;
+/** Epoch second already queued, shared across repeated calls to the mixer. */
+let scheduledSecond = -1;
 /** When the next ember pops and the next timber creaks (ms). */
 let nextEmber = 0;
 let nextCreak = 0;
@@ -558,6 +565,7 @@ function build(ctx: AudioContext): Rig {
     loops: {
       fire: loop(),
       birds: loop(),
+      forest: loop(),
       wind: loop(),
       whistle: loop(),
       rumble: loop(),
@@ -601,41 +609,54 @@ function balance(made: Rig): void {
   aim(
     ctx,
     loops.birds.level.gain,
-    0.32 * (1 - smoothstep(0.08, 0.45, darkness)) * near("window"),
+    0.25 * (1 - smoothstep(0.05, 0.5, darkness)) * near("window"),
     2,
   );
+  // Leaves and insects carry the quiet gap between birdsong and the wind.
+  const evening = smoothstep(0.05, 0.52, darkness);
+  const night = smoothstep(0.55, 0.96, darkness);
+  aim(
+    ctx,
+    loops.forest.level.gain,
+    (0.13 + 0.12 * evening) * (1 - 0.9 * night) * near("window"),
+    2.5,
+  );
+  aim(ctx, loops.forest.tone.frequency, 6200 - 3000 * night, 2);
+  // Two slow, unequal periods keep the gusts independent of the file loop.
+  const gust = 1 + 0.17 * Math.sin(now / 3700) + 0.1 * Math.sin(now / 1930);
+  aim(ctx, loops.wind.tone.frequency, 900 + 1700 * gust + 1000 * night, 2);
   aim(
     ctx,
     loops.wind.level.gain,
-    0.2 * smoothstep(0.12, 0.9, darkness) * near("window"),
+    (0.025 + 0.15 * smoothstep(0.12, 0.9, darkness)) * gust * near("window"),
     2,
   );
-  aim(ctx, loops.rumble.level.gain, 0.48 * darkness ** 1.6, 2);
+  aim(ctx, loops.rumble.level.gain, 0.37 * darkness ** 1.6, 2);
   // It whistles through the door as far as the door stands open.
   aim(
     ctx,
     loops.whistle.level.gain,
-    0.48 * (mix.door / 4) ** 1.2 * near("door"),
+    0.31 * (mix.door / 4) ** 1.2 * gust * near("door"),
     2,
   );
   // The fire gets quieter and duller as it burns down.
   aim(
     ctx,
     loops.fire.level.gain,
-    0.36 * (0.15 + 0.85 * fire) * near("fire"),
+    0.45 * (0.11 + 0.89 * fire) * near("fire"),
     2,
   );
   aim(ctx, loops.fire.tone.frequency, 2500 + 9000 * fire, 2);
   // The TV hums from the start, far off and muffled. Each step closer it
   // is louder and sharper.
-  aim(ctx, loops.hum.level.gain, (0.06 + 0.51 * tv ** 1.2) * near("tv"), 2);
+  aim(ctx, loops.hum.level.gain, (0.05 + 0.34 * tv ** 1.2) * near("tv"), 2);
   aim(ctx, loops.hum.tone.frequency, 900 + 7000 * tv, 2);
   if (made.hum !== null) {
     const at = tvSpot(tv);
     aim(ctx, made.hum.positionX, at[0], 2);
     aim(ctx, made.hum.positionZ, at[2], 2);
   }
-  aim(ctx, made.clock.gain, (0.7 + 0.5 * mix.arc) * near("clock"), 1.2);
+  aim(ctx, made.clock.gain, (0.8 + 0.35 * mix.arc) * near("clock"), 1.2);
 }
 
 /** Runs a few times a second: keeps the clock ticking, and lets the fire
@@ -643,32 +664,8 @@ function balance(made: Rig): void {
 function direct(made: Rig): void {
   const { ctx } = made;
   balance(made);
-  if (!mix.live || volume === 0) {
-    nextTick = 0;
-    return;
-  }
-
-  const ticks = ready.get("tick");
-  const tocks = ready.get("tock");
-  if (ticks !== undefined && tocks !== undefined) {
-    // Once the phone is dead the clock goes back to real seconds.
-    const gap = mix.ended ? 0.5 : 0.5 * lerp(1, CLOCK_RUSH, mix.arc ** 1.5);
-    if (nextTick < ctx.currentTime) nextTick = ctx.currentTime + 0.1;
-    while (nextTick < ctx.currentTime + 0.5) {
-      const takes = tock ? tocks : ticks;
-      const buffer = takes[Math.floor(Math.random() * takes.length)];
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      const level = ctx.createGain();
-      level.gain.value = LEVELS.tick * (0.9 + Math.random() * 0.2);
-      source.connect(level);
-      level.connect(made.clock);
-      source.onended = () => level.disconnect();
-      source.start(nextTick);
-      tock = !tock;
-      nextTick += gap;
-    }
-  }
+  if (!mix.live || volume === 0 || ctx.state !== "running") return;
+  scheduleClock(made);
 
   const now = performance.now();
   // A dying fire pops: the lower it burns, the longer between pops.
@@ -694,6 +691,30 @@ function direct(made: Rig): void {
     }
     nextCreak = now + 20_000 + Math.random() * 30_000;
   }
+}
+
+/** Schedule against the same whole seconds the hands display. Recompute the
+ * deadline after tab suspension or a system time change, with no catch-up. */
+function scheduleClock({ ctx, clock }: Rig): void {
+  const wall = Date.now() / 1000;
+  const second = Math.floor(wall) + 1;
+  if (second === scheduledSecond || second - wall > 0.6) return;
+  const name = second % 2 === 0 ? "tick" : "tock";
+  const takes = ready.get(name);
+  if (!takes?.length) return;
+  const source = ctx.createBufferSource();
+  // Cycle through all eight recorded pairs before reusing one.
+  source.buffer = takes[Math.floor(second / 2) % takes.length];
+  const level = ctx.createGain();
+  level.gain.value = LEVELS[name];
+  source.connect(level);
+  level.connect(clock);
+  source.onended = () => level.disconnect();
+  const latency = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
+  source.start(
+    ctx.currentTime + Math.max(0, second - wall - CLOCK_ATTACK - latency),
+  );
+  scheduledSecond = second;
 }
 
 /** Starts audio. Browsers only allow it after a click or a key. */

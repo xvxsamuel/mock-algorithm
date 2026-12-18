@@ -2,31 +2,29 @@ import { MINUTES_PER_DAY } from "../data/experiments";
 import type { NewsReport } from "../data/news";
 import type { CaseFile } from "../data/politics";
 import { WORLD_FACTS } from "../data/world";
-import { ROOM_MARK_ANCHORS, type ProbeData } from "../hooks/useStory";
-import ScanLayer, { type RoomLink } from "./ScanLayer";
+import type { ProbeData } from "../hooks/useStory";
+import ScanLayer from "./ScanLayer";
 import "./MirrorEnd.css";
 
 /** Where the numbers on the room's objects come from. */
 const ROOM_SOURCES: readonly { name: string; url: string; fact: string }[] = [
   {
     ...WORLD_FACTS.sites.sources[0],
-    fact: "Other websites send TikTok what you do on them",
+    fact: "How sites using the TikTok Pixel share visitor activity",
   },
   {
     ...WORLD_FACTS.advertisers.sources[0],
-    fact: "About €4 to €9 per 1,000 ad views on TikTok",
+    fact: "TikTok ad cost estimates per 1,000 views",
   },
   {
     name: "Dekker, Baumgartner and Sumter, 2025",
     url: "https://pure.uva.nl/ws/files/250001399/For_you_vs._for_everyone.pdf",
-    fact: `${MINUTES_PER_DAY} minutes of TikTok a day with the personalised feed`,
+    fact: `In this study of 88 people, daily TikTok use averaged ${MINUTES_PER_DAY} minutes with the personalised feed and 47 minutes with a less personalised feed (Table 3).`,
   },
 ];
 
 type MirrorEndProps = {
   probe: ProbeData | null;
-  /** The thing in the room that the card on the phone is about, if any. */
-  link: RoomLink | null;
   /** The case files the TV went round in this run. */
   cases: readonly CaseFile[];
   /** The news the TV showed on your own topic. */
@@ -36,15 +34,9 @@ type MirrorEndProps = {
   onCloseSources: () => void;
 };
 
-/**
- * The room at the ending. What the feed made of you is told on the phone
- * (PhoneRecap); the room only shows where each number came from: the goop
- * has hold of the phone, and reaches to it from the thing the card on its
- * screen is about. Every thing in the room can still be pointed at.
- */
+/** Keep room objects inspectable without drawing links over the recap. */
 function MirrorEnd({
   probe,
-  link,
   cases,
   bulletins,
   sources,
@@ -52,14 +44,7 @@ function MirrorEnd({
 }: MirrorEndProps) {
   return (
     <section className="mirror" aria-label="The room, where it ended">
-      <ScanLayer
-        tags={[]}
-        probe={probe}
-        awake={ROOM_MARK_ANCHORS}
-        link={link}
-        holdsPhone
-        depth={1}
-      />
+      <ScanLayer tags={[]} probe={probe} />
 
       {sources && (
         <div className="mirror-sources" role="dialog" aria-label="Sources">

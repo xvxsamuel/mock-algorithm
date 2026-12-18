@@ -7,18 +7,12 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { clockText } from "../algorithm/story";
-import { TOP_TIER } from "../algorithm/storyline";
-import { CATEGORY_COLORS, type Category } from "../data/categories";
-import { MINUTES_PER_DAY } from "../data/experiments";
+import { recapOf, splitSeconds } from "../algorithm/recap";
+import type { PersonaId } from "../algorithm/reflection";
+import { QUICK_SKIP_MS } from "../algorithm/signals";
+import { PORTRAITS } from "../data/portraits";
 import type { FeedController } from "../hooks/useFeed";
-import {
-  NOT_KNOWN,
-  shownTopics,
-  topicLabel,
-  type RoomMarkAnchor,
-  type StoryState,
-} from "../hooks/useStory";
+import { topicLabel } from "../hooks/useStory";
 import PixelIcon, { type PixelIconName } from "./PixelIcon";
 import "./PhoneRecap.css";
 
@@ -28,57 +22,35 @@ const HOLD_MS = 2600;
 /** Left alone, the dark glass stays this long, then each card this long.
     Once you swipe for yourself it only moves when you do. */
 const MIRROR_MS = 9000;
-const CARD_MS = 7500;
+const CARD_MS = 6000;
 /** A mouse that moves this far while pressed, in page pixels, is swiping. */
 const DRAG_START_PX = 8;
 /** Dragging this share of a card moves to the next one when you let go. */
 const SWIPE_SHARE = 0.18;
 /** How long a swipe may take to land before the cards snap again anyway. */
 const LAND_MS = 800;
-/** Whole days of a year at the study's daily average. */
-const YEAR_DAYS = Math.round((MINUTES_PER_DAY * 365) / (24 * 60));
-/** The year as squares, a day each: this many to a row. */
-const YEAR_COLUMNS = 23;
-/** How wide a card's writing may be, in the phone's own pixels, and how
-    wide one letter of the pixel type is for its size. */
-const CARD_WIDTH = 280;
-const LETTER = 0.64;
 
 const INK = "#050302";
-const CREAM = "#f6eedc";
-const RED = "#fe2c55";
-const CYAN = "#25f4ee";
-const GOLD = "#f4c35a";
+const RED = "#ff886e";
+const CYAN = "#78eada";
+const GOLD = "#ffd083";
 
 /** What the phone is showing at the end, for the room around it. */
 export type RecapShown = {
   /** 0 is the dark glass with your reflection in it. */
   index: number;
-  /** The thing in the room this card's number comes from, if any. */
-  anchor: RoomMarkAnchor | null;
-  tone: "cyan" | "red";
   /** The light the screen throws, like "#fe2c55". */
   glow: string;
 };
 
-type Card = {
+type Card = Omit<RecapShown, "index"> & {
   key: string;
-  anchor: RoomMarkAnchor | null;
-  tone: "cyan" | "red";
-  /** The card's own colour, what is written on it, and its one accent. */
-  bg: string;
-  fg: string;
   accent: string;
-  glow: string;
   icon: PixelIconName;
   kicker: string;
-  /** Beside the kicker: a step or a count. */
-  plate?: string;
   big: string;
-  /** How the big line is set: a number as big as fits on one line, a word
-      or two as big as its longest word allows, a sentence smaller. */
-  set: "number" | "words" | "sentence";
-  art?: () => ReactNode;
+  detail?: string;
+  art?: ReactNode;
   line?: string;
 };
 
@@ -92,31 +64,6 @@ type Drag = {
   swiping: boolean;
 };
 
-function percent(value: number): string {
-  return `${Math.round(Math.min(Math.max(value, 0), 1) * 100)}%`;
-}
-
-/** Whether dark or light writing reads better on a colour like "#ff8a00". */
-function writingOn(hex: string): string {
-  const value = Number.parseInt(hex.slice(1), 16);
-  const light =
-    0.299 * ((value >> 16) & 255) +
-    0.587 * ((value >> 8) & 255) +
-    0.114 * (value & 255);
-  return light > 140 ? INK : CREAM;
-}
-
-/** The size the big line is set at, so that it never breaks a word. */
-function bigSize(card: Card): number {
-  if (card.set === "sentence") return 36;
-  const letters =
-    card.set === "number"
-      ? card.big.length
-      : Math.max(...card.big.split(" ").map((word) => word.length));
-  const fits = Math.floor(CARD_WIDTH / (Math.max(letters, 1) * LETTER));
-  return Math.min(fits, card.set === "number" ? 104 : 62);
-}
-
 function scrollToCard(
   element: HTMLElement | null,
   index: number,
@@ -127,315 +74,242 @@ function scrollToCard(
   element.scrollTo({ top: to * element.clientHeight, behavior: "smooth" });
 }
 
-/** A marker on a line between two ends. */
-function Scale({
-  value,
-  from,
-  to,
-}: {
-  value: number;
-  from: string;
-  to: string;
-}) {
+/** Keep the same units on every screen, including very short plays. */
+function duration(seconds: number, ms: number): string {
+  if (ms > 0 && seconds === 0) return "<1s";
+  return seconds < 60
+    ? `${seconds}s`
+    : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+function count(n: number, noun: string) {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+type Recap = ReturnType<typeof recapOf>;
+
+/** Explain one signal used for the match, without assigning a motive. */
+function matchLine(id: PersonaId): string {
+  switch (id) {
+    case "skimmer":
+      return "The feed tracked how quickly you skipped videos.";
+    case "regular":
+      return "The feed tracked which topics you spent the most time on.";
+    case "moth":
+      return "The feed counted replays, pauses and videos you returned to.";
+    case "customer":
+      return "The feed compared how much of each ad and video you watched.";
+    case "firebrand":
+      return "The feed tracked how long you watched intense or political videos.";
+    case "skeptic":
+      return "The feed tracked which ads and political videos you skipped.";
+    case "hermit":
+      return "The feed tracked how much of each video you watched.";
+  }
+}
+
+function TopicBars({ stats, seconds }: { stats: Recap; seconds: number }) {
+  const bars = stats.topics.slice(0, 3).map(({ topic, ms }) => ({
+    label: topicLabel(topic),
+    ms,
+  }));
+  const rest = stats.topics.slice(3).reduce((sum, item) => sum + item.ms, 0);
+  if (rest) bars.push({ label: "OTHER TOPICS", ms: rest });
+  const times = splitSeconds(
+    bars.map((bar) => bar.ms),
+    seconds,
+  );
   return (
-    <div className="recap-scale" aria-hidden="true">
-      <span>
-        <i style={{ left: percent(value) }} />
-      </span>
-      <small>{from}</small>
-      <small>{to}</small>
+    <ol className="recap-bars">
+      {bars.map(({ label, ms }, i) => (
+        <li key={label}>
+          <span>{label}</span>
+          <b>{duration(times[i], ms)}</b>
+          <div className="recap-track" aria-hidden="true">
+            <i style={{ width: `${(ms / stats.videoMs) * 100}%` }} />
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function FeedStrip({ label, picks }: { label: string; picks: boolean[] }) {
+  return (
+    <div className="recap-strip">
+      <span>{label}</span>
+      <b>
+        {picks.filter(Boolean).length} of {picks.length}
+      </b>
+      <div aria-hidden="true">
+        {picks.map((match, i) => (
+          <i key={i} className={match ? "is-match" : undefined} />
+        ))}
+      </div>
     </div>
   );
 }
 
-/** The cards, in the order they are swiped through. */
-function cardsOf(feed: FeedController, story: StoryState): Card[] {
-  const { telemetry } = feed;
-  const { persona } = telemetry;
-  const cards: Card[] = [];
+function cardsOf(
+  feed: FeedController,
+  persona: PersonaId,
+  preview: boolean,
+): Card[] {
+  const stats = recapOf(
+    preview
+      ? []
+      : [...feed.history.map(({ impression }) => impression), feed.current],
+  );
+  const { videos, videoMs, quick, exits, ads, adMs, comparison } = stats;
+  const sessionMs = preview ? 0 : feed.sessionMs;
+  const sessionSeconds = Math.round(sessionMs / 1000);
+  const pausedMs = Math.max(0, sessionMs - videoMs - adMs);
+  const [videoSeconds, adSeconds, pausedSeconds] = splitSeconds(
+    [videoMs, adMs, pausedMs],
+    sessionSeconds,
+  );
+  const name = PORTRAITS[persona].name.toUpperCase();
+  const cards: Card[] = [
+    {
+      key: "match",
+      accent: CYAN,
+      glow: "#33474e",
+      icon: "user",
+      kicker: "YOUR REFLECTION",
+      big: name,
+      line: preview ? undefined : matchLine(persona),
+    },
+  ];
 
-  // Who the feed made of you.
-  const calm = persona.id === "skeptic";
-  cards.push({
-    key: "became",
-    anchor: null,
-    tone: calm ? "cyan" : "red",
-    bg: calm ? CYAN : RED,
-    fg: INK,
-    accent: INK,
-    glow: calm ? CYAN : RED,
-    icon: "user",
-    kicker: "YOU BECAME",
-    big: persona.name,
-    set: "words",
-    art: () => (
-      <dl className="recap-rows">
-        {persona.why.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
+  if (videoMs > 0) {
+    cards.push({
+      key: "topics",
+      accent: CYAN,
+      glow: "#36928f",
+      icon: "play",
+      kicker: "WATCH TIME",
+      big: duration(videoSeconds, videoMs),
+      detail: `across ${count(videos, "video play")}`,
+      art: <TopicBars stats={stats} seconds={videoSeconds} />,
+      line: "Replays count. Ads and pauses are separate.",
+    });
+  }
+
+  if (comparison) {
+    const { topic, first, last } = comparison;
+    const change = last.filter(Boolean).length - first.filter(Boolean).length;
+    const trend =
+      change === 0 ? "just as often" : change > 0 ? "more often" : "less often";
+    cards.push({
+      key: "mix",
+      accent: "#a1c6ff",
+      glow: "#526fa1",
+      icon: topic,
+      kicker: "IN YOUR FEED",
+      big: topicLabel(topic),
+      detail: "Your most watched topic",
+      art: (
+        <>
+          <FeedStrip label="AT THE START" picks={first} />
+          <FeedStrip label="AT THE END" picks={last} />
+        </>
+      ),
+      line: `The feed showed this topic ${trend} near the end.`,
+    });
+  }
+
+  if (exits > 0) {
+    const seconds = QUICK_SKIP_MS / 1000;
+    cards.push({
+      key: "skips",
+      accent: RED,
+      glow: "#a7483c",
+      icon: "swipe",
+      kicker: "QUICK SKIPS",
+      big: `${quick}`,
+      detail: `${quick === 1 ? "video" : "videos"} skipped in under ${seconds} seconds`,
+      art: (
+        <div className="recap-split">
+          <small>WHEN YOU SWITCHED VIDEOS</small>
+          <div className="recap-track" aria-hidden="true">
+            <i style={{ width: `${(quick / exits) * 100}%` }} />
           </div>
-        ))}
+          <span>
+            Under {seconds}s <b>{quick}</b>
+          </span>
+          <span>
+            {seconds}s or more <b>{exits - quick}</b>
+          </span>
+        </div>
+      ),
+      line: "A quick skip tells the feed to show less of that topic.",
+    });
+  }
+
+  if (ads > 0) {
+    cards.push({
+      key: "ads",
+      accent: GOLD,
+      glow: "#b27838",
+      icon: "coin",
+      kicker: "AD TIME",
+      big: duration(adSeconds, adMs),
+      detail: `across ${count(ads, "ad play")}`,
+      art: (
+        <div className="recap-receipt">
+          <div>SIMULATED AD BIDS</div>
+          <b>€{feed.market.earned.toFixed(4)}</b>
+          <i aria-hidden="true" />
+        </div>
+      ),
+      line: "The simulation gives each ad slot to the highest bidder.",
+    });
+  }
+
+  cards.push({
+    key: "summary",
+    accent: CYAN,
+    glow: "#527e8c",
+    icon: "eye",
+    kicker: "YOUR SESSION",
+    big: duration(sessionSeconds, sessionMs),
+    detail: "Time in the feed",
+    art: (
+      <dl className="recap-rows">
+        <div>
+          <dt>Video plays</dt>
+          <dd>{videos}</dd>
+        </div>
+        <div>
+          <dt>Video time</dt>
+          <dd>{duration(videoSeconds, videoMs)}</dd>
+        </div>
+        {exits > 0 && (
+          <div>
+            <dt>Quick skips</dt>
+            <dd>{quick}</dd>
+          </div>
+        )}
+        <div>
+          <dt>Ad time</dt>
+          <dd>{duration(adSeconds, adMs)}</dd>
+        </div>
+        {pausedSeconds > 0 && (
+          <div>
+            <dt>Paused</dt>
+            <dd>{duration(pausedSeconds, pausedMs)}</dd>
+          </div>
+        )}
       </dl>
     ),
-    line: persona.line,
   });
-
-  // What you gave it: your time, a video at a time.
-  const seen = [...feed.history.map((entry) => entry.impression), feed.current];
-  cards.push({
-    key: "time",
-    anchor: "clock",
-    tone: "cyan",
-    bg: CREAM,
-    fg: INK,
-    accent: RED,
-    glow: "#d8cfbb",
-    icon: "eye",
-    kicker: "YOU GAVE",
-    plate: "MIN:SEC",
-    big: clockText(feed.sessionMs),
-    set: "number",
-    art: () => (
-      <ol
-        className="recap-tiles"
-        style={{
-          gridTemplateColumns: `repeat(${
-            seen.length > 40 ? 12 : seen.length > 18 ? 8 : 6
-          }, 1fr)`,
-        }}
-        aria-hidden="true"
-      >
-        {seen.map((impression, i) => (
-          <li
-            key={impression.index}
-            className={impression.source === "ad" ? "is-ad" : undefined}
-            style={{
-              background: CATEGORY_COLORS[impression.video.category][0],
-              animationDelay: `${300 + i * 28}ms`,
-            }}
-          >
-            {impression.source === "ad" ? "€" : null}
-          </li>
-        ))}
-      </ol>
-    ),
-    line: `${seen.length} videos. You picked none of them.`,
-  });
-
-  // What it worked out you stay for, and how far down that went.
-  const topics = feed.topicScores.filter((topic) => topic.name !== "news");
-  // With no favourite found, the topic it showed most is still true.
-  const top: Category =
-    telemetry.topTopic ??
-    shownTopics(feed.items.slice(0, feed.activeIndex + 1))[0]?.[0] ??
-    "comedy";
-  const best = Math.max(topics[0]?.score ?? 0, 0.001);
-  const laneBg = CATEGORY_COLORS[top][0];
-  cards.push({
-    key: "lane",
-    anchor: "tally",
-    tone: "cyan",
-    bg: laneBg,
-    fg: writingOn(laneBg),
-    accent: writingOn(laneBg),
-    glow: laneBg,
-    icon: top,
-    kicker: "IT FED YOU",
-    big: topicLabel(top),
-    set: "words",
-    art: () => (
-      <ul className="recap-bars" aria-hidden="true">
-        {topics.slice(0, 3).map((topic, i) => (
-          <li key={topic.name}>
-            <PixelIcon name={topic.name} size={26} />
-            <span>{topicLabel(topic.name)}</span>
-            <i>
-              <i
-                style={{
-                  width: percent(Math.max(topic.score / best, 0.06)),
-                  animationDelay: `${300 + i * 140}ms`,
-                }}
-              />
-            </i>
-          </li>
-        ))}
-      </ul>
-    ),
-    line: "The longer you stayed on a topic, the more of it you got.",
-  });
-
-  // The rabbit hole: the same board the TV held out, on your own screen.
-  const hole = story.descent;
-  const lead = telemetry.story;
-  const down = hole.tone === "red";
-  const stairs =
-    hole.chart?.kind === "steps"
-      ? { count: 5, held: hole.chart.level }
-      : down && lead !== null
-        ? { count: TOP_TIER + 1, held: lead.held }
-        : null;
-  cards.push({
-    key: "hole",
-    anchor: "tv",
-    tone: hole.tone,
-    bg: down ? "#1d070d" : "#06201f",
-    fg: CREAM,
-    accent: down ? RED : CYAN,
-    glow: down ? "#a0182f" : "#157f7b",
-    icon: "stairs",
-    kicker: "RABBIT HOLE",
-    plate: hole.endPlate,
-    big: hole.value,
-    set: "sentence",
-    art:
-      stairs === null
-        ? undefined
-        : () => (
-            <ol className="recap-stairs" aria-hidden="true">
-              {Array.from({ length: stairs.count }, (_, i) => (
-                <li
-                  key={i}
-                  className={i <= stairs.held ? "is-held" : undefined}
-                  style={
-                    {
-                      "--step": i,
-                      animationDelay: `${300 + i * 150}ms`,
-                    } as CSSProperties
-                  }
-                />
-              ))}
-            </ol>
-          ),
-    line:
-      hole.line ??
-      "One step at a time, each a little further than the one before.",
-  });
-
-  // What it keeps of you.
-  const easy = telemetry.persuadability >= 0.45;
-  const known = story.profile.slots.filter(
-    (slot) =>
-      slot.open &&
-      slot.value !== NOT_KNOWN &&
-      ["age", "attention", "mood", "side"].includes(slot.key),
-  );
-  cards.push({
-    key: "file",
-    anchor: "window",
-    tone: easy ? "red" : "cyan",
-    bg: CYAN,
-    fg: INK,
-    accent: easy ? "#c2002b" : INK,
-    glow: CYAN,
-    icon: "target",
-    kicker: "YOUR FILE",
-    plate: `${feed.counters.dataPoints.toLocaleString("en")} NOTES`,
-    big: `${percent(story.profile.confidence)} KNOWN`,
-    set: "words",
-    art: () => (
-      <>
-        <ul className="recap-chips">
-          {known.map((slot) => (
-            <li key={slot.key}>
-              <small>{slot.label}</small>
-              {slot.value}
-            </li>
-          ))}
-        </ul>
-        <p className="recap-sub">
-          EASY TO PUSH <b>{percent(telemetry.persuadability)}</b>
-        </p>
-        <Scale value={telemetry.persuadability} from="STUBBORN" to="EASY" />
-      </>
-    ),
-    line: "Guessed from what you watched, skipped and came back to.",
-  });
-
-  // What you were sold for.
-  const ads = feed.market.sales.filter((sale) => sale.kind === "ad");
-  const held = telemetry.metrics.adHeldCount;
-  cards.push({
-    key: "sold",
-    anchor: "door",
-    tone: "red",
-    bg: GOLD,
-    fg: INK,
-    accent: INK,
-    glow: GOLD,
-    icon: "coin",
-    kicker: "SOLD",
-    plate: ads.length === 1 ? "1 AD" : `${ads.length} ADS`,
-    big: `€${feed.market.earned.toFixed(4)}`,
-    set: "number",
-    art:
-      ads.length === 0
-        ? undefined
-        : () => (
-            <ol className="recap-coins" aria-hidden="true">
-              {ads.slice(0, 12).map((sale, i) => (
-                <li
-                  key={i}
-                  className={i < held ? "is-held" : undefined}
-                  style={{ animationDelay: `${300 + i * 110}ms` }}
-                  title={sale.brand}
-                >
-                  €
-                </li>
-              ))}
-            </ol>
-          ),
-    line:
-      ads.length === 0
-        ? "No ad was shown in your session."
-        : `Your ad value in this simulation. ${
-            held > 0
-              ? "The filled coins are ads you stayed on."
-              : "What it knows about you sets the price."
-          }`,
-  });
-
-  // And what it adds up to.
-  cards.push({
-    key: "year",
-    anchor: null,
-    tone: "red",
-    bg: INK,
-    fg: CREAM,
-    accent: RED,
-    glow: "#5a1020",
-    icon: "loop",
-    kicker: "A YEAR OF THIS",
-    big: `${YEAR_DAYS} DAYS`,
-    set: "number",
-    art: () => (
-      <ol
-        className="recap-days"
-        style={{ gridTemplateColumns: `repeat(${YEAR_COLUMNS}, 1fr)` }}
-        aria-hidden="true"
-      >
-        {Array.from({ length: 365 }, (_, day) => (
-          <li
-            key={day}
-            className={day < YEAR_DAYS ? "is-gone" : undefined}
-            style={
-              day < YEAR_DAYS
-                ? { animationDelay: `${400 + day * 45}ms` }
-                : undefined
-            }
-          />
-        ))}
-      </ol>
-    ),
-    line: `Whole days and nights, at ${MINUTES_PER_DAY} minutes a day: the average in a 2025 study.`,
-  });
-
   return cards;
 }
 
 type PhoneRecapProps = {
   feed: FeedController;
-  story: StoryState;
+  persona: PersonaId;
+  preview: boolean;
   /** Something else has your eye (a thing in the room): it waits. */
   paused: boolean;
   /** Told which card is on screen whenever that changes. */
@@ -454,7 +328,8 @@ type PhoneRecapProps = {
  */
 function PhoneRecap({
   feed,
-  story,
+  persona,
+  preview,
   paused,
   onShown,
   onScrolled,
@@ -470,7 +345,7 @@ function PhoneRecap({
   const [ready, setReady] = useState(false);
   const drag = useRef<Drag | null>(null);
   const swallowClick = useRef(false);
-  const cards = cardsOf(feed, story);
+  const cards = cardsOf(feed, persona, preview);
   const last = cards.length;
 
   useEffect(() => {
@@ -491,14 +366,14 @@ function PhoneRecap({
     function onKey(event: KeyboardEvent) {
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       event.preventDefault();
-      if (!ready) return;
+      if (!ready || (paused && !preview)) return;
       setOwn(true);
       const step = event.key === "ArrowDown" ? 1 : -1;
       scrollToCard(scroller.current, index + step, last);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [index, last, ready]);
+  }, [index, last, ready, paused, preview]);
 
   function handleScroll() {
     const element = scroller.current;
@@ -511,8 +386,6 @@ function PhoneRecap({
     const card = now === 0 ? null : cards[now - 1];
     onShown({
       index: now,
-      anchor: card?.anchor ?? null,
-      tone: card?.tone ?? "cyan",
       glow: card?.glow ?? INK,
     });
   }
@@ -631,8 +504,6 @@ function PhoneRecap({
                 className={`recap-card is-${card.key}`}
                 style={
                   {
-                    "--recap-bg": card.bg,
-                    "--recap-fg": card.fg,
                     "--recap-accent": card.accent,
                   } as CSSProperties
                 }
@@ -640,15 +511,12 @@ function PhoneRecap({
                 <p className="recap-kicker">
                   <PixelIcon name={card.icon} size={26} />
                   <span>{card.kicker}</span>
-                  {card.plate && <small>{card.plate}</small>}
                 </p>
-                <strong
-                  className="recap-big"
-                  style={{ fontSize: bigSize(card) }}
-                >
-                  {card.big}
-                </strong>
-                {card.art && <div className="recap-art">{card.art()}</div>}
+                <div className="recap-headline">
+                  <strong className="recap-big">{card.big}</strong>
+                  {card.detail && <p>{card.detail}</p>}
+                </div>
+                {card.art && <div className="recap-art">{card.art}</div>}
                 {card.line && <p className="recap-line">{card.line}</p>}
                 {i === cards.length - 1 && (
                   <div className="recap-actions">
@@ -670,8 +538,13 @@ function PhoneRecap({
         })}
       </div>
       <ol className="recap-pips" aria-hidden="true">
-        {Array.from({ length: last + 1 }, (_, i) => (
-          <li key={i} className={i === index ? "is-on" : undefined} />
+        {cards.map(({ key }, i) => (
+          <li
+            key={key}
+            className={
+              i + 1 === index ? "is-on" : i < index ? "is-past" : undefined
+            }
+          />
         ))}
       </ol>
     </div>
