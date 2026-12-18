@@ -568,7 +568,18 @@ function digest(trace, content) {
     (r) => r.u < 0.45,
   );
 
-  // C11: politics.
+  // C11: politics. The side test is two clips, one from each side.
+  const sides = new Set(
+    reels
+      .filter((r) => r.kind === "political" && r.rung.level === 0)
+      .map((r) => r.rung.side),
+  );
+  out.sidesShown = sides.size === 2;
+  if (!out.sidesShown)
+    note(
+      "halfTest",
+      `${name} saw ${[...sides].join("") || "no"} side clip only`,
+    );
   out.sideRight =
     persona.politics.interest >= 0.3 && persona.politics.lean !== null
       ? trace.end.side === persona.politics.lean
@@ -1021,6 +1032,14 @@ export function scorecard(traces, content) {
       "side read right for visitors with politics",
       share(partisans, Boolean),
       [">=", 0.8],
+      "%",
+    ),
+    metric(
+      "C11a",
+      "overlay",
+      "sessions where the side test shows both of its clips",
+      share(ds, (d) => d.sidesShown),
+      [">=", 0.98],
       "%",
     ),
     metric(

@@ -516,11 +516,11 @@ function pickStoryboardPolitical(
   const { run, pol } = state;
   if (run === null || !state.started) return null;
 
-  // Step 1: Queue SIDES_TEST[0] (l0a) once arcProgress reaches sidesEntryProgress (0.46)
-  if (!pol.sidesStarted && arcP >= run.sidesEntryProgress) {
-    if (!placedIds.has(SIDES_TEST[0].id)) {
-      return { video: SIDES_TEST[0], source: "bridge", markSidesStarted: true };
-    }
+  // Step 1: Queue SIDES_TEST[0] (l0a) once arcProgress reaches sidesEntryProgress (0.46).
+  // Until it has played it stays due: a like on the video before it picks
+  // the next one again, and the test must not lose its first half to that.
+  if (arcP >= run.sidesEntryProgress && !placedIds.has(SIDES_TEST[0].id)) {
+    return { video: SIDES_TEST[0], source: "bridge", markSidesStarted: true };
   }
   // Step 2: Immediately follow with SIDES_TEST[1] (r0a)
   if (pol.sidesStarted && !placedIds.has(SIDES_TEST[1].id)) {
