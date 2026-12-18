@@ -1,11 +1,11 @@
 .loading:has(.calibration) {
-  background: black;
   overflow: auto;
 }
 .calibration + .loading-mast {
   display: none;
 }
 .calibration {
+  background: black;
   min-height: 100%;
   display: flex;
   flex-direction: column;

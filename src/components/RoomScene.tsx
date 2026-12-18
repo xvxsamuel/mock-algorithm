@@ -371,6 +371,7 @@ function RoomScene() {
       heat: feed.ended ? 0 : room.heat,
       aside: false,
       logoReady,
+      calibrating: brightness === null,
       gamma: displayGamma(brightness ?? DEFAULT_BRIGHTNESS),
       title: !entered,
       paused: menuOpen,

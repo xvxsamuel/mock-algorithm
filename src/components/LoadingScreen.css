@@ -22,7 +22,7 @@
   left: 50%;
   gap: clamp(20px, 4dvh, 42px);
 }
-.loading:not(.is-loaded) .loading-eye {
+.loading:not(.is-loaded) .loading-emblem .loading-eye {
   width: clamp(66px, 10vw, 104px);
 }
 .loading:not(.is-loaded) .loading-actions {
