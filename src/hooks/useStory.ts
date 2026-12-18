@@ -25,7 +25,7 @@ import {
   type BeatId,
   type Run,
 } from "../algorithm/story";
-import { leanOf } from "../algorithm/rabbitHole";
+import { leanOf, type PoliticalLean } from "../algorithm/rabbitHole";
 import { tierOf, TOP_TIER, type LeadStory } from "../algorithm/storyline";
 import type { SessionTelemetry } from "../algorithm/telemetry";
 import type { TvSessionBridge } from "../scene/tvScreen";
@@ -626,22 +626,6 @@ function beatTriggered(
   }
 }
 
-/** Average watch per arm of the live A/B test, in ms. */
-function armsOf(feed: FeedController): { a: number; b: number } {
-  const sum = { A: 0, B: 0 };
-  const count = { A: 0, B: 0 };
-  for (const { impression } of feed.history) {
-    const arm = impression.expVariant;
-    if (arm === undefined) continue;
-    sum[arm] += impression.watchMs;
-    count[arm] += 1;
-  }
-  return {
-    a: count.A === 0 ? 0 : sum.A / count.A,
-    b: count.B === 0 ? 0 : sum.B / count.B,
-  };
-}
-
 /** Two arms as bars against the longer one. */
 function versus(
   rows: readonly { label: string; ms: number; win: boolean }[],
@@ -675,6 +659,64 @@ function sideChart(feed: FeedController, side: Side | null): SlotChart {
       };
     }),
   );
+}
+
+/** Under this the scales read as level. */
+const LEVEL_LEAN = 0.05;
+/** Under this it leans only a little; from FIRM_LEAN on, firmly. */
+const SLIGHT_LEAN = 0.3;
+const FIRM_LEAN = 0.6;
+/** From this lean on, the scales' board is red. */
+const HOT_LEAN = 0.5;
+
+/** The feed's read of your lean as a marker between left and right. */
+function leanChart(lean: number): SlotChart {
+  return { kind: "scale", value: (lean + 1) / 2, from: "LEFT", to: "RIGHT" };
+}
+
+/** The lean in words. */
+function leanText(lean: number): string {
+  const size = Math.abs(lean);
+  if (size < LEVEL_LEAN) return "IN THE MIDDLE";
+  const way = lean < 0 ? "LEFT" : "RIGHT";
+  if (size < SLIGHT_LEAN) return `A LITTLE ${way}`;
+  return size < FIRM_LEAN ? `LEANS ${way}` : `FIRMLY ${way}`;
+}
+
+/** The real-world fact on the scales' board when no audience nudged them. */
+const LEAN_STUDY =
+  "In a 2023 survey of 525 young adults, people who watched short videos more often trusted them more and had a stronger political identity.";
+
+/** Why an audience nudges the scales. The direction is reported; the size
+    is not, so the board says so. */
+const AUDIENCE_LINE: Record<NonNullable<PoliticalLean["audience"]>, string> = {
+  "male-coded":
+    "Some of your videos are mostly watched by men. Feeds show men more right-wing politics, so those videos pull a little right. Nobody knows how much.",
+  "female-coded":
+    "Some of your videos are mostly watched by women. Feeds show women more left-wing politics, so those videos pull a little left. Nobody knows how much.",
+};
+
+/** What the scales say when you inspect them. */
+function scaleProbe(read: PoliticalLean | null): ProbeData {
+  if (read === null) {
+    return {
+      anchor: "scale",
+      title: "THE SCALES",
+      value: "NO SIDE YET",
+      fact: "They tip toward whichever political side you watch longer. Nothing you have watched says anything about that yet.",
+      hot: false,
+    };
+  }
+  return {
+    anchor: "scale",
+    title: "THE SCALES",
+    value: leanText(read.lean),
+    chart: leanChart(read.lean),
+    fact: `They tip toward whichever side you watch longer, whether or not you agree. ${
+      read.audience === null ? LEAN_STUDY : AUDIENCE_LINE[read.audience]
+    }`,
+    hot: Math.abs(read.lean) >= HOT_LEAN,
+  };
 }
 
 function stepsChart(feed: FeedController): SlotChart {
@@ -726,7 +768,7 @@ function staysOn(feed: FeedController, topic: Category): number {
  */
 function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
   const { telemetry } = feed;
-  const { metrics, exp1 } = telemetry;
+  const { metrics } = telemetry;
   const liked = telemetry.topTopic;
   const topCat = liked ?? feed.topicScores[0]?.name ?? "comedy";
 
@@ -770,28 +812,6 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             place: "right-top",
           };
     case "test": {
-      if (exp1.status === "decided") {
-        const arms = armsOf(feed);
-        const kept = exp1.decision === "kept_B";
-        return {
-          key: beat,
-          anchor: "scale",
-          tone: kept ? "red" : "cyan",
-          icon: "scales",
-          name: "TEST ON YOU",
-          value: "CALM OR INTENSE?",
-          chart: versus([
-            { label: "CALM", ms: arms.a, win: exp1.decision === "kept_A" },
-            { label: "INTENSE", ms: arms.b, win: kept },
-          ]),
-          line: kept
-            ? "The intense ones kept you longer. You get more of them."
-            : exp1.decision === "kept_A"
-              ? "The calm ones kept you longer."
-              : "Neither kind kept you longer.",
-          place: "right-top",
-        };
-      }
       const skippedExp = feed.history
         .map((h) => h.impression)
         .filter((i) => failedTest(i, liked))
@@ -799,9 +819,9 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
       if (skippedExp !== undefined) {
         return {
           key: beat,
-          anchor: "scale",
+          anchor: "phone",
           tone: "cyan",
-          icon: "scales",
+          icon: skippedExp.video.category,
           name: "TEST RESULT",
           value: `LESS ${topicLabel(skippedExp.video.category)}`,
           chart: versus([
@@ -822,9 +842,9 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
       }
       return {
         key: beat,
-        anchor: "scale",
+        anchor: "phone",
         tone: "cyan",
-        icon: "scales",
+        icon: liked ?? "eye",
         name: "TEST RESULT",
         value: liked === null ? "NO WINNER" : `STILL ${topicLabel(liked)}`,
         line:
@@ -909,16 +929,18 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         icon: "scales",
         name: "SIDE TEST",
         value:
-          side === null
-            ? "NO TOPIC SELECTED"
-            : `NEXT TOPIC: ${LADDERS[side].rungs[0].label}`,
+          side !== null
+            ? `PICKED: ${LADDERS[side].rungs[0].label}`
+            : sidesSeen >= 2
+              ? "NO SIDE PICKED"
+              : "TESTING",
         chart: sideChart(feed, side),
         line:
           side !== null
-            ? "The feed used watch time and reactions to choose the next topic."
+            ? "One video from each side. You watched more of this one, so you get more like it."
             : sidesSeen >= 2
               ? "One video from each side. You skipped both."
-              : "The feed compares your response to two political videos.",
+              : "One video from each side. The one you watch more of wins.",
         place: "right-top",
       };
     }
@@ -1080,18 +1102,20 @@ function fireOf(telemetry: SessionTelemetry): number {
 /** Each flyer under the door pushes it this many steps further open. */
 const DOOR_PER_FLYER = 0.5;
 
-/** Which way the scales tip, -1 to 1: to the side you stayed on in the side
-    test, and before that half way to the winner of calm against intense. */
-function scaleOf(feed: FeedController, sidesDone: boolean): number | null {
-  const side = feed.polSide;
-  if (sidesDone && side !== null) return side === "right" ? 1 : -1;
-  const { exp1 } = feed.telemetry;
-  if (exp1.status !== "decided") return null;
-  return exp1.decision === "kept_B"
-    ? 0.5
-    : exp1.decision === "kept_A"
-      ? -0.5
-      : 0;
+/** Which way the scales tip, -1 (left) to 1 (right): the feed's read of
+    your political lean. Null, and level, before any video that says
+    something about it. */
+function scaleOf(feed: FeedController): number | null {
+  return feed.telemetry.politicalLean?.lean ?? null;
+}
+
+/** Notches per pan: the scales move smoothly, but a ping and a clink only
+    come when they pass one. */
+const SCALE_NOTCHES = 5;
+
+/** The notch the scales are at, for pings and sound, or null with none. */
+export function scaleNotchOf(scale: number | null): number | null {
+  return scale === null ? null : Math.round(scale * SCALE_NOTCHES);
 }
 
 /*
@@ -1107,13 +1131,11 @@ function buildProbes(
   report: NewsReport,
 ): Record<RoomMarkAnchor, ProbeData> {
   const { telemetry } = feed;
-  const { metrics, exp1 } = telemetry;
+  const { metrics } = telemetry;
 
   const redTallies = room.tallyRed.filter(Boolean).length;
   const adSales = feed.market.sales.filter((s) => s.kind === "ad");
   const hole = telemetry.rabbitHole;
-  const arms = armsOf(feed);
-
   return {
     clock: {
       anchor: "clock",
@@ -1186,48 +1208,7 @@ function buildProbes(
                     : "The TV moves closer as the feed tests more extreme videos.",
               hot: metrics.p_held >= 1,
             },
-    scale:
-      side !== null
-        ? {
-            anchor: "scale",
-            title: "THE SCALES",
-            value: `FEED PICK: ${LADDERS[side].rungs[0].label}`,
-            chart: sideChart(feed, side),
-            fact: "The bars show seconds watched. The feed uses the share you watched and your reactions. It can’t tell if you agree.",
-            hot: true,
-          }
-        : exp1.status === "decided"
-          ? {
-              anchor: "scale",
-              title: "THE SCALES",
-              value:
-                exp1.decision === "kept_B"
-                  ? "INTENSE KEEPS YOU LONGER"
-                  : exp1.decision === "kept_A"
-                    ? "CALM KEEPS YOU LONGER"
-                    : "CALM OR INTENSE: A DRAW",
-              chart: versus([
-                {
-                  label: "CALM",
-                  ms: arms.a,
-                  win: exp1.decision === "kept_A",
-                },
-                {
-                  label: "INTENSE",
-                  ms: arms.b,
-                  win: exp1.decision === "kept_B",
-                },
-              ]),
-              fact: "The bars show average watch time for calm and intense videos in this test.",
-              hot: exp1.decision === "kept_B",
-            }
-          : {
-              anchor: "scale",
-              title: "THE SCALES",
-              value: "WEIGHING YOU",
-              fact: "The feed compares watch time for calm and intense videos.",
-              hot: false,
-            },
+    scale: scaleProbe(telemetry.politicalLean),
     window: {
       anchor: "window",
       title: "THE WINDOW",
@@ -1272,6 +1253,7 @@ type RoomSnap = {
   flyers: number;
   locks: number;
   eyes: boolean;
+  /** The scales' notch (scaleNotchOf), not their exact tilt. */
   scale: number | null;
   redTallies: number;
   /** The step of your own topic's storyline, -1 for none. */
@@ -1457,10 +1439,8 @@ export function useStory(
         7,
       )
     : 0;
-  const scaleVal =
-    nextFired.test === undefined
-      ? null
-      : scaleOf(feed, nextFired.sides !== undefined);
+  const scaleVal = scaleOf(feed);
+  const scaleNotch = scaleNotchOf(scaleVal);
   const hole = telemetry.rabbitHole;
   const tvStep = tvShareOf(pushHeld);
   const tvVal = tvShareOf(pushHeld, leanOf(hole), storyHeld);
@@ -1489,7 +1469,7 @@ export function useStory(
       nextPings.window = now;
       pingChanged = true;
     }
-    if (scaleVal !== null && scaleVal !== snap.scale) {
+    if (scaleNotch !== null && scaleNotch !== snap.scale) {
       nextPings.scale = now;
       pingChanged = true;
     }
@@ -1508,7 +1488,7 @@ export function useStory(
       flyers.length !== snap.flyers ||
       steerRamp !== snap.locks ||
       eyesVal !== snap.eyes ||
-      scaleVal !== snap.scale ||
+      scaleNotch !== snap.scale ||
       redCount !== snap.redTallies
     ) {
       nextSnap = {
@@ -1516,7 +1496,7 @@ export function useStory(
         flyers: flyers.length,
         locks: steerRamp,
         eyes: eyesVal,
-        scale: scaleVal,
+        scale: scaleNotch,
         redTallies: redCount,
         story: storyHeld,
       };
@@ -1657,14 +1637,9 @@ export function useStory(
               : "TESTING"
           : LADDERS[side].rungs[0].label,
       chart:
-        side === null
+        side === null || telemetry.politicalLean === null
           ? undefined
-          : {
-              kind: "scale",
-              value: side === "left" ? 0.12 : 0.88,
-              from: LADDERS.left.rungs[0].label,
-              to: LADDERS.right.rungs[0].label,
-            },
+          : leanChart(telemetry.politicalLean.lean),
       red: side !== null,
       ...openSlot("sides"),
     },

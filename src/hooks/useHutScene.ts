@@ -155,6 +155,12 @@ const READY_AFTER = 2;
 const HOT_GLOW = colorOf("#fe2c55");
 /** Never stall startup if web fonts take too long to settle. */
 const FONTS_TIMEOUT_MS = 1000;
+/** The scale's beam is a damped spring: it swings past a new reading, then
+    settles, once every 2.5 seconds or so. */
+const BEAM_SPRING = 6.3;
+const BEAM_DAMPING = 2.2;
+/** How far a swing may carry the beam past a full lean. */
+const BEAM_SWING_MAX = 1.2;
 /** A frame that takes the graphics card longer than this, in milliseconds,
     is too much for it: later, darker frames take a third as long again, the
     page itself has to be drawn too, and a card with no time left over makes
@@ -285,6 +291,9 @@ export function useHutScene(
     /** How far the TV has come, eased: each shove takes a couple of
         seconds. */
     let tv = latest.current.room.tv;
+    /** The scale's beam, -1 to 1 like room.scale, and how fast it swings. */
+    let beam = latest.current.room.scale ?? 0;
+    let beamSpeed = 0;
     /** 0: phone held up, 1: hand dropped out of the way. */
     let handDrop = latest.current.lowerHand ? 1 : 0;
     let glow = colorOf(latest.current.glow);
@@ -394,6 +403,19 @@ export function useHutScene(
         (room.doorStep - door) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.35));
       // Slow on purpose: the TV creeps in over a few seconds, never jumps.
       tv += (room.tv - tv) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.45));
+      const wantBeam = room.scale ?? 0;
+      if (calm) {
+        beam = wantBeam;
+        beamSpeed = 0;
+      } else {
+        beamSpeed += (wantBeam - beam) * BEAM_SPRING * elapsed;
+        beamSpeed *= Math.exp(-BEAM_DAMPING * elapsed);
+        beam = clamp(
+          beam + beamSpeed * elapsed,
+          -BEAM_SWING_MAX,
+          BEAM_SWING_MAX,
+        );
+      }
       const baseDecay = darkness ** 1.6;
       const decay = clamp(baseDecay * foreshadow.decayScale, 0, 1);
       burn += (room.fire - burn) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.3));
@@ -519,7 +541,7 @@ export function useHutScene(
           tally: room.tallyRed,
           leaflets: room.flyers.map(leafletColor),
           doorStep: door,
-          scale: room.scale,
+          scale: beam,
           eyes: room.eyes,
           figures: Math.min(7, room.figures + extraW),
           locks: Math.min(7, room.locks + extraW),

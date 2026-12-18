@@ -4,7 +4,7 @@ import {
   type OrganicCategory,
 } from "./categories";
 import type { FaceReading, VideoScan } from "./scans";
-import { VIDEOS, type Video, type VideoAbout } from "./videos";
+import { COMMUNITIES, VIDEOS, type Video, type VideoAbout } from "./videos";
 
 /*
  * The real clip library. On the exhibition laptop, `public/media/library.json`
@@ -284,6 +284,10 @@ function newVideoOf(row: Row, id: string, facts: StandIn): Video | string {
   if (flagOf(row, "loopable")) video.loopable = true;
   if (flagOf(row, "commentBait")) video.commentBait = true;
   if (flagOf(row, "aiGenerated")) video.aiGenerated = true;
+  const community = COMMUNITIES.find(
+    (name) => name === textOf(row, "community"),
+  );
+  if (community !== undefined) video.community = community;
   const about = aboutOf(row);
   if (about !== undefined && about.fit < 0.6) return "no matching story step";
   if (about !== undefined) video.about = about;

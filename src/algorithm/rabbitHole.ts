@@ -1,4 +1,5 @@
 import { rungOf, SIDES_TEST, type Side } from "../data/politics";
+import type { Community } from "../data/videos";
 import { cappedWatchRatio, hasReaction, type Impression } from "./impression";
 import { QUICK_SKIP_MS } from "./signals";
 
@@ -232,6 +233,95 @@ export function leanOf(hole: RabbitHole): number {
     (meanOf(trial) - PRIOR_ALPHA / (PRIOR_ALPHA + PRIOR_BETA)) /
     (COMMIT_MEAN - PRIOR_ALPHA / (PRIOR_ALPHA + PRIOR_BETA));
   return Math.min(Math.max(Math.min(byAlpha, byMean), 0), 1);
+}
+
+/** How much watching it takes before the lean reaches half strength. */
+const LEAN_PRIOR = 1.5;
+/** A clip tagged left- or right-coded (political comedy, say) counts for
+    half a political video. */
+const CODED_WEIGHT = 0.5;
+/** A clip mostly watched by men or by women counts for this much. Feeds
+    show men more right-wing politics and women more left-wing (research
+    note "Gender and political lean in short-video feeds"), but nobody has
+    measured by how much, so it stays a nudge... */
+const AUDIENCE_WEIGHT = 0.12;
+/** ...and all of it together never counts for more than half a video. */
+const AUDIENCE_CAP = 0.5;
+/** Below this the audience is not worth naming on the board. */
+const AUDIENCE_NAMED = 0.15;
+
+/** Which way a community's clips tip the scales. An audience (men, women)
+    only nudges; political coding counts as watching that side. */
+const COMMUNITY_PULL: Record<Community, { side: Side; audience: boolean }> = {
+  "left-coded": { side: "left", audience: false },
+  "right-coded": { side: "right", audience: false },
+  "female-coded": { side: "left", audience: true },
+  "male-coded": { side: "right", audience: true },
+};
+
+export type PoliticalLean = {
+  /** From -1 (all left) to 1 (all right). */
+  lean: number;
+  /** The audience whose clips nudged it, or null if they hardly did. */
+  audience: "male-coded" | "female-coded" | null;
+};
+
+/**
+ * The feed's read of your political lean, or null before any video that
+ * says something about it. It is the gap between how hard each side's
+ * videos pulled you (see pullOf), over all that watching plus some doubt.
+ * So it moves a little with every video: watching tips it, and a finished
+ * political video you skipped steadies it. It never reaches 1, and each
+ * video adds less than the one before. This follows Qin et al. (2023): in
+ * a survey of 525 young adults, more frequent short-video use went with
+ * more trust in it and a stronger political identity.
+ */
+export function politicalLeanOf(
+  impressions: readonly Impression[],
+): PoliticalLean | null {
+  const pulled: Record<Side, number> = { left: 0, right: 0 };
+  let audience = 0;
+  let doubt = 0;
+  let seen = false;
+  for (const impression of impressions) {
+    if (impression.revisit) continue;
+    const rung = rungOf(impression.video);
+    const community = impression.video.community;
+    const pull = pullOf(impression);
+    if (rung === null) {
+      if (community === undefined) continue;
+      seen = true;
+      const { side, audience: byAudience } = COMMUNITY_PULL[community];
+      if (byAudience) {
+        audience += (side === "right" ? 1 : -1) * AUDIENCE_WEIGHT * pull;
+      } else {
+        pulled[side] += CODED_WEIGHT * pull;
+      }
+      continue;
+    }
+    seen = true;
+    pulled[rung.side] += pull;
+    // Doubt only counts once a video is over, or the scale would dip back
+    // at the start of every one you go on to watch.
+    if (impression.endedAt !== null) {
+      doubt +=
+        Math.max(1 - Math.min(pull, 1), 0) +
+        (impression.interactions.notInterested ? 2 : 0);
+    }
+  }
+  if (!seen) return null;
+  const nudge = Math.min(Math.max(audience, -AUDIENCE_CAP), AUDIENCE_CAP);
+  const right = pulled.right + Math.max(nudge, 0);
+  const left = pulled.left + Math.max(-nudge, 0);
+  return {
+    lean: (right - left) / (left + right + doubt + LEAN_PRIOR),
+    audience:
+      Math.abs(nudge) < AUDIENCE_NAMED
+        ? null
+        : nudge > 0
+          ? "male-coded"
+          : "female-coded",
+  };
 }
 
 /** The step the engine wants to show next, or null if it has nothing to test. */
