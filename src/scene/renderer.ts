@@ -152,6 +152,7 @@ export function hutPixel(width: number, height: number, coarser = 0): number {
 }
 
 export type HutFrame = {
+  gamma: number;
   /** The existing portrait on the seated player for the reverse shot. */
   titleHead: ArrayBuffer | null;
   /** The size of the picture on the page, in CSS pixels. */
@@ -1096,7 +1097,10 @@ function createRendererHandle(
     // are knocked out of it, for a dirtier picture. They never move: dots
     // that jumped about made the dark walls flicker.
     inkInputs.number("uGrain", 0.3 * smoothstep(0.25, 1, decay));
-    inkInputs.number("uLift", lerp(2, 1.35, smoothstep(0.3, 0.9, decay)));
+    inkInputs.number(
+      "uLift",
+      frame.gamma * lerp(2, 1.35, smoothstep(0.3, 0.9, decay)),
+    );
     inkInputs.number("uBloom", title ? 0.8 : lerp(0.48, 0.42, gone));
     inkInputs.number("uSeverity", currentSeverity);
     inkInputs.number("uNight", light.night);

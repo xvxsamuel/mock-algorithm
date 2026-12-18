@@ -16,6 +16,8 @@ type View = "closed" | "main" | "settings";
  * the title, or the settings (volume, demo mode).
  */
 function RoomMenu({
+  brightness,
+  onBrightness,
   volume,
   onVolume,
   demo,
@@ -109,6 +111,8 @@ function RoomMenu({
             </ul>
           ) : (
             <RoomSettings
+              brightness={brightness}
+              onBrightness={onBrightness}
               volume={volume}
               onVolume={onVolume}
               demo={demo}

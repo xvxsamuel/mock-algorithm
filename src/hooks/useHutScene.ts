@@ -118,6 +118,7 @@ type HutInput = {
   aside: boolean;
   /** Whether the loading screen's logo has decoded and is ready to paint. */
   logoReady: boolean;
+  gamma: number;
   /** Use the view from across the couch until Play is pressed. */
   title: boolean;
   /** Real startup progress, from 0 to 1. */
@@ -541,6 +542,7 @@ export function useHutScene(
       const extraW = room.eyes ? foreshadow.extraWatchers : 0;
 
       const picture: HutFrame = {
+        gamma: want.gamma,
         titleHead: want.title ? head : null,
         width,
         height,

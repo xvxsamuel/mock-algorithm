@@ -30,6 +30,8 @@ import {
 } from "../hooks/useStory";
 import { useStorySound } from "../hooks/useStorySound";
 import { PHONE, PHONE_PIXELS } from "../scene/layout";
+import { useBrightness } from "../hooks/useBrightness";
+import { DEFAULT_BRIGHTNESS, displayGamma } from "../scene/brightness";
 import LoadingScreen from "./LoadingScreen";
 import MirrorEnd from "./MirrorEnd";
 import PhoneFeed from "./PhoneFeed";
@@ -183,6 +185,7 @@ function RoomScene() {
   // Set once you drag; let go and the view stays where you left it.
   const [free, setFree] = useState<Look | null>(null);
   const [dragging, setDragging] = useState(false);
+  const { brightness, changeBrightness } = useBrightness();
   const [volume, setVolumeShown] = useState(getVolume);
   // While the menu is open the room waits, and the clip turns down.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -359,6 +362,7 @@ function RoomScene() {
       heat: feed.ended ? 0 : room.heat,
       aside: false,
       logoReady,
+      gamma: displayGamma(brightness ?? DEFAULT_BRIGHTNESS),
       title: !entered,
       onProgress: setLoadProgress,
       onReady: () => {
@@ -718,6 +722,8 @@ function RoomScene() {
 
       {entered && (
         <RoomMenu
+          brightness={brightness ?? DEFAULT_BRIGHTNESS}
+          onBrightness={changeBrightness}
           volume={volume}
           onVolume={changeVolume}
           demo={run.mode === "demo"}
@@ -728,6 +734,9 @@ function RoomScene() {
       )}
 
       <LoadingScreen
+        calibrating={brightness === null}
+        brightness={brightness ?? DEFAULT_BRIGHTNESS}
+        onBrightness={changeBrightness}
         volume={volume}
         onVolume={changeVolume}
         demo={run.mode === "demo"}

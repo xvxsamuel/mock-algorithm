@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import wordmark from "../assets/wordmark.png";
+import BrightnessCalibration from "./BrightnessCalibration";
 import RoomSettings, { type RoomSettingsProps } from "./RoomSettings";
 import "./LoadingScreen.css";
 
@@ -7,6 +8,7 @@ const BLOCKS = 12;
 const LOGO_TIMEOUT_MS = 1500;
 
 type LoadingScreenProps = Omit<RoomSettingsProps, "inGame" | "onBack"> & {
+  calibrating: boolean;
   progress: number;
   loaded: boolean;
   started: boolean;
@@ -15,6 +17,7 @@ type LoadingScreenProps = Omit<RoomSettingsProps, "inGame" | "onBack"> & {
 };
 
 function LoadingScreen({
+  calibrating,
   progress,
   loaded,
   started,
@@ -77,7 +80,7 @@ function LoadingScreen({
   const play = useRef<HTMLButtonElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!loaded || started) return;
+    if (calibrating || !loaded || started) return;
     if (options)
       controls.current?.querySelector("input")?.focus({ preventScroll: true });
     else play.current?.focus({ preventScroll: true });
@@ -102,7 +105,7 @@ function LoadingScreen({
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [options, loaded, started]);
+  }, [calibrating, options, loaded, started]);
   const percent = Math.round(progress * 100);
   const filled = Math.min(BLOCKS - 1, Math.floor(progress * BLOCKS));
 
@@ -110,9 +113,15 @@ function LoadingScreen({
     <div
       className={`loading${started ? " is-ready" : ""}${loaded ? " is-loaded" : ""}`}
       inert={started}
-      aria-busy={!loaded}
+      aria-busy={!loaded && !calibrating}
     >
-      <div className="loading-mast">
+      {calibrating && (
+        <BrightnessCalibration
+          progress={loaded ? 100 : percent}
+          onConfirm={settings.onBrightness}
+        />
+      )}
+      <div className="loading-mast" inert={calibrating}>
         <img
           ref={eyeRef}
           className="loading-eye"
