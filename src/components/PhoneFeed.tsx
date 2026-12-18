@@ -55,6 +55,7 @@ type PhoneFeedProps = {
   volume?: number;
   /** Ducks real video clip audio by -6 dB during room hover inspection. */
   duckAudio?: boolean;
+  paused?: boolean;
   /** Called whenever the user interacts with the phone (clears room probe). */
   onInteract?: () => void;
   /** Reading the explanation shouldn't count as watching the ad. */
@@ -72,6 +73,7 @@ function PhoneFeed({
   resistance = 1,
   volume = 1,
   duckAudio = false,
+  paused = false,
   onInteract,
   onInspectAd,
   onScrolled,
@@ -114,7 +116,7 @@ function PhoneFeed({
 
   // Track dwell time spent inside the comments sheet for Firebrand / engagement scoring.
   useEffect(() => {
-    if (sheet === "comments") {
+    if (!paused && sheet === "comments") {
       commentsOpenedAt.current = Date.now();
       return () => {
         const openedAt = commentsOpenedAt.current;
@@ -125,7 +127,7 @@ function PhoneFeed({
         }
       };
     }
-  }, [sheet, activeIndex, addCommentsDwell]);
+  }, [sheet, activeIndex, addCommentsDwell, paused]);
 
   // Passive auto-advance event emitted by useStory when a viewer watches past autoAdvanceMs + 8s idle.
   useEffect(() => {
@@ -164,8 +166,12 @@ function PhoneFeed({
   // Arrow keys move between videos, like TikTok on desktop.
   useEffect(() => {
     function handleKey(event: KeyboardEvent) {
+      if (paused) return;
       if (sheet !== null) {
-        if (event.key === "Escape") setSheet(null);
+        if (event.key === "Escape") {
+          event.preventDefault();
+          setSheet(null);
+        }
         return;
       }
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -178,15 +184,36 @@ function PhoneFeed({
     }
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [activeIndex, sheet, feed.started, feed.ended, feed.held, onInteract]);
+  }, [
+    activeIndex,
+    sheet,
+    feed.started,
+    feed.ended,
+    feed.held,
+    onInteract,
+    paused,
+  ]);
 
   useEffect(() => {
-    if (toast === null) return;
+    if (toast === null || paused) return;
     const timer = window.setTimeout(() => setToast(null), TOAST_MS);
     return () => window.clearTimeout(timer);
-  }, [toast]);
+  }, [toast, paused]);
+
+  // Halt a snap already in flight, so it cannot change the active clip
+  // behind the pause menu or count as a swipe.
+  useEffect(() => {
+    const element = scroller.current;
+    if (paused && element) {
+      element.scrollTo({
+        top: activeIndex * element.clientHeight,
+        behavior: "instant",
+      });
+    }
+  }, [paused, activeIndex]);
 
   function handleScroll() {
+    if (paused) return;
     const element = scroller.current;
     if (!element) return;
     // A resize moved the cards, not a swipe.
@@ -366,7 +393,7 @@ function PhoneFeed({
               <VideoCard
                 video={item.video}
                 active={index === activeIndex}
-                playing={feed.playing}
+                playing={feed.playing && !paused}
                 volume={volume}
                 duckAudio={duckAudio}
                 impressionIndex={feed.current.index}

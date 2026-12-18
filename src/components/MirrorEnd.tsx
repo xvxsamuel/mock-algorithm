@@ -34,6 +34,7 @@ const ROOM_SOURCES: readonly { name: string; url: string; fact: string }[] = [
 ];
 
 type MirrorEndProps = {
+  paused: boolean;
   probe: ProbeData | null;
   /** The case files the TV went round in this run. */
   cases: readonly CaseFile[];
@@ -46,6 +47,7 @@ type MirrorEndProps = {
 
 /** Keep room objects inspectable without drawing links over the recap. */
 function MirrorEnd({
+  paused,
   probe,
   cases,
   bulletins,
@@ -53,8 +55,12 @@ function MirrorEnd({
   onCloseSources,
 }: MirrorEndProps) {
   return (
-    <section className="mirror" aria-label="The room, where it ended">
-      <ScanLayer tags={[]} probe={probe} />
+    <section
+      inert={paused}
+      className="mirror"
+      aria-label="The room, where it ended"
+    >
+      <ScanLayer paused={paused} tags={[]} probe={probe} />
 
       {sources && (
         <div className="mirror-sources" role="dialog" aria-label="Sources">

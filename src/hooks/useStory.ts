@@ -1271,6 +1271,7 @@ const EMPTY_SNAP: RoomSnap = {
 };
 
 type Track = {
+  endedAt: number | null;
   fired: Partial<Record<BeatId, Fired>>;
   livePersona: PersonaId | null;
   pings: Partial<Record<RoomMarkAnchor, number>>;
@@ -1284,9 +1285,11 @@ export function useStory(
   run: Run,
   waiting: boolean,
   hoveringRoom = false,
+  paused = false,
 ) {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(0);
   const [track, setTrack] = useState<Track>({
+    endedAt: null,
     fired: {},
     livePersona: null,
     pings: {},
@@ -1295,9 +1298,18 @@ export function useStory(
   const lastPointerAt = useRef(0);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 150);
+    // Boards, pings and ending broadcasts run on time spent in the room.
+    // Create a fresh baseline on resume so a background tab never catches up.
+    if (paused) return;
+    let previous = performance.now();
+    const timer = window.setInterval(() => {
+      const current = performance.now();
+      const elapsed = current - previous;
+      previous = current;
+      setNow((time) => time + elapsed);
+    }, 150);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [paused]);
 
   useEffect(() => {
     lastPointerAt.current = Date.now();
@@ -1317,7 +1329,8 @@ export function useStory(
   }, []);
 
   const ended = feed.ended;
-  const live = !waiting && !ended;
+  const live = !waiting && !ended && !paused;
+  const endedAt = ended ? (track.endedAt ?? now) : null;
   const arcP = feed.arcProgress;
   const { telemetry } = feed;
   const { metrics, exp1 } = telemetry;
@@ -1398,15 +1411,13 @@ export function useStory(
     sessionLabels.push(`SHOWED ${countOf(metrics.adCount, "ONE AD", "ADS")}`);
   if (metrics.pushCount > 0) sessionLabels.push("SHOWED POLITICAL VIDEOS");
   const bridgeMs = sessionLabels.length > 0 ? BRIDGE_MS : 0;
-  const sinceEndMs =
-    ended && feed.endedAt !== null ? Math.max(now - feed.endedAt, 0) : 0;
+  const sinceEndMs = endedAt === null ? 0 : now - endedAt;
   const sessionBridge: TvSessionBridge | null =
     ended && sinceEndMs < bridgeMs
       ? { labels: sessionLabels.slice(0, 4) }
       : null;
 
-  const casesSince =
-    ended && feed.endedAt !== null ? feed.endedAt + bridgeMs : steerAt;
+  const casesSince = endedAt === null ? steerAt : endedAt + bridgeMs;
   const cases = caseFilesFor(
     run,
     pushHeld,
@@ -1507,9 +1518,11 @@ export function useStory(
     firedChanged ||
     nextPersona !== track.livePersona ||
     pingChanged ||
-    nextSnap !== track.snap
+    nextSnap !== track.snap ||
+    endedAt !== track.endedAt
   ) {
     setTrack({
+      endedAt,
       fired: nextFired,
       livePersona: nextPersona,
       pings: nextPings,
@@ -1688,8 +1701,8 @@ export function useStory(
   // Hold the feed and session timer while waiting OR inspecting a room object (capped at 20s in RoomScene)
   const { hold, end } = feed;
   useEffect(() => {
-    hold(waiting || hoveringRoom);
-  }, [waiting, hoveringRoom, hold]);
+    hold(waiting || hoveringRoom || paused);
+  }, [waiting, hoveringRoom, paused, hold]);
 
   // End cleanly once arcProgress reaches 1.0 (or maxSessionReels)
   const over = live && (arcP >= 1 || seen.length >= run.maxSessionReels);
@@ -1704,7 +1717,7 @@ export function useStory(
   const activeIndex = feed.activeIndex;
   useEffect(() => {
     if (!pastLimit) return;
-    if (now - lastPointerAt.current < AUTO_ADVANCE_IDLE_MS) return;
+    if (Date.now() - lastPointerAt.current < AUTO_ADVANCE_IDLE_MS) return;
     window.dispatchEvent(
       new CustomEvent("mock-auto-advance", { detail: { index: activeIndex } }),
     );
@@ -1764,6 +1777,7 @@ export function useStory(
 
   const resetStory = useCallback(() => {
     setTrack({
+      endedAt: null,
       fired: {},
       livePersona: null,
       pings: {},

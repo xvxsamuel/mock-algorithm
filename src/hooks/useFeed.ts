@@ -300,6 +300,7 @@ function feedReducer(state: State, action: Action): State {
     }
 
     case "tick": {
+      if (state.held) return state;
       const next = { ...state, now: action.now };
       // The video playing now has given its answer: pick the next one
       // again with it, so the feed follows what you just stayed on.

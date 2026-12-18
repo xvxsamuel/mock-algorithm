@@ -11,6 +11,20 @@
   color: var(--scan-text);
 }
 
+.room.is-in-menu :is(.room-stage, .scan-layer, .mirror) *,
+.room.is-in-menu :is(.room-stage, .scan-layer, .mirror) *::before,
+.room.is-in-menu :is(.room-stage, .scan-layer, .mirror) *::after {
+  animation-play-state: paused !important;
+}
+
+.room.is-in-menu .room-menu::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 6 / 42%);
+  z-index: -1;
+}
+
 .room-menu button {
   font: inherit;
   letter-spacing: inherit;
@@ -48,7 +62,9 @@
 }
 
 .room-menu-panel {
-  width: 268px;
+  width: min(268px, 100vw - 32px);
+  max-height: calc(100dvh - 78px);
+  overflow-y: auto;
   animation: room-menu-in 160ms steps(3) both;
 }
 

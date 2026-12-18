@@ -121,6 +121,7 @@ type HutInput = {
   logoReady: boolean;
   /** Use the view from across the couch until Play is pressed. */
   title: boolean;
+  paused: boolean;
   /** Real startup progress, from 0 to 1. */
   onProgress: (progress: number) => void;
   /** Show the menu once the phone has lit the face (or WebGL is unavailable). */
@@ -324,6 +325,7 @@ export function useHutScene(
     let tapAt: [number, number] = [0, 0];
     let tappedAt = -Infinity;
     let before = performance.now();
+    let pausedMs = 0;
 
     // A press on the screen (a button, a video) is a tap of the thumb, where
     // it was pressed. The phone is held almost face on, so its box on the
@@ -393,6 +395,11 @@ export function useHutScene(
       // Give a slow portrait download a chance to finish before the
       // reveal, but never block the menu indefinitely on a failed request.
       if (renderer && headPending && now < headDeadline) return;
+      if (latest.current.paused) {
+        pausedMs += now - before;
+        before = now;
+        return;
+      }
       const interval = (now - before) / 1000;
       const elapsed = Math.min(interval, 0.1);
       before = now;
@@ -456,7 +463,8 @@ export function useHutScene(
       handDrop += (wantDrop - handDrop) * ease;
       const dip = radians(lerp(HOLD_DEG, REST_DEG, handDrop));
       // A hand is never quite still.
-      const beat = calm ? 0 : now / 1000;
+      const runningSeconds = (now - pausedMs) / 1000;
+      const beat = calm ? 0 : runningSeconds;
       const held = multiply(
         translation([
           EYE[0] + Math.sin(beat * 0.9) * 0.2,
@@ -611,6 +619,7 @@ export function useHutScene(
         caseFile: want.caseFile,
         casePip: want.casePip,
         time: beat,
+        runningSeconds,
         tv,
         push: want.push,
         coarser,
