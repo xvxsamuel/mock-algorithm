@@ -1,0 +1,13 @@
+/* A flat, hard-edged bar over the brand name. The 1px ring in the text's own
+   colour keeps it readable on dark video as well as on light sheets, and
+   survives the few-shade phone filter. */
+.censor-bar {
+  display: inline-block;
+  height: 0.95em;
+  vertical-align: -0.12em;
+  background: #000;
+  box-shadow: 0 0 0 1px currentColor;
+  border-radius: 0;
+  text-shadow: none;
+  user-select: none;
+}

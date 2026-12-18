@@ -5,6 +5,7 @@ import { scanOf } from "../data/scans";
 import type { Video } from "../data/videos";
 import type { ReactionKind } from "../hooks/useFeed";
 import ActionRail from "./ActionRail";
+import Censored from "./Censored";
 import Icon from "./Icon";
 import "./VideoCard.css";
 
@@ -130,7 +131,9 @@ function VideoCard({
             {video.emoji}
           </div>
           <p className="card-overlay">
-            <span>{video.overlay}</span>
+            <span>
+              <Censored text={video.overlay} />
+            </span>
           </p>
           {/* The creator, on camera: the face the engine reads. */}
           {face !== null && (
@@ -167,8 +170,12 @@ function VideoCard({
       )}
 
       <div className="card-info">
-        <p className="card-creator">@{video.creator}</p>
-        <p className="card-caption">{video.caption}</p>
+        <p className="card-creator">
+          @<Censored text={video.creator} />
+        </p>
+        <p className="card-caption">
+          <Censored text={video.caption} />
+        </p>
         {(sponsor !== undefined || video.aiGenerated) && (
           <div className="card-tags">
             {sponsor !== undefined && (
@@ -185,13 +192,16 @@ function VideoCard({
           <span aria-hidden="true">♫</span>
           <span className="card-sound-window">
             <span className="card-sound-track">
-              {sound}&emsp;&emsp;{sound}&emsp;&emsp;
+              <Censored text={sound} />
+              &emsp;&emsp;
+              <Censored text={sound} />
+              &emsp;&emsp;
             </span>
           </span>
         </p>
         {sponsor !== undefined && (
           <p className="card-cta">
-            {sponsor.cta}
+            <Censored text={sponsor.cta} />
             <span aria-hidden="true">›</span>
           </p>
         )}

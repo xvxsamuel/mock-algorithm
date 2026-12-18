@@ -1,3 +1,4 @@
+import { censorText } from "../algorithm/censor";
 import { CATEGORY_COLORS } from "../data/categories";
 import { formatCount, videoStats } from "../data/stats";
 import type { Video } from "../data/videos";
@@ -92,7 +93,7 @@ function ActionRail({
           <button
             type="button"
             className="rail-follow"
-            aria-label={`Follow @${video.creator}`}
+            aria-label={`Follow @${censorText(video.creator, "censored")}`}
             onClick={() => onReact("follow")}
           >
             <Icon name="plus" size={12} />
