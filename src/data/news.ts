@@ -318,23 +318,23 @@ const GELDSPROOKJES: NewsSource = {
 };
 
 /**
- * Real news about where each topic's videos have led, one bulletin for
- * each stretch of its storyline (storylines.ts). The political headlines
- * say what your feed says; these report on it. Every number is on the page
- * of the source named with it, opened on 18 December 2026. Most of the
- * counts are of test accounts or surveys: the words say so, and none of
- * them claims a video caused anything.
+ * Real news that goes with a topic, one bulletin for each stretch of its
+ * storyline (storylines.ts). It does not describe your feed: each one
+ * reports what a study, a survey or a regulator found about people, in the
+ * part of life the topic is about. Every number is on the page of the
+ * source named with it, opened on 18 December 2026. Most are surveys or
+ * small tests: the words say so, and none claims a video caused anything.
  */
 const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
   beauty: storyNews("beauty", "BEAUTY", "mirror", [
     {
-      headline: "GIRLS AS YOUNG AS 7 POST SKINCARE ROUTINES",
+      headline: "STUDY: A TEEN SKIN ROUTINE COSTS $168",
       stat: "$168",
-      statSub: "AVERAGE COST OF ONE ROUTINE",
+      statSub: "FOR SIX PRODUCTS, ON AVERAGE",
       ticker:
-        "100 TikTok skincare videos by girls of 7 to 18   ▪   Six products a routine on average   ▪   One daytime routine in four had sunscreen",
+        "The skin-care routines of girls of 7 to 18   ▪   Six products a routine on average   ▪   One daytime routine in four had sunscreen",
       summary:
-        "Researchers watched 100 TikTok skincare videos by girls of 7 to 18. A routine used six products and cost $168 on average. One daytime routine in four had sunscreen.",
+        "Northwestern University researchers studied 100 skin-care routines that girls of 7 to 18 shared online. A routine used six products and cost $168 on average. One daytime routine in four had sunscreen.",
       sources: [
         {
           name: "Northwestern University, 4 June 2025",
@@ -358,9 +358,9 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ],
     },
     {
-      headline: "'LOOKSMAXXING' IN A BOY'S FEED AFTER 8 MINUTES",
+      headline: "TEST: 'LOOKSMAXXING' REACHES BOYS OF 13 FAST",
       stat: "8 MIN",
-      statSub: "TO THE FIRST 'LOOKSMAXXING' VIDEO",
+      statSub: "ON THE FASTEST OF SIX TEST ACCOUNTS",
       ticker:
         "Six test accounts set up as boys of 13   ▪   The fastest took 8 minutes   ▪   In hour two, one post in four broke TikTok's own rules",
       summary:
@@ -426,13 +426,13 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
   ]),
   cooking: storyNews("cooking", "FOOD", "plate", [
     {
-      headline: "'WHAT I EAT IN A DAY': A THIRD IS ACCURATE",
+      headline: "STUDY: 1 IN 3 ONLINE DIET TIPS IS ACCURATE",
       stat: "36%",
       statSub: "OF NUTRITION POSTS FULLY ACCURATE",
       ticker:
-        "Researchers rated TikTok nutrition posts   ▪   55% gave no evidence-based information   ▪   A third were about losing weight",
+        "Researchers rated nutrition advice in short videos   ▪   55% gave no evidence-based information   ▪   A third was about losing weight",
       summary:
-        "Researchers rated TikTok nutrition posts such as 'what I eat in a day'. 36% were completely accurate, and 55% gave no evidence-based information.",
+        "Researchers rated the nutrition advice in short videos. 36% of it was completely accurate, and 55% gave no evidence-based information.",
       sources: [
         {
           name: "Nutrients, #WhatIEatinaDay (2025)",
@@ -441,22 +441,22 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ],
     },
     {
-      headline: "AI-MADE CLIPS FILL A NEW TIKTOK FEED",
-      stat: "59%",
-      statSub: "OF THE FIRST 500 VIDEOS WERE AI-MADE",
+      headline: "SURVEY: 57% SWAYED BY ONLINE FOOD TRENDS",
+      stat: "57%",
+      statSub: "SAY FOOD TRENDS INFLUENCE THEM",
       ticker:
-        "294 of the first 500 videos on a new account   ▪   One health video in three was AI-made   ▪   One test account, counted by a video-tool company",
+        "2,000 young adults who use TikTok were asked   ▪   57% said nutrition trends there influence them   ▪   A survey paid for by a diet app",
       summary:
-        "On a new TikTok account, 294 of the first 500 videos were made by AI, a video-tool company counted. Of health videos it was one in three. One test account, so a rough figure.",
+        "In a survey of 2,000 Millennial and Gen Z TikTok users, 57% said the nutrition trends they see there influence them. A diet-app company paid for the survey, so read it as a rough figure.",
       sources: [
         {
-          name: "Kapwing, The TikTok AI Slop Report (2026)",
-          url: "https://www.kapwing.com/resources/the-tiktok-ai-slop-report/",
+          name: "Healthline, 25 April 2024",
+          url: "https://www.healthline.com/health-news/tiktok-diet-trends-inaccurate",
         },
       ],
     },
     {
-      headline: "'TOXIC', 'POISON': 78% OF FOOD POSTS MISLEAD",
+      headline: "STUDY: 78% OF WELLNESS POSTS MISLEAD ON FOOD",
       stat: "78%",
       statSub: "OF POSTS HAD NUTRITION MISINFORMATION",
       ticker:
@@ -544,17 +544,17 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ],
     },
     {
-      headline: "'RAGE BAIT' IS THE WORD OF THE YEAR",
-      stat: "RAGE BAIT",
-      statSub: "OXFORD WORD OF THE YEAR 2025",
+      headline: "STUDY: RANKED FEEDS SHOW MORE ANGRY POSTS",
+      stat: "ANGRIER",
+      statSub: "THAN THE SAME POSTS IN TIME ORDER",
       ticker:
-        "Online content made to make you angry   ▪   Use of the term tripled in a year   ▪   More than 30,000 people voted",
+        "A ranked feed compared with one in time order   ▪   More hostile, emotional posts in the ranked one   ▪   Its users said they did not prefer them",
       summary:
-        "Oxford picked 'rage bait' as its word of 2025: online content made on purpose to make you angry. Use of the term tripled in a year.",
+        "Researchers compared Twitter's ranked feed with the same accounts' posts in time order. The ranked one showed more emotional posts hostile to the other side, and users said they did not prefer those. A study of Twitter, not yet peer-reviewed.",
       sources: [
         {
-          name: "NPR, 1 December 2025",
-          url: "https://www.npr.org/2025/12/01/nx-s1-5627179/rage-bait-oxford-word-of-the-year",
+          name: "Milli and colleagues, arXiv (2024)",
+          url: "https://arxiv.org/abs/2305.16941",
         },
       ],
     },
@@ -616,7 +616,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
   ]),
   animals: storyNews("animals", "ANIMALS", "paw", [
     {
-      headline: "THE BUNNIES ON THE TRAMPOLINE WERE NOT REAL",
+      headline: "200 MILLION WATCH RABBITS THAT ARE NOT REAL",
       stat: "200M",
       statSub: "VIEWS FOR AN AI-MADE CLIP",
       ticker:
@@ -635,9 +635,9 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ],
     },
     {
-      headline: "FAKE ANIMAL RESCUES: 572 MILLION VIEWS",
-      stat: "572M",
-      statSub: "VIEWS OF FAKE RESCUE VIDEOS",
+      headline: "REPORT: ANIMAL RESCUES STAGED FOR THE CAMERA",
+      stat: "1 IN 5",
+      statSub: "ASKED VIEWERS FOR MONEY",
       ticker:
         "1,022 fake rescue videos collected in six weeks   ▪   One in five asked for donations   ▪   Collected by animal-welfare groups",
       summary:
@@ -667,17 +667,17 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
   ]),
   comedy: storyNews("comedy", "INTERNET", "phones", [
     {
-      headline: "'BRAIN ROT' WAS THE WORD OF THE YEAR",
-      stat: "+230%",
-      statSub: "USE OF THE TERM IN ONE YEAR",
+      headline: "STUDY: MORE SOCIAL MEDIA, LOWER TEST SCORES",
+      stat: "LOWER",
+      statSub: "SCORES ON TESTS OF THINKING",
       ticker:
-        "Oxford's word of 2024   ▪   Use of the term rose 230% in a year   ▪   A word count, not a medical finding",
+        "Children followed through their early teens   ▪   Even a small rise in use went with lower scores   ▪   A link, not a proven cause",
       summary:
-        "Oxford picked 'brain rot' as its word of 2024, after use of the term rose 230% in a year. It counts how often a word is used. It is not a medical finding.",
+        "A study in the medical journal JAMA followed children through their early teens. Those whose social media use rose, even a little, scored lower on some tests of thinking. A link, not proof of a cause.",
       sources: [
         {
-          name: "PBS NewsHour (AP), 2 December 2024",
-          url: "https://www.pbs.org/newshour/world/brain-rot-is-oxfords-word-of-the-year",
+          name: "JAMA, via EurekAlert, 13 October 2025",
+          url: "https://www.eurekalert.org/news-releases/1101286",
         },
       ],
     },

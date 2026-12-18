@@ -956,7 +956,7 @@ function buildProbes(
           title: "THE TV",
           value: `ON AIR: ${report.desk} NEWS`,
           meter: room.tv,
-          fact: `The news follows your feed. ${report.summary} (${report.sources[0]?.name ?? "source on the last screen"})`,
+          fact: `${report.summary} (${report.sources[0]?.name ?? "source on the last screen"})`,
           hot: report.severity >= 0.35,
         }
       : {
