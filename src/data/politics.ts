@@ -351,8 +351,11 @@ export type CaseFile = {
   year: string;
   big: string;
   label: string;
-  /** Two bars to compare, 0 to 1 each, with their labels. */
-  bars: readonly [readonly [string, number], readonly [string, number]];
+  /** Two bars to compare, 0 to 1 each, with their labels. Null when the
+      case has no two numbers that compare: then `note` fills the panel. */
+  bars: readonly [readonly [string, number], readonly [string, number]] | null;
+  /** Up to three short lines in place of the bars. */
+  note?: readonly string[];
   chips: readonly string[];
   /** The news crawl, one fact at a time. */
   ticker: readonly string[];
@@ -455,5 +458,24 @@ export const CASE_FILES: readonly CaseFile[] = [
     stamp: null,
     source: "STANFORD GSB",
     url: "https://www.pnas.org/doi/10.1073/pnas.1710966114",
+  },
+  {
+    place: "NETHERLANDS",
+    year: "2025",
+    big: "36%",
+    label: "POLITICS ON ONE FEED",
+    bars: [
+      ["OTHERS", 0.1],
+      ["ONE FEED", 0.36],
+    ],
+    chips: ["POLITICAL BUBBLE"],
+    ticker: [
+      "FIVE TEST ACCOUNTS ON TIKTOK",
+      "ON TWO OTHERS, UNDER 10% OF THE VIDEOS WERE POLITICAL",
+      "WHY, THE MAKERS COULD NOT FIND OUT",
+    ],
+    stamp: "5 TEST ACCOUNTS",
+    source: "EENVANDAAG, VIA NL TIMES",
+    url: "https://nltimes.nl/2025/10/24/politics-bubbles-created-tiktoks-algorithm-primarily-benefit-pvv",
   },
 ];
