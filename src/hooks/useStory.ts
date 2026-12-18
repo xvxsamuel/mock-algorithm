@@ -6,6 +6,7 @@ import {
   livePersonaOf,
   type PersonaId,
 } from "../algorithm/reflection";
+import { isHit } from "../algorithm/retention";
 import {
   COMPLETION_RATIO,
   QUICK_SKIP_MS,
@@ -52,6 +53,8 @@ import type { FeedController } from "./useFeed";
 const TAG_MS = 5200;
 /** Political & A/B tags carry more to read. */
 const LONG_TAG_MS = 8200;
+/** No new board until the one before has had its full time on screen. */
+const BEAT_GAP_MS = 9000;
 /** Beats that fire without a pop-up: the rabbit hole window that opens
     with the push already says it, so a second window would only repeat it. */
 const SILENT_BEATS: ReadonlySet<string> = new Set<BeatId>(["push"]);
@@ -536,14 +539,24 @@ function beatTriggered(
   switch (beat) {
     case "tracking":
       return finished.length >= 2 || feed.sessionMs >= 18_000;
-    case "why":
-      return finished.some(
-        (i) =>
-          cappedWatchRatio(i) >= COMPLETION_RATIO ||
-          cappedWatchRatio(i) >= REWATCH_RATIO ||
-          i.interactions.liked ||
-          i.interactions.saved,
+    case "why": {
+      // "LIKES ..." is said once it has seen you stay on the topic twice:
+      // one long watch is often the wrong guess.
+      const top = telemetry.topTopic;
+      const stays = finished.filter(
+        (i) => i.video.category === top && isHit(i),
+      ).length;
+      return (
+        stays >= 2 &&
+        finished.some(
+          (i) =>
+            cappedWatchRatio(i) >= COMPLETION_RATIO ||
+            cappedWatchRatio(i) >= REWATCH_RATIO ||
+            i.interactions.liked ||
+            i.interactions.saved,
+        )
       );
+    }
     case "test":
       return (
         telemetry.exp1.status === "decided" ||
@@ -1224,10 +1237,18 @@ export function useStory(
   const nextFired: Partial<Record<BeatId, Fired>> = { ...track.fired };
   let firedChanged = false;
   if (live) {
-    for (const beat of BEAT_ORDER) {
-      if (nextFired[beat] !== undefined) continue;
-      if (beatTriggered(beat, feed, arcP)) {
-        nextFired[beat] = { at: now, tag: tagOf(beat, feed, side) };
+    // One board at a time, with room to read it before the next.
+    const lastAt = Object.values(nextFired).reduce(
+      (latest, fired) => Math.max(latest, fired.at),
+      -Infinity,
+    );
+    if (now - lastAt >= BEAT_GAP_MS) {
+      const due = BEAT_ORDER.find(
+        (beat) =>
+          nextFired[beat] === undefined && beatTriggered(beat, feed, arcP),
+      );
+      if (due !== undefined) {
+        nextFired[due] = { at: now, tag: tagOf(due, feed, side) };
         firedChanged = true;
       }
     }
