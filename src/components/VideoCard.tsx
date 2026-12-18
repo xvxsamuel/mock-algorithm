@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import type { Advertiser } from "../data/ads";
 import { CATEGORY_COLORS } from "../data/categories";
 import { scanOf } from "../data/scans";
 import type { Video } from "../data/videos";
@@ -14,8 +13,6 @@ const DOUBLE_TAP_MS = 250;
 
 type VideoCardProps = {
   video: Video;
-  /** Set for an ad: who bought the slot. */
-  sponsor?: Advertiser;
   active: boolean;
   playing: boolean;
   /** How loud the clip plays, from 0 to 1. */
@@ -34,12 +31,13 @@ type VideoCardProps = {
   onReact: (kind: ReactionKind) => void;
   onOpenComments: () => void;
   onOpenShare: () => void;
+  /** Available only when the slot has an auction to explain. */
+  onOpenAd?: () => void;
 };
 
 /** One full-screen "video" in the feed (supports real MP4/WebM clips or stylized fallback). */
 function VideoCard({
   video,
-  sponsor,
   active,
   playing,
   volume = 1,
@@ -54,6 +52,7 @@ function VideoCard({
   onReact,
   onOpenComments,
   onOpenShare,
+  onOpenAd,
 }: VideoCardProps) {
   const [heart, setHeart] = useState<{ x: number; y: number; id: number }>();
   const tapTimer = useRef<number | undefined>(undefined);
@@ -176,10 +175,13 @@ function VideoCard({
         <p className="card-caption">
           <Censored text={video.caption} />
         </p>
-        {(sponsor !== undefined || video.aiGenerated) && (
+        {(onOpenAd || video.aiGenerated) && (
           <div className="card-tags">
-            {sponsor !== undefined && (
-              <span className="card-tag card-sponsored">Sponsored</span>
+            {onOpenAd && (
+              <span className="card-tag card-sponsored">
+                {video.adKind === "brand" ? "Ad" : "Sponsored"}
+                {video.sponsorName && ` · ${video.sponsorName}`}
+              </span>
             )}
             {video.aiGenerated && (
               <span className="card-tag card-ai-label">
@@ -199,11 +201,17 @@ function VideoCard({
             </span>
           </span>
         </p>
-        {sponsor !== undefined && (
-          <p className="card-cta">
-            <Censored text={sponsor.cta} />
+        {onOpenAd && (
+          <button
+            type="button"
+            className="card-cta"
+            disabled={!active}
+            aria-haspopup="dialog"
+            onClick={onOpenAd}
+          >
+            Why this ad?
             <span aria-hidden="true">›</span>
-          </p>
+          </button>
         )}
       </div>
 

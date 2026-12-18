@@ -1,5 +1,12 @@
-import { ADVERTISERS, type Advertiser, type Weakness } from "../data/ads";
+import {
+  ADVERTISERS,
+  advertiserOf,
+  type Advertiser,
+  type Weakness,
+} from "../data/ads";
 import type { Category } from "../data/categories";
+import { dressed, type StandIn } from "../data/library";
+import type { Video } from "../data/videos";
 import type { Trait } from "./inference";
 import { createRandom } from "./random";
 import type { Ranking } from "./ranking";
@@ -40,6 +47,7 @@ export type Auction = {
 };
 
 export type AuctionInput = {
+  advertisers?: readonly Advertiser[];
   topics: ReadonlyMap<Category, number>;
   weaknesses: ReadonlySet<Weakness>;
   /** Videos it has watched you watch. */
@@ -47,11 +55,78 @@ export type AuctionInput = {
   slot: number;
 };
 
+/** Shuffle once per session so a new visitor gets different ads and the
+ * live auction still previews the exact clip the winner will play. */
+export function adsForSession(
+  standIns: ReadonlyMap<string, StandIn>,
+  random: () => number,
+): readonly Advertiser[] {
+  const ads: Advertiser[] = [];
+  for (const [id, clip] of standIns) {
+    if (!clip.sponsorName) continue;
+    const bidder = advertiserOf({ id });
+    if (bidder)
+      ads.push({ ...bidder, ad: dressed({ ...bidder.ad, id }, standIns) });
+  }
+  for (let i = ads.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [ads[i], ads[j]] = [ads[j], ads[i]];
+  }
+  return ads;
+}
+
+/** Give each fictional bidder one eligible clip. Prefer sponsors the
+ * viewer hasn't seen, then fresh clips. Avoid three ads on one topic. */
+export function biddersFor(
+  pool: readonly Advertiser[],
+  shown: readonly Video[],
+): readonly Advertiser[] {
+  if (pool.length === 0) {
+    // The fallback library has only one card per topic. Give it a break
+    // for the next two auctions even when that topic keeps winning.
+    const recent = new Set(shown.slice(-2).map((ad) => ad.id));
+    return ADVERTISERS.filter(({ ad }) => !recent.has(ad.id));
+  }
+  const files = new Set(shown.map((ad) => ad.mediaUrl));
+  const brands = new Set(shown.map((ad) => ad.sponsorName?.toLowerCase()));
+  const fresh = pool.filter(({ ad }) => !files.has(ad.mediaUrl));
+  const newBrands = fresh.filter(
+    ({ ad }) => !brands.has(ad.sponsorName?.toLowerCase()),
+  );
+  const choices = newBrands.length ? newBrands : fresh.length ? fresh : pool;
+  const previous = shown.at(-1);
+  // Open with either kind. Aim for one brand spot among three ads, with
+  // a creator post in between, without changing who wins the auction.
+  const recentSpot = shown.slice(-2).some((ad) => ad.adKind === "brand");
+  const prefer = recentSpot ? "creator" : "brand";
+  function variety(ad: Video): number {
+    if (!previous) return 0;
+    const change = ad.adFormat && ad.adFormat !== previous.adFormat ? 1 : 0;
+    return (ad.adKind === prefer ? 2 : 0) + change;
+  }
+  const bids = new Map<string, Advertiser>();
+  for (const bidder of choices) {
+    // Keep the first shuffled choice on ties.
+    const picked = bids.get(bidder.id);
+    if (!picked || variety(bidder.ad) > variety(picked.ad)) {
+      bids.set(bidder.id, bidder);
+    }
+  }
+  const last = previous?.category;
+  if (bids.size > 1 && last !== undefined && last === shown.at(-2)?.category) {
+    for (const bidder of bids.values()) {
+      if (bidder.category === last) bids.delete(bidder.id);
+    }
+  }
+  return [...bids.values()];
+}
+
 /**
  * Every advertiser bids for you; the highest bid buys the slot. The more
  * the app knows about you, the more you are worth.
  */
 export function runAuction({
+  advertisers = ADVERTISERS,
   topics,
   weaknesses,
   seen,
@@ -63,7 +138,7 @@ export function runAuction({
   // The same slot always wobbles the same way, so live bids do not flicker.
   const random = createRandom((slot * 0.618034) % 1);
   const sure = Math.min(SURE_FROM + seen / LEARNED_AFTER, 1);
-  const bids = ADVERTISERS.map((advertiser): Bid => {
+  const bids = advertisers.map((advertiser): Bid => {
     const score = Math.max(topics.get(advertiser.category) ?? 0, 0);
     const pull = top === 0 ? 0 : score / top;
     const weak = weaknesses.has(advertiser.extra.weakness);
@@ -144,7 +219,7 @@ export function adRanking(auction: Auction, explorationRate: number): Ranking {
   const { advertiser } = winner;
   const parts: Ranking["pick"]["parts"] = [
     {
-      label: `${advertiser.brand} paid`,
+      label: `${advertiser.brand} bid`,
       value: winner.anyone,
       from: "paid",
     },
@@ -166,7 +241,7 @@ export function adRanking(auction: Auction, explorationRate: number): Ranking {
   return {
     pick: { video: advertiser.ad, score: winner.total, parts },
     source: "ad",
-    reason: `Sold to ${advertiser.brand}, the highest bidder for you.`,
+    reason: `${advertiser.brand} won the simulated auction for this slot.`,
     explorationRate,
     candidates: auction.bids.length,
     filteredOut: 0,

@@ -257,8 +257,8 @@ function cardsOf(
       detail: `across ${count(ads, "ad play")}`,
       art: (
         <div className="recap-receipt">
-          <div>SIMULATED AD REVENUE</div>
-          <b>€{feed.market.earned.toFixed(3)}</b>
+          <div>SIMULATED AD BIDS</div>
+          <b>€{feed.market.earned.toFixed(4)}</b>
           <i aria-hidden="true" />
         </div>
       ),

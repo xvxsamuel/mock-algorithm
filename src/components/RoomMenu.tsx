@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { DEMO } from "../algorithm/story";
 import "./RoomMenu.css";
 
 type RoomMenuProps = {
   /** From 0 to 1, as the slider shows it. */
   volume: number;
   onVolume: (volume: number) => void;
-  /** The three-minute run instead of the full one. */
+  /** Whether the shorter demo run is selected. */
   demo: boolean;
   onDemo: (demo: boolean) => void;
   /** Leave the room for the title screen; the session starts over. */
@@ -133,7 +134,7 @@ function RoomMenu({
               </div>
               <div className="room-menu-row">
                 <span id={`${volumeId}-demo`}>
-                  DEMO MODE <small>3 MIN</small>
+                  DEMO MODE <small>{DEMO.targetMs / 60_000} MIN</small>
                 </span>
                 <button
                   type="button"

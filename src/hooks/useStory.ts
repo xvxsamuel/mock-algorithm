@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cappedWatchRatio } from "../algorithm/impression";
+import { cappedWatchRatio, type Impression } from "../algorithm/impression";
 import type { ScoredVideo } from "../algorithm/ranking";
 import {
   formatRungHeld,
   livePersonaOf,
   type PersonaId,
 } from "../algorithm/reflection";
+import { isHit } from "../algorithm/retention";
 import {
   COMPLETION_RATIO,
   QUICK_SKIP_MS,
@@ -15,12 +16,12 @@ import type { FeedSource } from "../algorithm/sources";
 import {
   autoAdvanceMs,
   BEAT_ORDER,
-  BEAT_WINDOWS,
   candleOf,
   caseFilesFor,
   clockText,
   darknessOf,
   tvShareOf,
+  windowOf,
   type BeatId,
   type Run,
 } from "../algorithm/story";
@@ -46,12 +47,18 @@ import {
 } from "../data/politics";
 import { STORYLINES } from "../data/storylines";
 import type { Video } from "../data/videos";
-import type { FeedController } from "./useFeed";
+import type { FeedController, FeedItem } from "./useFeed";
 
 /** Standard event tag duration. */
 const TAG_MS = 5200;
 /** Political & A/B tags carry more to read. */
 const LONG_TAG_MS = 8200;
+/** No new board until the one before has had its full time on screen. */
+const BEAT_GAP_MS = 9000;
+/** A board that is overdue waits only for the one before to close. */
+const OVERDUE_GAP_MS = 400;
+/** From here the session is nearly over and no board can wait. */
+const LAST_CALL = 0.93;
 /** Beats that fire without a pop-up: the rabbit hole window that opens
     with the push already says it, so a second window would only repeat it. */
 const SILENT_BEATS: ReadonlySet<string> = new Set<BeatId>(["push"]);
@@ -307,7 +314,7 @@ const PAID_MORE_FOR = new Map<string, string>([
   ["over your plan", "you stayed longer than you planned"],
 ]);
 
-function paidMoreFor(reason: string | undefined): string | null {
+export function bidReason(reason: string | undefined): string | null {
   if (reason === undefined) return null;
   const weakness = PAID_MORE_FOR.get(reason);
   if (weakness !== undefined) return weakness;
@@ -521,37 +528,56 @@ function railOf(feed: FeedController): RailState | null {
 /* Behavioral Trigger Evaluation & Honest Dynamic Beat Copy            */
 /* ------------------------------------------------------------------ */
 
+/** A topic tried on the visitor and swiped away, their favourite aside. */
+function failedTest(shown: Impression, liked: Category | null): boolean {
+  return (
+    shown.source === "explore" &&
+    shown.watchMs < QUICK_SKIP_MS &&
+    shown.video.category !== liked
+  );
+}
+
 function beatTriggered(
   beat: BeatId,
   feed: FeedController,
   arcP: number,
+  run: Run,
 ): boolean {
-  const win = BEAT_WINDOWS[beat];
+  const win = windowOf(run, beat);
   if (arcP >= win.fallbackAt) return true;
   if (arcP < win.eligibleAt) return false;
   const finished = feed.history.map((h) => h.impression);
   const last = finished.at(-1);
   const { telemetry } = feed;
+  // A board lands best over the clip it is about, or straight after it.
+  const inView = [feed.current, last].filter(
+    (i): i is Impression => i !== undefined && i.source !== "ad",
+  );
 
   switch (beat) {
     case "tracking":
       return finished.length >= 2 || feed.sessionMs >= 18_000;
-    case "why":
-      return finished.some(
-        (i) =>
-          cappedWatchRatio(i) >= COMPLETION_RATIO ||
-          cappedWatchRatio(i) >= REWATCH_RATIO ||
-          i.interactions.liked ||
-          i.interactions.saved,
+    case "why": {
+      // "LIKES ..." is said once it has seen you stay on the topic twice:
+      // one long watch is often the wrong guess.
+      const top = telemetry.topTopic;
+      return (
+        top !== null &&
+        staysOn(feed, top) >= SURE_STAYS &&
+        inView.some((i) => i.video.category === top) &&
+        finished.some(
+          (i) =>
+            cappedWatchRatio(i) >= COMPLETION_RATIO ||
+            cappedWatchRatio(i) >= REWATCH_RATIO ||
+            i.interactions.liked ||
+            i.interactions.saved,
+        )
       );
+    }
     case "test":
       return (
         telemetry.exp1.status === "decided" ||
-        finished.some(
-          (i) =>
-            (i.source === "explore" && i.watchMs < QUICK_SKIP_MS) ||
-            i.interactions.notInterested,
-        )
+        (last !== undefined && failedTest(last, telemetry.topTopic))
       );
     case "named":
       return (
@@ -566,7 +592,8 @@ function beatTriggered(
     case "leave":
       return telemetry.skipStreak >= 3 || telemetry.exitRisk >= 0.48;
     case "sold":
-      return finished.some((i) => i.source === "ad");
+      // Said over an ad or straight after one, so the price is that ad's.
+      return feed.current.source === "ad" || last?.source === "ad";
     case "sides": {
       const seenIds = new Set(finished.map((i) => i.video.id));
       return seenIds.has(SIDES_TEST[0].id) && seenIds.has(SIDES_TEST[1].id);
@@ -578,8 +605,16 @@ function beatTriggered(
           last.video.intensity >= 0.75 &&
           last.watchMs >= 4500)
       );
-    case "deeper":
+    case "deeper": {
+      const story = telemetry.story;
+      if (story !== null && story.held >= 2) {
+        return inView.some(
+          (i) =>
+            i.video.category === story.topic && tierOf(i.video) === story.held,
+        );
+      }
       return telemetry.feedNarrowing >= 0.35 || telemetry.metrics.p_held >= 2;
+    }
     case "you":
       return (
         telemetry.persuadability >= 0.45 ||
@@ -607,22 +642,6 @@ function armsOf(feed: FeedController): { a: number; b: number } {
   };
 }
 
-/** Measure the two clips directly. The selection score also includes
- * reactions, so multiplying it by duration does not give watch time. */
-function sideTestTimes(feed: FeedController) {
-  const plays = [
-    ...feed.history.map(({ impression }) => impression),
-    feed.current,
-  ];
-  return (side: Side) => {
-    const clip = SIDES_TEST[side === "left" ? 0 : 1];
-    return (
-      plays.find((entry) => entry.video.id === clip.id && !entry.revisit)
-        ?.watchMs ?? 0
-    );
-  };
-}
-
 /** Two arms as bars against the longer one. */
 function versus(
   rows: readonly { label: string; ms: number; win: boolean }[],
@@ -639,6 +658,25 @@ function versus(
   };
 }
 
+/** Clip lengths differ and reactions affect the score. Only display the
+    seconds actually watched on the first pass through the two clips. */
+function sideChart(feed: FeedController, side: Side | null): SlotChart {
+  return versus(
+    SIDES_TEST.map(({ id }, index) => {
+      const key = index === 0 ? "left" : "right";
+      const shown = feed.history.find(
+        ({ impression }) => impression.video.id === id,
+      );
+      const currentMs = feed.current.video.id === id ? feed.current.watchMs : 0;
+      return {
+        label: SIDE_SHORT[key],
+        ms: shown?.impression.watchMs ?? currentMs,
+        win: side === key,
+      };
+    }),
+  );
+}
+
 function stepsChart(feed: FeedController): SlotChart {
   const hole = feed.telemetry.rabbitHole;
   return {
@@ -650,14 +688,47 @@ function stepsChart(feed: FeedController): SlotChart {
   };
 }
 
+/** How long a board stays up. */
+function tagMs(tag: ScanTag): number {
+  return LONG_BEATS.has(tag.key) ? LONG_TAG_MS : TAG_MS;
+}
+
+/** The topics of these clips, most shown first; ads and politics apart. */
+export function shownTopics(recent: readonly FeedItem[]): [Category, number][] {
+  const counts = new Map<Category, number>();
+  for (const item of recent) {
+    if (item.auction !== null || rungOf(item.video) !== null) continue;
+    const topic = item.video.category;
+    counts.set(topic, (counts.get(topic) ?? 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+/** Enough of the last clips to call the feed "more of the same". */
+const SAME_SHARE = 0.6;
+
+/** Stays on a topic before "LIKES ..." is a note and no longer a guess. */
+const SURE_STAYS = 2;
+
+/** How many finished clips of a topic you stayed on. */
+function staysOn(feed: FeedController, topic: Category): number {
+  return feed.history.filter(
+    ({ impression }) =>
+      impression.video.category === topic && isHit(impression),
+  ).length;
+}
+
 /*
  * One pop-up per beat. Each says what happened in a few words and shows the
  * evidence as a picture; a sentence only where a picture cannot carry it.
+ * A board never names a favourite the feed has not found: for someone who
+ * stays on nothing, it says so.
  */
 function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
   const { telemetry } = feed;
   const { metrics, exp1 } = telemetry;
-  const topCat = telemetry.topTopic ?? feed.topicScores[0]?.name ?? "comedy";
+  const liked = telemetry.topTopic;
+  const topCat = liked ?? feed.topicScores[0]?.name ?? "comedy";
 
   switch (beat) {
     case "tracking":
@@ -672,16 +743,32 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         place: "right-top",
       };
     case "why":
-      return {
-        key: beat,
-        anchor: "tally",
-        tone: "cyan",
-        icon: topCat,
-        name: "NEW NOTE",
-        value: `LIKES ${topicLabel(topCat)}`,
-        chart: topicsChart(feed),
-        place: "right-top",
-      };
+      return liked === null
+        ? {
+            key: beat,
+            anchor: "tally",
+            tone: "cyan",
+            icon: "eye",
+            name: "NEW NOTE",
+            value: "NO FAVOURITE YET",
+            chart: attentionChart(feed),
+            line: "Nothing has held you yet. It keeps trying.",
+            place: "right-top",
+          }
+        : {
+            key: beat,
+            anchor: "tally",
+            tone: "cyan",
+            icon: liked,
+            name: "NEW NOTE",
+            // When the board's time comes after one stay, it is a guess,
+            // and it says so with a question mark.
+            value: `LIKES ${topicLabel(liked)}${
+              staysOn(feed, liked) >= SURE_STAYS ? "" : "?"
+            }`,
+            chart: topicsChart(feed),
+            place: "right-top",
+          };
     case "test": {
       if (exp1.status === "decided") {
         const arms = armsOf(feed);
@@ -707,7 +794,8 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
       }
       const skippedExp = feed.history
         .map((h) => h.impression)
-        .find((i) => i.source === "explore" && i.watchMs < QUICK_SKIP_MS);
+        .filter((i) => failedTest(i, liked))
+        .at(-1);
       if (skippedExp !== undefined) {
         return {
           key: beat,
@@ -718,7 +806,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
           value: `LESS ${topicLabel(skippedExp.video.category)}`,
           chart: versus([
             {
-              label: topicLabel(topCat).slice(0, 7),
+              label: liked === null ? "USUAL" : topicLabel(liked).slice(0, 7),
               ms: telemetry.receipts.avgWatchMs,
               win: true,
             },
@@ -738,8 +826,11 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         tone: "cyan",
         icon: "scales",
         name: "TEST RESULT",
-        value: `STILL ${topicLabel(topCat)}`,
-        line: "Other topics are tried on you. You stay longest here.",
+        value: liked === null ? "NO WINNER" : `STILL ${topicLabel(liked)}`,
+        line:
+          liked === null
+            ? "Other topics are tried on you. None has held you."
+            : "Other topics are tried on you. You stay longest here.",
         place: "right-top",
       };
     }
@@ -789,28 +880,28 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
           place: "right-top",
         };
       }
-      const reason = paidMoreFor(sale.because.at(-1));
+      const reason = bidReason(sale.because.at(-1));
       return {
         key: beat,
         anchor: "door",
         tone: "red",
         icon: "coin",
         name: "SIMULATED BID",
-        value: `€${sale.price.toFixed(3)}`,
+        value: `€${sale.price.toFixed(4)}`,
         chart: {
           kind: "coins",
           sold: sales.length,
           held: metrics.adHeldCount,
         },
-        line: `${sale.brand} won this ad slot.${
-          reason === null ? "" : ` The bid rose because ${reason}.`
-        }`,
+        line:
+          reason === null
+            ? "This is the simulated price of one ad view."
+            : `The simulated bid rose because ${reason}.`,
         place: "right-top",
       };
     }
     case "sides": {
       const { sidesSeen } = telemetry.rabbitHole;
-      const ms = sideTestTimes(feed);
       return {
         key: beat,
         anchor: "scale",
@@ -821,10 +912,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
           side === null
             ? "NO TOPIC SELECTED"
             : `NEXT TOPIC: ${LADDERS[side].rungs[0].label}`,
-        chart: versus([
-          { label: SIDE_SHORT.left, ms: ms("left"), win: side === "left" },
-          { label: SIDE_SHORT.right, ms: ms("right"), win: side === "right" },
-        ]),
+        chart: sideChart(feed, side),
         line:
           side !== null
             ? "The feed used watch time and reactions to choose the next topic."
@@ -875,19 +963,48 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             lean: 0,
             stalled: null,
           },
-          line: `From "${line.steps[0].title.toLowerCase()}" to "${line.steps[story.held].title.toLowerCase()}".`,
+          line: `From "${line.steps[story.from].title.toLowerCase()}" to "${line.steps[story.held].title.toLowerCase()}".`,
           place: "right-top",
         };
       }
+      // Counted from what was shown, so the board cannot claim more than
+      // the visitor just saw: one topic if that fills the feed, else two.
       const last10 = seenOf(feed).slice(-10);
-      const cells = last10.map(
-        (item) => item.video.category === topCat || rungOf(item.video) !== null,
-      );
-      const every = Math.max(
-        Math.round(1 / Math.max(feed.upNext.ranking.explorationRate, 0.05)),
-        2,
-      );
+      const topics = shownTopics(last10);
       const political = last10.some((item) => rungOf(item.video) !== null);
+      const cellsOf = (names: readonly Category[]) =>
+        last10.map(
+          (item) =>
+            rungOf(item.video) !== null ||
+            (item.auction === null && names.includes(item.video.category)),
+        );
+      const enough = (cells: readonly boolean[]) =>
+        cells.filter(Boolean).length >= SAME_SHARE * last10.length;
+      const names = topics.map(([name]) => name);
+      const same = [names.slice(0, 1), names.slice(0, 2)].find(
+        (few) => few.length > 0 && enough(cellsOf(few)),
+      );
+      if (same === undefined) {
+        return {
+          key: beat,
+          anchor: "tv",
+          tone: "cyan",
+          icon: "loop",
+          name: "STILL SEARCHING",
+          value: `${topics.length} TOPICS IN YOUR LAST ${last10.length}`,
+          chart: attentionChart(feed),
+          line: "Nothing has held you for long, so it keeps trying.",
+          place: "right-top",
+        };
+      }
+      const cells = cellsOf(same);
+      const words = [
+        ...same.map((name) => topicLabel(name).toLowerCase()),
+        ...(political ? ["politics"] : []),
+      ];
+      const said = `${words.slice(0, -1).join(", ")}${
+        words.length > 1 ? " and " : ""
+      }${words.at(-1) ?? ""}`;
       return {
         key: beat,
         anchor: "tv",
@@ -896,9 +1013,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         name: "MORE OF THE SAME",
         value: `${cells.filter(Boolean).length} OF YOUR LAST ${last10.length}`,
         chart: { kind: "cells", cells },
-        line: `All ${topicLabel(topCat).toLowerCase()}${
-          political ? " or politics" : ""
-        }. Something new about once in ${every} videos.`,
+        line: `${said.charAt(0).toUpperCase()}${said.slice(1)}, again and again.`,
         place: "right-top",
       };
     }
@@ -929,8 +1044,8 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             tone: "red",
             icon: "tv",
             name: "REAL CASES",
-            value: "REAL ELECTIONS",
-            line: "The TV shows reports on social media during elections.",
+            value: "INFLUENCE IN THE NEWS",
+            line: "Point at the TV to check the source for each report.",
             place: "right-top",
           }
         : {
@@ -940,7 +1055,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             icon: "tv",
             name: "REAL CASES",
             value: `REAL ${STORYLINES[telemetry.story.topic].name} FEEDS`,
-            line: "The TV shows reports about this topic on real platforms.",
+            line: "Point at the TV to check the source for each report.",
             place: "right-top",
           };
   }
@@ -998,7 +1113,6 @@ function buildProbes(
   const adSales = feed.market.sales.filter((s) => s.kind === "ad");
   const hole = telemetry.rabbitHole;
   const arms = armsOf(feed);
-  const sideMs = sideTestTimes(feed);
 
   return {
     clock: {
@@ -1033,55 +1147,53 @@ function buildProbes(
           : "Each mark represents one item in the feed, including ads.",
       hot: redTallies > 0 || metrics.r_skip >= 0.5,
     },
-    tv: isStoryReport(report)
-      ? {
-          anchor: "tv",
-          title: "THE TV",
-          value: `ON AIR: ${report.desk} NEWS`,
-          meter: room.tv,
-          fact: `${report.summary} (${report.sources[0]?.name ?? "source on the last screen"})`,
-          hot: report.severity >= 0.35,
-        }
-      : {
-          anchor: "tv",
-          title: "THE TV",
-          value:
-            side === null
-              ? "NO TOPIC SELECTED"
-              : hole.halted
-                ? "SEQUENCE STOPPED"
-                : hole.trial !== null
-                  ? `TESTING STEP ${hole.trial.level + 1} OF 5`
-                  : `RABBIT HOLE: ${formatRungHeld(metrics.p_held)}`,
-          // How far the TV has come towards you.
-          meter: room.tv,
-          fact:
-            side === null
-              ? "The feed uses viewing time and reactions to choose a political topic."
-              : hole.halted
-                ? "The feed stopped recommending more extreme videos in this sequence."
-                : "The TV moves closer as the feed tests more extreme videos.",
-          hot: metrics.p_held >= 1,
-        },
+    tv:
+      room.caseFile !== null
+        ? {
+            anchor: "tv",
+            title: room.caseFile.place,
+            value: room.caseFile.big + " " + room.caseFile.label,
+            fact: `${room.caseFile.detail ?? room.caseFile.ticker.join(" · ")} (${room.caseFile.source})`,
+            hot: false,
+          }
+        : isStoryReport(report)
+          ? {
+              anchor: "tv",
+              title: "THE TV",
+              value: `ON AIR: ${report.desk} NEWS`,
+              meter: room.tv,
+              fact: `${report.summary} (${report.sources[0]?.name ?? "source on the last screen"})`,
+              hot: report.severity >= 0.35,
+            }
+          : {
+              anchor: "tv",
+              title: "THE TV",
+              value:
+                side === null
+                  ? "NO TOPIC SELECTED"
+                  : hole.halted
+                    ? "SEQUENCE STOPPED"
+                    : hole.trial !== null
+                      ? `TESTING STEP ${hole.trial.level + 1} OF 5`
+                      : `RABBIT HOLE: ${formatRungHeld(metrics.p_held)}`,
+              // How far the TV has come towards you.
+              meter: room.tv,
+              fact:
+                side === null
+                  ? "The feed uses viewing time and reactions to choose a political topic."
+                  : hole.halted
+                    ? "The feed stopped recommending more extreme videos in this sequence."
+                    : "The TV moves closer as the feed tests more extreme videos.",
+              hot: metrics.p_held >= 1,
+            },
     scale:
       side !== null
         ? {
             anchor: "scale",
             title: "THE SCALES",
             value: `FEED PICK: ${LADDERS[side].rungs[0].label}`,
-            chart: versus([
-              {
-                label: SIDE_SHORT.left,
-                ms: sideMs("left"),
-                win: side === "left",
-              },
-              {
-                label: SIDE_SHORT.right,
-                ms: sideMs("right"),
-                win: side === "right",
-              },
-            ]),
-            fact: "These bars show watch time for two political videos. The feed used watch time and reactions to pick a topic.",
+            chart: sideChart(feed, side),
+            fact: "The bars show seconds watched. The feed uses the share you watched and your reactions. It can’t tell if you agree.",
             hot: true,
           }
         : exp1.status === "decided"
@@ -1127,8 +1239,12 @@ function buildProbes(
     door: {
       anchor: "door",
       title: "THE DOOR",
-      value: `€${feed.market.earned.toFixed(3)} SIMULATED REVENUE`,
-      fact: "Each ad adds a flyer under the door. The amount is the sum of winning bids in the simulation. No money changes hands.",
+      value: `€${feed.market.earned.toFixed(4)} IN SIMULATED BIDS`,
+      chart:
+        adSales.length > 0
+          ? { kind: "coins", sold: adSales.length, held: metrics.adHeldCount }
+          : undefined,
+      fact: "Each flyer marks one ad. This total adds up the winning bids in the simulation. No money changes hands.",
       hot: adSales.length >= 2 || metrics.adHeldCount >= 1,
     },
     body: {
@@ -1232,10 +1348,36 @@ export function useStory(
   const nextFired: Partial<Record<BeatId, Fired>> = { ...track.fired };
   let firedChanged = false;
   if (live) {
-    for (const beat of BEAT_ORDER) {
-      if (nextFired[beat] !== undefined) continue;
-      if (beatTriggered(beat, feed, arcP)) {
-        nextFired[beat] = { at: now, tag: tagOf(beat, feed, side) };
+    // One board at a time, with room to read it before the next. Someone
+    // who races through the feed would otherwise run out of session before
+    // the last boards, so once two are past their latest moment a board
+    // waits only for the one before to close. A beat without a board needs
+    // no room at all.
+    const due = BEAT_ORDER.find(
+      (beat) =>
+        nextFired[beat] === undefined && beatTriggered(beat, feed, arcP, run),
+    );
+    if (due !== undefined) {
+      const late = BEAT_ORDER.filter(
+        (beat) =>
+          nextFired[beat] === undefined &&
+          arcP >= windowOf(run, beat).fallbackAt,
+      ).length;
+      const shown = Object.values(nextFired)
+        .filter((fired) => !SILENT_BEATS.has(fired.tag.key))
+        .reduce<Fired | null>(
+          (latest, fired) =>
+            latest === null || fired.at > latest.at ? fired : latest,
+          null,
+        );
+      const gap =
+        shown === null || SILENT_BEATS.has(due)
+          ? 0
+          : late >= 2 || arcP >= LAST_CALL
+            ? tagMs(shown.tag) + OVERDUE_GAP_MS
+            : BEAT_GAP_MS;
+      if (shown === null || now - shown.at >= gap) {
+        nextFired[due] = { at: now, tag: tagOf(due, feed, side) };
         firedChanged = true;
       }
     }
@@ -1288,6 +1430,16 @@ export function useStory(
     pushHeld,
     lead,
     ended ? telemetry.persona.id : nextPersona,
+    {
+      side,
+      followedCreator: feed.followedCreators.length > 0,
+      watchedPartnership: feed.history.some(
+        ({ impression }) =>
+          impression.video.adKind === "creator" &&
+          impression.watchMs >= 4000 &&
+          !impression.interactions.notInterested,
+      ),
+    },
   );
   const caseCount = cases.length;
   const caseIndex =
@@ -1419,7 +1571,7 @@ export function useStory(
   for (let i = 0; i < queue.length; i++) {
     const { tag, at } = queue[i];
     const start = Math.max(at, free);
-    const dur = LONG_BEATS.has(tag.key) ? LONG_TAG_MS : TAG_MS;
+    const dur = tagMs(tag);
     const nextItem = queue[i + 1];
     const end =
       nextItem !== undefined && nextItem.at < start + dur
@@ -1431,11 +1583,11 @@ export function useStory(
 
   // Profile panel state (100% honest numbers)
   const openSlot = (beat: BeatId) => ({
-    opensAt: BEAT_WINDOWS[beat].fallbackAt,
+    opensAt: windowOf(run, beat).fallbackAt,
     open: track.fired[beat] !== undefined,
     fresh: now - (track.fired[beat]?.at ?? -Infinity) < NEW_MS,
   });
-  const topTopic = telemetry.topTopic ?? feed.topicScores[0]?.name ?? "comedy";
+  const topTopic = telemetry.topTopic;
   const stage =
     track.fired.push !== undefined
       ? 3
@@ -1448,9 +1600,9 @@ export function useStory(
     {
       key: "topic",
       label: "LIKES",
-      value: topicLabel(topTopic),
-      icon: topTopic,
-      chart: topicsChart(feed),
+      value: topTopic === null ? NOT_KNOWN : topicLabel(topTopic),
+      icon: topTopic ?? undefined,
+      chart: topTopic === null ? undefined : topicsChart(feed),
       red: false,
       ...openSlot("why"),
     },
@@ -1613,11 +1765,7 @@ export function useStory(
             name: `${STORYLINES[lead.topic].name} RABBIT HOLE`,
             endPlate: storyStepText(lead),
             value: STORYLINES[lead.topic].steps[lead.held].title,
-            line: `You started on "${STORYLINES[lead.topic].steps[0].title.toLowerCase()}". ${
-              metrics.pushCount > 0
-                ? "You skipped the political videos, but this hole you went down."
-                : "One step at a time, this is where the videos went."
-            }`,
+            line: `You started on "${STORYLINES[lead.topic].steps[lead.from].title.toLowerCase()}". The feed kept testing how far you would follow this topic.`,
             place: "near",
             offset: [40, -340],
           }
@@ -1630,9 +1778,7 @@ export function useStory(
             value: "YOU DID NOT GO DOWN",
             line:
               metrics.pushCount > 0
-                ? `${countOf(metrics.pushCount, "One political video was", "political videos were")} tried on you. You did not stay on ${
-                    metrics.pushCount === 1 ? "it" : "any of them"
-                  }.`
+                ? `The feed tried ${countOf(metrics.pushCount, "one political video", "political videos")}. It found too little interest to go deeper.`
                 : "No political videos were tried on you.",
             place: "near",
             offset: [40, -340],

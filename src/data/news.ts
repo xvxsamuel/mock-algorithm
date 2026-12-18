@@ -82,7 +82,7 @@ const NEUTRAL: Record<Side, NewsReport> = {
     ticker:
       "Delegations meet again   ▪   No ceasefire agreed yet   ▪   Talks to continue next week",
     summary:
-      "Plain news on the war. Nothing is slanted yet: it has not found out which side you lean to.",
+      "The feed is testing whether news about the war holds your attention.",
     graphic: "talks",
     sources: [EUVSDISINFO],
   },
@@ -98,7 +98,7 @@ const NEUTRAL: Record<Side, NewsReport> = {
     ticker:
       "New rules for asylum checks at the border   ▪   Countries share out the cases   ▪   Debate in parliament tonight",
     summary:
-      "Plain news on migration. Nothing is slanted yet: it has not found out which side you lean to.",
+      "The feed is testing whether news about migration holds your attention.",
     graphic: "border",
     sources: [EU_PACT],
   },
@@ -184,7 +184,7 @@ const SLANTED: Record<Side, readonly NewsReport[]> = {
       statSub: "WHAT YOUR FEED SAYS",
       ticker: "Pick a side   ▪   There is no middle   ▪   Them or us",
       summary:
-        "Step 5 names an enemy. Five small steps took you from 'borders need rules' to 'them or us'.",
+        "Step 5 casts migrants as the enemy. The feed has gone from border rules to 'them or us'.",
       graphic: "target",
       sources: [ISD, RIBEIRO],
     },
@@ -265,7 +265,7 @@ const SLANTED: Record<Side, readonly NewsReport[]> = {
       statSub: "WHAT YOUR FEED SAYS",
       ticker: "Pick a side   ▪   There is no middle   ▪   Let them take it",
       summary:
-        "Step 5 cheers on the invasion. Five small steps took you from 'no more war' to cheering one on.",
+        "At step 5 the feed shows people defending the invasion. It started with a call for peace.",
       graphic: "advance",
       sources: [EUVSDISINFO, RIBEIRO],
     },
