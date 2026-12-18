@@ -37,6 +37,31 @@ export type Video = {
   posterUrl?: string;
   /** A real clip: what the content model read in it. Mock cards use scans.ts. */
   scan?: VideoScan;
+  /** A described clip: what was seen in it (library.ts). */
+  about?: VideoAbout;
+};
+
+/**
+ * What a person who watched the clip wrote down about it. The engine uses
+ * it to tell two videos of one topic apart: a pasta recipe is not a food
+ * fight. Mock cards and clips nobody described yet have none.
+ */
+export type VideoAbout = {
+  /** The kind of video within its topic, e.g. "gym-humor". */
+  kind: string;
+  /** Words for what it shows ("gym", "pasta"). Topics share them. */
+  themes: readonly string[];
+  /** How heated it feels, 0 to 1, wherever it sits on its storyline. */
+  feel: number;
+  /** How pleasant it is to watch: -1 upsetting, 1 lovely. */
+  tone: number;
+  /** How fast it says what it is, 0 to 1. */
+  hook: number;
+  /** How well it shows what its step of the storyline is about, 0 to 1. */
+  fit: number;
+  /** Not one to open a session with: small text, a poor picture, another
+      language, a touchy subject. */
+  rough: boolean;
 };
 
 const BASE_VIDEOS: readonly Video[] = [

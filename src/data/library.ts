@@ -4,7 +4,7 @@ import {
   type OrganicCategory,
 } from "./categories";
 import type { FaceReading, VideoScan } from "./scans";
-import { VIDEOS, type Video } from "./videos";
+import { VIDEOS, type Video, type VideoAbout } from "./videos";
 
 /*
  * The real clip library. On the exhibition laptop, `public/media/library.json`
@@ -135,6 +135,83 @@ function scanOfRow(row: Row): VideoScan | undefined {
   };
 }
 
+/** How pleasant each mood the describers use is to watch, -1 to 1. */
+const MOOD_TONE: Readonly<Record<string, number>> = {
+  cute: 0.9,
+  cosy: 0.8,
+  funny: 0.8,
+  calm: 0.6,
+  satisfying: 0.6,
+  impressive: 0.6,
+  aspirational: 0.4,
+  informative: 0.3,
+  hype: 0.3,
+  cringe: -0.2,
+  tense: -0.3,
+  sad: -0.6,
+  angry: -0.6,
+  scary: -0.6,
+  mean: -0.7,
+  gross: -0.7,
+};
+
+/** What makes a clip a poor one to open a session with. */
+const ROUGH_FLAGS: ReadonlySet<string> = new Set([
+  "low-quality",
+  "hard-to-read",
+  "text-heavy",
+  "sensitive",
+  "ai",
+]);
+
+/** Too common to say what a clip is about. */
+const PLAIN_WORDS: ReadonlySet<string> = new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "day",
+  "clips",
+  "edit",
+  "meme",
+  "humor",
+  "tips",
+  "pov",
+]);
+
+function wordsOf(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length >= 3 && !PLAIN_WORDS.has(word));
+}
+
+/** What a person wrote down about the clip, if the pipeline has it. */
+function aboutOf(row: Row): VideoAbout | undefined {
+  const content = row.content;
+  if (!isRow(content)) return undefined;
+  const kind = textOf(content, "sub");
+  if (kind === undefined) return undefined;
+  const threads = Array.isArray(content.threads) ? content.threads : [];
+  const flags = Array.isArray(content.flags) ? content.flags : [];
+  const themes = new Set(wordsOf(kind));
+  for (const thread of threads) {
+    if (typeof thread !== "string") continue;
+    for (const word of wordsOf(thread)) themes.add(word);
+  }
+  const lang = textOf(content, "lang") ?? "en";
+  const foreign = lang !== "en" && lang !== "none";
+  return {
+    kind: kind.toLowerCase(),
+    themes: [...themes],
+    feel: clamp01(numberOf(content, "intensity") ?? 0.3),
+    tone: MOOD_TONE[textOf(content, "mood") ?? ""] ?? 0.3,
+    hook: clamp01(numberOf(content, "hook") ?? 0.6),
+    fit: clamp01(numberOf(content, "stepFit") ?? 0.75),
+    rough: foreign || flags.some((flag) => ROUGH_FLAGS.has(String(flag))),
+  };
+}
+
 /** The facts a clip carries whether it is new or a stand-in. */
 function standInOf(row: Row, mediaUrl: string, base: string): StandIn {
   const standIn: StandIn = { mediaUrl };
@@ -193,6 +270,8 @@ function newVideoOf(row: Row, id: string, facts: StandIn): Video | string {
   if (flagOf(row, "loopable")) video.loopable = true;
   if (flagOf(row, "commentBait")) video.commentBait = true;
   if (flagOf(row, "aiGenerated")) video.aiGenerated = true;
+  const about = aboutOf(row);
+  if (about !== undefined) video.about = about;
   return video;
 }
 
