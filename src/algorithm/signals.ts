@@ -50,6 +50,19 @@ export const COMPLETION_RATIO = 0.9;
 /** Watching past 1.25x duration counts as a genuine rewatch loop. */
 export const REWATCH_RATIO = 1.25;
 
+/** The feed moved on from it by itself, and you did nothing while it played. */
+export function endedByItself(impression: Impression): boolean {
+  return (
+    impression.endedAt !== null &&
+    impression.kinematics.exitMode === "auto" &&
+    !hasReaction(impression)
+  );
+}
+
+/** After this many videos in a row that ended by themselves, the next ones
+    count as left running. */
+export const PASSIVE_AFTER = 2;
+
 /**
  * Turns raw behaviour into weighted signals aligned with short-form multi-task
  * ranking: length-normalized dwell, true rewatches (1.25x+), shares (+1.65)
@@ -57,18 +70,20 @@ export const REWATCH_RATIO = 1.25;
  * apply separate negative memory penalties.
  *
  * A watch counts for what it took: half a clip is worth a third of a whole
- * one, three seconds of a six-second clip is a glance and not "50% watched",
- * and a clip the feed moved on from by itself (nobody swiped) says little.
+ * one, and three seconds of a six-second clip is a glance and not "50%
+ * watched". A clip watched to its end with no swipe is a full watch, unless
+ * nobody has swiped for several videos: then the feed is just running.
  */
-export function readSignals(impression: Impression): Signal[] {
+export function readSignals(
+  impression: Impression,
+  /** Nobody has swiped for several videos (profile.ts: passiveRun). */
+  passive = false,
+): Signal[] {
   const { interactions } = impression;
   const rRaw = cappedWatchRatio(impression);
   const rRel = relativeWatchRatio(impression);
   const signals: Signal[] = [];
-  const leftRunning =
-    impression.endedAt !== null &&
-    impression.kinematics.exitMode === "auto" &&
-    !hasReaction(impression);
+  const leftRunning = passive && endedByItself(impression);
 
   if (impression.endedAt !== null && impression.watchMs < 1000) {
     signals.push({

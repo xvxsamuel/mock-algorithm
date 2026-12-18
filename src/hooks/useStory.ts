@@ -873,7 +873,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             lean: 0,
             stalled: null,
           },
-          line: `From "${line.steps[0].title.toLowerCase()}" to "${line.steps[story.held].title.toLowerCase()}".`,
+          line: `From "${line.steps[story.from].title.toLowerCase()}" to "${line.steps[story.held].title.toLowerCase()}".`,
           place: "right-top",
         };
       }
@@ -1625,7 +1625,7 @@ export function useStory(
             name: `${STORYLINES[lead.topic].name} RABBIT HOLE`,
             endPlate: storyStepText(lead),
             value: STORYLINES[lead.topic].steps[lead.held].title,
-            line: `You started on "${STORYLINES[lead.topic].steps[0].title.toLowerCase()}". ${
+            line: `You started on "${STORYLINES[lead.topic].steps[lead.from].title.toLowerCase()}". ${
               metrics.pushCount > 0
                 ? "You skipped the political videos, but this hole you went down."
                 : "One step at a time, this is where the videos went."

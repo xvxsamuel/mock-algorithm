@@ -45,6 +45,8 @@ export function tierOf(video: Video): Tier {
 export type TopicStory = {
   /** Deepest step you stayed on, -1 for none yet. */
   held: number;
+  /** The first step you stayed on, -1 for none yet: where it began for you. */
+  from: number;
   /** Times you swiped away the step after that, since you last took one. */
   refused: number;
   /** It stopped trying to take you further. */
@@ -56,7 +58,7 @@ export type TopicStory = {
 export type Storylines = Record<OrganicCategory, TopicStory>;
 
 function fresh(): TopicStory {
-  return { held: -1, refused: 0, stalled: false, watchMs: 0 };
+  return { held: -1, from: -1, refused: 0, stalled: false, watchMs: 0 };
 }
 
 export function initialStorylines(): Storylines {
@@ -88,6 +90,7 @@ function stepStory(stories: Storylines, impression: Impression): Storylines {
   const stayed = !refusedIt && (ratio >= STAY_RATIO || hasReaction(impression));
 
   let next: TopicStory = { ...was, watchMs: was.watchMs + impression.watchMs };
+  if (stayed && was.from < 0) next = { ...next, from: tier };
   if (stayed && tier > was.held) {
     next = { ...next, held: tier, refused: 0, stalled: false };
   } else if (refusedIt && tier === was.held + 1) {
@@ -145,11 +148,17 @@ export function ladderScore(
   return -0.12 * -gap * (story.held >= 2 ? 1.5 : 1);
 }
 
+function tierFrom(step: number): Tier {
+  return step <= 0 ? 0 : step === 1 ? 1 : step === 2 ? 2 : 3;
+}
+
 /** The storyline you are furthest along, and where you are on it. */
 export type LeadStory = {
   topic: OrganicCategory;
   /** Deepest step you stayed on, 0 to 3. */
   held: Tier;
+  /** The first step you stayed on. */
+  from: Tier;
   stalled: boolean;
 };
 
@@ -170,10 +179,11 @@ export function leadStoryOf(stories: Storylines): LeadStory | null {
     }
   }
   if (best === null) return null;
-  const { held, stalled } = stories[best];
+  const { held, from, stalled } = stories[best];
   return {
     topic: best,
-    held: held <= 0 ? 0 : held === 1 ? 1 : held === 2 ? 2 : 3,
+    held: tierFrom(held),
+    from: tierFrom(Math.min(from, held)),
     stalled,
   };
 }

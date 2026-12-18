@@ -6,7 +6,7 @@ import {
 } from "../data/categories";
 import type { Video } from "../data/videos";
 import type { Impression } from "./impression";
-import { readSignals } from "./signals";
+import { endedByItself, PASSIVE_AFTER, readSignals } from "./signals";
 
 /** Legacy decay export retained for causeOfPick weighting. */
 export const MEMORY_DECAY = 0.9;
@@ -308,9 +308,16 @@ export function buildProfile(
   let nonAdCount = 0;
   let newsScore = 0;
 
+  // Videos in a row that ended by themselves: one or two is someone
+  // watching to the end, more is a feed nobody is steering.
+  let passiveRun = 0;
+
   impressions.forEach((impression, idx) => {
     if (impression.source === "ad") return;
-    const signals = readSignals(impression);
+    const signals = readSignals(impression, passiveRun >= PASSIVE_AFTER);
+    if (impression.endedAt !== null) {
+      passiveRun = endedByItself(impression) ? passiveRun + 1 : 0;
+    }
     let pos = 0;
     let skipNeg = 0;
     let niNeg = 0;

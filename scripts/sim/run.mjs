@@ -39,7 +39,13 @@ async function work(jobs) {
   const { playSession } = await import("./session.mjs");
   const { app, close } = await loadApp();
   const { json, content } = loadLibrary();
-  const library = app.library.parseLibrary(json, "media/");
+  // SIM_BLIND=1: the engine gets the library without the descriptions, as
+  // on a site whose library.json has none yet. The visitors still see them.
+  const served =
+    process.env.SIM_BLIND === "1"
+      ? { ...json, clips: json.clips.map(({ content: _c, ...clip }) => clip) }
+      : json;
+  const library = app.library.parseLibrary(served, "media/");
   const traces = [];
   for (const job of jobs) {
     const run = job.run === "demo" ? app.story.DEMO : app.story.EXHIBITION;
