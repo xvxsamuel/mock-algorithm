@@ -32,6 +32,16 @@ export const MOODS = {
   gross: { valence: -0.7, energy: 0.5 },
 };
 
+/**
+ * How pleasant a clip is. A dark mood counts by how loaded the clip is: a
+ * wistful scenery edit is "sad" at intensity 0.15, and upsets nobody.
+ */
+function valenceOf(mood, intensity) {
+  const { valence } = MOODS[mood];
+  if (valence >= 0 || intensity === undefined) return valence;
+  return valence * Math.min(Math.max(intensity / 0.4, 0.3), 1);
+}
+
 /** Moods that hold the eye without being liked. */
 export const RUBBERNECK = new Set([
   "cringe",
@@ -140,7 +150,7 @@ export function contentOf(row) {
     sub: merged.sub,
     threads: merged.threads ?? [],
     mood,
-    valence: merged.valence ?? MOODS[mood].valence,
+    valence: merged.valence ?? valenceOf(mood, described.intensity),
     energy: merged.energy ?? MOODS[mood].energy,
     hook: merged.hook ?? 0.55,
     talky: merged.talky === true,

@@ -155,6 +155,9 @@ const MOOD_TONE: Readonly<Record<string, number>> = {
   gross: -0.7,
 };
 
+/** Below this intensity a dark mood is only a shade of one. */
+const MILD = 0.4;
+
 /** What makes a clip a poor one to open a session with. */
 const ROUGH_FLAGS: ReadonlySet<string> = new Set([
   "low-quality",
@@ -201,11 +204,15 @@ function aboutOf(row: Row): VideoAbout | undefined {
   }
   const lang = textOf(content, "lang") ?? "en";
   const foreign = lang !== "en" && lang !== "none";
+  const feel = clamp01(numberOf(content, "intensity") ?? 0.3);
+  const mood = MOOD_TONE[textOf(content, "mood") ?? ""] ?? 0.3;
   return {
     kind: kind.toLowerCase(),
     themes: [...themes],
-    feel: clamp01(numberOf(content, "intensity") ?? 0.3),
-    tone: MOOD_TONE[textOf(content, "mood") ?? ""] ?? 0.3,
+    feel,
+    // A dark mood weighs by how loaded the clip is: a wistful river view
+    // is filed as sad, and is nothing like a starved dog.
+    tone: mood < 0 ? mood * Math.min(Math.max(feel / MILD, 0.3), 1) : mood,
     hook: clamp01(numberOf(content, "hook") ?? 0.6),
     fit: clamp01(numberOf(content, "stepFit") ?? 0.75),
     rough: foreign || flags.some((flag) => ROUGH_FLAGS.has(String(flag))),
