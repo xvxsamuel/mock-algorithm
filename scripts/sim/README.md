@@ -13,6 +13,8 @@ pipeline's describe step). `metrics.mjs` scores the sessions against about
 fifty targets in three groups: recommender, flow, overlay.
 
 ```
+node scripts/sim/check-library.mjs                           # offline filter and ad fixtures
+node scripts/sim/check-library.mjs --local                   # also require all steps and ad variants
 node scripts/sim/run.mjs --label try1 --seeds 8 --jobs 6      # 128 sessions, about 2 min
 node scripts/sim/report.mjs --label try1 --against baseline   # scorecard, with the change
 node scripts/sim/report.mjs --label try1 --worst stepSkips    # the cases behind a number
@@ -25,7 +27,19 @@ node scripts/sim/thirds.mjs try1                               # liking, step an
   (or set `SIM_LIBRARY` to another file).
 - Results go to `D:/mock-algorithm-media/work/sim/<label>/` (set `SIM_OUT` for
   another folder). Nothing is written into the repo.
-- `--run demo` plays the 3-minute demo run instead of the exhibition run.
+- The trace records the file actually played, sponsor, format and whether
+  the clip is a creator partnership or the brand's own commercial.
+  B10b counts repeated ad files and B10c counts repeated sponsors even
+  when the second ad uses a different clip.
+- `--worst missedTaste` lists the sessions that miss A13 and the other
+  kinds of video those viewers enjoyed. For example, a gamer may stay on
+  jokes about games filed under comedy. This never changes the topic score.
+- B10 catches an ad next to a news clip or two news clips in a row.
+  The planned opening pair that tests interest in each story is exempt.
+- The offline checks exercise the TV case choices for gaming, following a
+  creator, watching a partnership and following the war story. A viewing
+  signal can select an example without changing the viewer’s persona.
+- `--run demo` plays the shorter demo run instead of the exhibition run.
 - `--personas liker,hater` plays the two visitors kept out of the scorecard:
   one who stays on everything and one who swipes everything away within a
   second. No target fits them, so read their boards in the transcript; they

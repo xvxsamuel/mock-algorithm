@@ -130,6 +130,11 @@ export function playSession({
       const reel = {
         k: index,
         id: video.id,
+        // A political slot or auction winner has a different id from its file.
+        file: video.mediaUrl?.split("/").at(-1) ?? null,
+        sponsor: video.sponsorName ?? null,
+        adKind: video.adKind ?? null,
+        adFormat: video.adFormat ?? null,
         topic: video.category,
         tier: rung === null && !isAd ? app.storyline.tierOf(video) : null,
         intensity: video.intensity,

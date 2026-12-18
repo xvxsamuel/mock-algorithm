@@ -254,20 +254,35 @@ function digest(trace, content) {
     (topic, i) =>
       i < 2 && loveOf(persona, topic) >= loveOf(persona, loved[0]) - 0.25,
   );
-  // Videos 8 to 30 of the full run; the same stretch of a shorter one.
+  // The same relative stretch of both runs, in zero-based reel indices.
   const scale = (trace.nominal ?? 38) / 38;
-  const middle = clips.filter(
-    (reel) =>
-      reel.k >= Math.round(8 * scale) && reel.k < Math.round(30 * scale),
-  );
+  const start = Math.round(8 * scale);
+  const end = Math.round(30 * scale);
+  const middle = clips.filter((reel) => reel.k >= start && reel.k < end);
   out.missedTaste =
     middle.length < Math.round(8 * scale)
       ? null
       : share(middle, (reel) => favs.includes(reel.topic)) < 0.25;
   if (out.missedTaste) {
+    // Keep the topic test strict. A gamer can still enjoy gaming jokes
+    // filed as comedy, so show the clips that held them in other topics.
+    const other = new Map();
+    for (const reel of middle) {
+      if (
+        favs.includes(reel.topic) ||
+        reel.u < 0.7 ||
+        reel.taps.includes("notInterested") ||
+        !stayed(reel)
+      )
+        continue;
+      const kind = c(reel)?.sub;
+      const label = kind ? `${reel.topic}/${kind}` : reel.topic;
+      other.set(label, (other.get(label) ?? 0) + 1);
+    }
+    const hits = [...other].map(([label, count]) => `${count} × ${label}`);
     note(
       "missedTaste",
-      `${name} loves ${favs.join("+")}, got it in under a quarter of videos 8 to 30`,
+      `${name} loves ${favs.join("+")}, got it in under a quarter of organic clips in slots ${start + 1} to ${end}. ${hits.length ? "Also liked " + hits.join(", ") : "No strong matches elsewhere."}`,
     );
   }
 
@@ -434,6 +449,27 @@ function digest(trace, content) {
   }).length;
   out.offTopic = share(clips, (r) => (c(r)?.stepFit ?? 1) < 0.5);
 
+  const adFiles = new Set();
+  const sponsors = new Set();
+  out.repeatedAds = 0;
+  out.repeatedBrands = 0;
+  for (const reel of reels) {
+    if (reel.kind !== "ad" || !reel.file) continue;
+    const brand = reel.sponsor?.toLowerCase();
+    if (brand) {
+      if (sponsors.has(brand)) {
+        out.repeatedBrands += 1;
+        note("repeatedBrands", `${at(reel)} ${reel.sponsor}`);
+      }
+      sponsors.add(brand);
+    }
+    if (adFiles.has(reel.file)) {
+      out.repeatedAds += 1;
+      note("repeatedAds", `${at(reel)} ${reel.id}`);
+    }
+    adFiles.add(reel.file);
+  }
+
   // B8: clips the feed moved on from before they ended.
   out.cutOff = reels.filter((r) => {
     const cut = r.exit === "auto" && r.ratio < 0.97;
@@ -458,9 +494,13 @@ function digest(trace, content) {
       clumps += 1;
       note("clumps", `${at(b)} ad next to a political clip`);
     }
-    if (i >= 2 && [reels[i - 2], a, b].every((r) => r.kind === "political")) {
+    if (
+      a.kind === "political" &&
+      b.kind === "political" &&
+      !(a.id === "l0a" && b.id === "r0a")
+    ) {
       polRun += 1;
-      note("clumps", `${at(b)} three political clips in a row`);
+      note("clumps", `${at(b)} adjacent news clips outside the opening pair`);
     }
   }
   out.clumps = clumps + polRun;
@@ -955,6 +995,20 @@ export function scorecard(traces, content) {
       "ads and political clips clumped (per session)",
       mean(ds.map((d) => d.clumps)),
       ["<=", 0.5],
+    ),
+    metric(
+      "B10b",
+      "flow",
+      "real ad clips repeated in a session",
+      mean(ds.map((d) => d.repeatedAds)),
+      ["<=", 0],
+    ),
+    metric(
+      "B10c",
+      "flow",
+      "real sponsors repeated in a session",
+      mean(ds.map((d) => d.repeatedBrands)),
+      ["<=", 0],
     ),
     metric(
       "B11",

@@ -12,9 +12,15 @@ export const ROOT = path.resolve(HERE, "../..");
 
 /** The app modules the simulation uses, by a short name. */
 const MODULES = {
+  ads: "/src/data/ads.ts",
+  market: "/src/algorithm/market.ts",
+  impression: "/src/algorithm/impression.ts",
+  rabbitHole: "/src/algorithm/rabbitHole.ts",
   useFeed: "/src/hooks/useFeed.ts",
   useStory: "/src/hooks/useStory.ts",
   library: "/src/data/library.ts",
+  examples: "/src/data/influenceCases.ts",
+  outcomes: "/src/data/outcomes.ts",
   story: "/src/algorithm/story.ts",
   storyline: "/src/algorithm/storyline.ts",
   storylines: "/src/data/storylines.ts",
