@@ -185,6 +185,8 @@ export type HutFrame = {
   /** Seconds since the page opened. At 0 the fire, the dust and the grain
       in the dark hold still. */
   time: number;
+  /** Time for TV headlines still advances with reduced motion. */
+  runningSeconds: number;
   /** How far the TV has come towards you, 0 (its corner) to 1 (your
       knees). The coffee table makes room as it comes. */
   tv: number;
@@ -700,7 +702,7 @@ function createRendererHandle(
   let lastFrameTime = -1;
   let currentTvLight: Vec3 | null = null;
   let currentSeverity = 0;
-  // The push step on the TV, and when (on the real clock) its card went up.
+  // The push step on the TV, and when its card went up.
   let lastPushStep = -1;
   let pushCardAt = -1e9;
   let pushCardShown = false;
@@ -807,7 +809,7 @@ function createRendererHandle(
     const glitch = clamp(1 - (frame.time - reportChangedAt) / 0.35, 0, 1);
     // A new push step takes over the screen for a few seconds, with a burst
     // of static as it cuts in and again as it cuts back to the news.
-    const clock = performance.now() / 1000;
+    const clock = frame.runningSeconds;
     const pushStep = frame.push?.step ?? 0;
     if (pushStep !== lastPushStep) {
       if (lastPushStep >= 0 && pushStep > lastPushStep) {

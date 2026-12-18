@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import RoomSettings, { type RoomSettingsProps } from "./RoomSettings";
+import eye from "../assets/title-eye.png";
 import "./RoomMenu.css";
 
 type RoomMenuProps = Omit<RoomSettingsProps, "onBack" | "inGame"> & {
@@ -40,18 +41,32 @@ function RoomMenu({
     panel.current?.querySelector<HTMLElement>("button, input")?.focus();
   }, [view]);
 
-  // A press anywhere else closes it.
+  // Losing focus and hiding a tab can both fire. Open once and wait for
+  // an explicit Resume, even if the browser restores focus on its own.
   useEffect(() => {
-    if (!open) return;
-    function away(event: PointerEvent) {
-      if (!(event.target instanceof Node)) return;
-      if (panel.current?.contains(event.target)) return;
-      if (toggle.current?.contains(event.target)) return;
-      setView("closed");
-      onOpen(false);
-    }
-    document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
+    if (open) return;
+    const pause = () => {
+      onOpen(true);
+      setView("main");
+    };
+    const visibility = () => {
+      if (document.hidden) pause();
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented && !event.repeat)
+        pause();
+    };
+    window.addEventListener("blur", pause);
+    window.addEventListener("pagehide", pause);
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("keydown", key);
+    visibility();
+    return () => {
+      window.removeEventListener("blur", pause);
+      window.removeEventListener("pagehide", pause);
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("keydown", key);
+    };
   }, [open, onOpen]);
 
   function close() {
@@ -62,34 +77,41 @@ function RoomMenu({
   return (
     <div
       className="room-menu"
+      role={open ? "dialog" : undefined}
+      aria-modal={open || undefined}
+      aria-label={
+        open ? (view === "settings" ? "Settings" : "Paused") : undefined
+      }
       // Keys pressed in here are for the menu: arrows move the slider, not
       // the feed behind it.
       onKeyDown={(event) => {
+        if (!open && event.key !== "Escape") return;
         event.stopPropagation();
-        if (event.key !== "Escape" || !open) return;
+        if (event.key !== "Escape" || event.repeat) return;
         event.preventDefault();
-        if (view === "settings") show("main");
+        if (!open) show("main");
+        else if (view === "settings") show("main");
         else close();
       }}
     >
       {open && (
-        <div
-          className="room-menu-panel hud-win"
-          ref={panel}
-          role="dialog"
-          aria-label={view === "settings" ? "Settings" : "Menu"}
-        >
+        <div className="room-menu-panel hud-win" ref={panel}>
           <div className="room-menu-brand">
-            <img
-              src={`${import.meta.env.BASE_URL}eye.svg`}
-              width={32}
-              height={22}
-              alt=""
-            />
-            {view === "main" ? "IT’S FOR YOU" : "SETTINGS"}
+            <img src={eye} width={32} height={22} alt="" />
+            {view === "main" ? "PAUSED" : "SETTINGS"}
           </div>
           {view === "main" ? (
             <ul className="room-menu-list">
+              <li>
+                <button type="button" onClick={close}>
+                  RESUME
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => show("settings")}>
+                  SETTINGS
+                </button>
+              </li>
               <li>
                 <button
                   type="button"
@@ -99,11 +121,6 @@ function RoomMenu({
                   }}
                 >
                   RETURN TO TITLE
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => show("settings")}>
-                  SETTINGS
                 </button>
               </li>
             </ul>

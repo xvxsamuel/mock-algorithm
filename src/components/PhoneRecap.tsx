@@ -362,12 +362,46 @@ function cardsOf(
   return cards;
 }
 
+// Preserve the remaining reading time across a pause, even on two
+// consecutive cards with the same duration.
+function useCardTimer(
+  duration: number,
+  paused: boolean,
+  advance: () => void,
+  index = 0,
+) {
+  const remaining = useRef(duration);
+  const onFinish = useRef(advance);
+  useEffect(() => {
+    onFinish.current = advance;
+  });
+  useEffect(() => {
+    remaining.current = duration;
+  }, [duration, index]);
+  useEffect(() => {
+    if (paused) return;
+    const start = performance.now();
+    const timer = window.setTimeout(
+      () => onFinish.current(),
+      remaining.current,
+    );
+    return () => {
+      window.clearTimeout(timer);
+      remaining.current = Math.max(
+        0,
+        remaining.current - (performance.now() - start),
+      );
+    };
+  }, [duration, paused, index]);
+}
+
 type PhoneRecapProps = {
   feed: FeedController;
   persona: PersonaId;
   preview: boolean;
   /** Something else has your eye (a thing in the room): it waits. */
   paused: boolean;
+  menuOpen: boolean;
   /** Told which card is on screen whenever that changes. */
   onShown: (shown: RecapShown) => void;
   /** Told how far the cards are scrolled, in cards. */
@@ -387,6 +421,7 @@ function PhoneRecap({
   persona,
   preview,
   paused,
+  menuOpen,
   onShown,
   onScrolled,
   onRestart,
@@ -404,22 +439,27 @@ function PhoneRecap({
   const cards = cardsOf(feed, persona, preview);
   const last = cards.length;
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => setReady(true), HOLD_MS);
-    return () => window.clearTimeout(timer);
-  }, []);
+  useCardTimer(HOLD_MS, menuOpen || ready, () => setReady(true));
+  useCardTimer(
+    index === 0 ? MIRROR_MS : CARD_MS,
+    menuOpen || own || paused || index >= last,
+    () => scrollToCard(scroller.current, index + 1, last),
+    index,
+  );
 
   useEffect(() => {
-    if (own || paused || index >= last) return;
-    const timer = window.setTimeout(
-      () => scrollToCard(scroller.current, index + 1, last),
-      index === 0 ? MIRROR_MS : CARD_MS,
-    );
-    return () => window.clearTimeout(timer);
-  }, [own, paused, index, last]);
+    const element = scroller.current;
+    if (menuOpen && element) {
+      element.scrollTo({
+        top: index * element.clientHeight,
+        behavior: "instant",
+      });
+    }
+  }, [menuOpen, index]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      if (menuOpen) return;
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       event.preventDefault();
       if (!ready || (paused && !preview)) return;
@@ -429,9 +469,10 @@ function PhoneRecap({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [index, last, ready, paused, preview]);
+  }, [index, last, ready, paused, preview, menuOpen]);
 
   function handleScroll() {
+    if (menuOpen) return;
     const element = scroller.current;
     if (!element || element.clientHeight === 0) return;
     const at = element.scrollTop / element.clientHeight;
