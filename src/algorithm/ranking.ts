@@ -36,6 +36,9 @@ const TWIN_ID = 6;
 const COPY = 2;
 /** A creator does not come back within this many videos, ads included. */
 const CREATOR_GAP = 4;
+/** What a topic gains while it has been shown this few times and went well. */
+const SECOND_LOOK = 0.9;
+const SECOND_LOOKS = 2;
 /** What liking a topic adds to each of its videos, on top of what the
     engagement guess makes of it. */
 const TASTE = 1.4;
@@ -405,6 +408,10 @@ export function rankNext(input: RankingInput): Ranking {
   const ownIds = new Set(videos.map((video) => video.id));
   const own = history.filter((video) => ownIds.has(video.id));
   const streakCat = own.at(-1)?.category ?? null;
+  const shownTimes = new Map<Category, number>();
+  for (const video of own) {
+    shownTimes.set(video.category, (shownTimes.get(video.category) ?? 0) + 1);
+  }
   let streakLen = 0;
   for (let i = own.length - 1; i >= 0; i--) {
     if (own[i].category === streakCat) streakLen += 1;
@@ -509,8 +516,20 @@ export function rankNext(input: RankingInput): Ranking {
         organicCat !== null
           ? TASTE * Math.max(spilledAffinity(profile, organicCat), 0)
           : 0;
+      // A second look: a topic that went well the once or twice it was
+      // shown comes back soon, before the feed settles on whichever topic
+      // happened to land first. Two samples say little about a taste.
+      const tries = shownTimes.get(cat) ?? 0;
+      const again =
+        organicCat !== null &&
+        tries >= 1 &&
+        tries <= SECOND_LOOKS &&
+        affinityOf(profile, organicCat) > 0.1
+          ? SECOND_LOOK / tries
+          : 0;
       const likeThis =
         taste +
+        again +
         1.0 * heat +
         0.9 * kindAffinity(profile, video) +
         0.45 * themeAffinity(profile, video);
