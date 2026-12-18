@@ -11,6 +11,7 @@ says which piece of each recording is used.
 
 - `bed-fire`: [fire small in antique wood stove in log cabin4 close.flac](https://freesound.org/s/635542/) by kyles
 - `bed-birds`: [Forest, France #3](https://bigsoundbank.com/forest-france-3-s2684.html) by Joseph Sardin
+- `bed-forest`: [Forest_Summer_Day_Quiet_Calm_Birds_Insects_Atmo_Nowind_Finland_June_Warm.wav](https://freesound.org/s/613995/) by Villehardt
 - `bed-wind`, `bed-whistle`: [Wind howling, Wind whispering, Wind whistles through my door](https://freesound.org/s/728737/) by Borgory
 - `bed-rumble`: [Interior | Fireplace | Wind in chimney](https://freesound.org/s/872557/) by Anya_Media
 - `bed-hum`: [Analog video hum 2](https://freesound.org/s/799662/) by LukaCafuka

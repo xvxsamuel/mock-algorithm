@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { tvShareOf, tvStepsTaken } from "../algorithm/story";
-import { clamp, smoothstep } from "../scene/math";
+import { clamp } from "../scene/math";
+import { stoveLight } from "../scene/time";
 import {
   hushOutside,
   play,
@@ -194,16 +195,7 @@ export function useStorySound(story: StoryState, scene: Scene): void {
   }, [key]);
 
   // The stove as the hut draws it (useHutScene), without the persona's tint.
-  const fire = ended
-    ? 0.03
-    : clamp(
-        Math.min(
-          0.12 + 0.88 * room.fire,
-          1 - 0.9 * smoothstep(0.1, 0.9, room.darkness),
-        ),
-        0.03,
-        1,
-      );
+  const fire = stoveLight(room.fire, room.darkness);
   const { darkness, doorStep, tv, arcProgress } = room;
   useEffect(() => {
     setRoom({
