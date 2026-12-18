@@ -17,7 +17,13 @@ import {
 import { CATEGORY_COLORS } from "../data/categories";
 import { LADDERS } from "../data/politics";
 import { PORTRAITS } from "../data/portraits";
-import { gainOf, getVolume, setVolume, unlockSound } from "../hooks/sound";
+import {
+  gainOf,
+  getVolume,
+  pauseSound,
+  setVolume,
+  unlockSound,
+} from "../hooks/sound";
 import { useFeed } from "../hooks/useFeed";
 import { useHutScene, type Look } from "../hooks/useHutScene";
 import { useMediaLibrary } from "../hooks/useMediaLibrary";
@@ -187,7 +193,7 @@ function RoomScene() {
   const [dragging, setDragging] = useState(false);
   const { brightness, changeBrightness } = useBrightness();
   const [volume, setVolumeShown] = useState(getVolume);
-  // While the menu is open the room waits, and the clip turns down.
+  // The same pause covers the menu and leaving the browser.
   const [menuOpen, setMenuOpen] = useState(false);
   const [readingAd, setReadingAd] = useState(false);
   const drag = useRef<{
@@ -202,13 +208,13 @@ function RoomScene() {
 
   // Cap hover-pause at 20 s so leaving the cursor on a wall object never stalls the run.
   useEffect(() => {
-    if (hoveredAnchor === null || feed.ended) return;
+    if (menuOpen || hoveredAnchor === null || feed.ended) return;
     const anchor = hoveredAnchor;
     const timer = window.setTimeout(() => {
       setHoverTimedOutFor(anchor);
     }, MAX_HOVER_PAUSE_MS);
     return () => window.clearTimeout(timer);
-  }, [hoveredAnchor, feed.ended]);
+  }, [hoveredAnchor, feed.ended, menuOpen]);
 
   const hoverPauseActive =
     hoveredAnchor !== null && !feed.ended && hoverTimedOutFor !== hoveredAnchor;
@@ -217,10 +223,12 @@ function RoomScene() {
     feed,
     run,
     !entered,
-    hoverPauseActive || menuOpen || readingAd,
+    hoverPauseActive || readingAd,
+    menuOpen,
   );
   useStorySound(story, {
     entered,
+    paused: menuOpen,
     ended: feed.ended,
     pulls: feed.history.length,
     look,
@@ -251,6 +259,7 @@ function RoomScene() {
   }
 
   function handleStart() {
+    pauseSound(false);
     unlockSound();
     setEntered(true);
     if (preview) feed.end();
@@ -307,7 +316,7 @@ function RoomScene() {
 
   // Kiosk mode: auto-reset after 90 s of inactivity on MirrorEnd.
   useEffect(() => {
-    if (!kiosk || !feed.ended) return;
+    if (!kiosk || !feed.ended || menuOpen) return;
     let timer = window.setTimeout(handleRestart, KIOSK_RESET_MS);
     const bump = () => {
       window.clearTimeout(timer);
@@ -320,7 +329,7 @@ function RoomScene() {
       window.removeEventListener("pointerdown", bump);
       window.removeEventListener("keydown", bump);
     };
-  }, [kiosk, feed.ended, handleRestart]);
+  }, [kiosk, feed.ended, menuOpen, handleRestart]);
 
   // The push step, for the TV: its headline, and where you started.
   const pushed = story.profile.push;
@@ -364,6 +373,7 @@ function RoomScene() {
       logoReady,
       gamma: displayGamma(brightness ?? DEFAULT_BRIGHTNESS),
       title: !entered,
+      paused: menuOpen,
       onProgress: setLoadProgress,
       onReady: () => setMenuReady(true),
     },
@@ -505,7 +515,7 @@ function RoomScene() {
       <div
         className="room-stage"
         ref={stage}
-        inert={!entered}
+        inert={!entered || menuOpen}
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
@@ -554,7 +564,8 @@ function RoomScene() {
                 feed={feed}
                 resistance={story.scrollResistance}
                 volume={gainOf(volume)}
-                duckAudio={hoveredAnchor !== null || menuOpen}
+                paused={menuOpen}
+                duckAudio={hoveredAnchor !== null}
                 onInteract={handlePhoneInteract}
                 onInspectAd={setReadingAd}
                 onScrolled={(videosScrolled) => {
@@ -584,6 +595,7 @@ function RoomScene() {
                 feed={feed}
                 persona={reflection.persona.id}
                 preview={preview !== null}
+                menuOpen={menuOpen}
                 paused={preview !== null || hoveredAnchor !== null || sources}
                 onShown={setShown}
                 onScrolled={(cards) => {
@@ -641,6 +653,7 @@ function RoomScene() {
 
       {entered && !feed.ended && (
         <ScanLayer
+          paused={menuOpen}
           tags={story.showing}
           probe={activeProbe}
           lead={lead}
@@ -709,6 +722,7 @@ function RoomScene() {
 
       {feed.ended && (
         <MirrorEnd
+          paused={menuOpen}
           probe={activeProbe}
           cases={story.cases}
           bulletins={story.bulletins}

@@ -227,8 +227,7 @@ uniform vec4 uWindow;
 uniform vec3 uWindowAt;
 uniform vec3 uSkyTop;
 uniform vec3 uSkyLow;
-uniform sampler2D uLandscape;
-uniform bool uPainted;
+uniform vec4 uSun;
 uniform float uNight;
 uniform float uLand;
 // The phone's screen: where it is, which way it faces, the light it gives.
@@ -918,37 +917,32 @@ float webAt(vec2 uv, vec3 meta) {
   return max(max(spoke * 0.95, ring * 0.8), hubDust * 0.62);
 }
 
-// The same lake seen from inside the cabin. The sky and water keep the
-// sunset palette at dusk and lose their warm light as the room goes dark.
+// Two low ridgelines cut into a clear sky. The sun and the light
+// falling across the desk share the same rise and descent.
 vec3 skyColor(vec2 uv) {
-  vec3 sky = mix(uSkyLow, uSkyTop, smoothstep(0.28, 1.0, uv.y));
-  if (!uPainted) return sky;
-  vec2 texel = floor(vec2(297.0, 303.0) + uv * vec2(306.0,-306.0));
-  vec3 paint = texture(uLandscape, (texel + 0.5) / vec2(800.0,360.0)).rgb;
-  // Only the chimney plume changes between sunset steps. Keep it on
-  // the painting's pixel grid and let the same night grade fall over it.
-  float rise = 159.0 - texel.y;
-  if (rise >= 0.0 && rise < 57.0 && texel.x > 536.0) {
-    float h = rise / 57.0;
-    float wave = rise * 0.24 - floor(uTime * 10.0) * 0.165;
-    float bend = 5.0 * sin(wave * 0.64) + 2.0 * sin(wave);
-    float center = 550.0 + h * (h * 26.0 + bend * 1.55);
-    float wisp = 0.5 + 0.5 * cos(wave);
-    float width = 3.0 + 3.0 * h + wisp * (1.0 + 8.0 * h);
-    float across = (texel.x - center) / width;
-    if (abs(across) < 0.5) {
-      vec3 smoke = mix(vec3(0.74,0.66,0.73),vec3(1.0,0.82,0.70),step(across,-0.23));
-      paint = mix(paint,smoke,pow(1.0-h,1.35)*(0.32+wisp*0.26));
-    }
+  float coral = uSun.z;
+  float day = (1.0 - uNight) * uSun.w;
+  vec3 horizon = mix(vec3(1.0,0.72,0.34), vec3(1.0,0.39,0.30), coral);
+  vec3 high = mix(vec3(0.10,0.14,0.29), vec3(0.16,0.10,0.27), coral);
+  vec3 haze = mix(vec3(0.84,0.49,0.33), vec3(0.68,0.28,0.35), coral);
+  vec3 sky = mix(horizon, haze, smoothstep(0.33,0.56,uv.y));
+  sky = mix(sky, high, smoothstep(0.48,0.87,uv.y));
+  sky = mix(mix(uSkyLow,uSkyTop,smoothstep(0.25,0.9,uv.y)),sky,day);
+  float d = length(uv - uSun.xy);
+  sky += vec3(0.32,0.22,0.13) * day * exp(-d * 6.0);
+  sky = mix(sky, vec3(1.32,1.19,0.84), (1.0 - smoothstep(0.060,0.064,d))*day);
+
+  float x = uv.x;
+  float ridge = 0.30 + 0.054*cos(x*8.6+0.12) + 0.018*sin(x*19.0)
+    + 0.024*(noise(vec2(x*19.0,6.0))-0.5);
+  float bank = 0.19 + 0.085*cos(x*5.7+0.14) - 0.035*sin(x*14.0)
+    + 0.018*(noise(vec2(x*30.0,2.0))-0.5);
+  if (uv.y < bank) return vec3(0.025,0.022,0.055) * (0.25 + 0.75*uLand);
+  if (uv.y < ridge) {
+    vec3 hill = mix(vec3(0.028,0.032,0.07), vec3(0.16,0.12,0.21), uLand);
+    return hill + horizon*day*0.17*exp(-d*6.0);
   }
-  float brightness = dot(paint,vec3(0.3,0.6,0.1));
-  float light = smoothstep(0.09,0.5,brightness);
-  vec3 day = paint * vec3(0.94,0.96,1.02) + sky * (0.07+0.14*light);
-  vec3 dusk = mix(paint,day,smoothstep(0.3,1.0,uLand));
-  vec3 night = vec3(0.28,0.39,0.68) * brightness * (0.34 + 1.8*uSkyTop.b);
-  // Stars show through above the tree line.
-  night += smoothstep(0.62,0.86,brightness) * step(0.75,uv.y) * 0.6;
-  return mix(dusk,night,smoothstep(0.1,1.0,uNight));
+  return sky;
 }
 
 // --- Light ---
@@ -1419,9 +1413,9 @@ void main() {
     if (edge > 0.0) discard;
     // Seen from across the couch the phone is a luminous solid.
     if (edge < -uPhoneSize.w) {
-      // No white floor while the phone is off in the opening shot.
-      float white = 0.21 * max(uGlow.r, max(uGlow.g, uGlow.b));
-      outColor = uTitle ? vec4(uGlow + white, 1.0) : vec4(0.0);
+      // Preserve the changing hue on the glass even when the beam
+      // overexposes the face. The screen goes black when the glow is off.
+      outColor = uTitle ? vec4(uGlow * 0.74, 1.0) : vec4(0.0);
       return;
     }
   }

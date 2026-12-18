@@ -1,9 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { tvShareOf, tvStepsTaken } from "../algorithm/story";
 import { clamp } from "../scene/math";
 import { stoveLight } from "../scene/time";
 import {
   hushOutside,
+  pauseSound,
   play,
   preloadSound,
   setListener,
@@ -19,6 +20,7 @@ import { scaleNotchOf, type RoomMarkAnchor, type StoryState } from "./useStory";
 type Scene = {
   /** You have picked the phone up. */
   entered: boolean;
+  paused: boolean;
   ended: boolean;
   /** Videos you have left behind. */
   pulls: number;
@@ -154,6 +156,10 @@ function cue(last: Snapshot, next: Snapshot): void {
  */
 export function useStorySound(story: StoryState, scene: Scene): void {
   const before = useRef<Snapshot | null>(null);
+
+  useLayoutEffect(() => {
+    pauseSound(!scene.entered || scene.paused);
+  }, [scene.entered, scene.paused]);
 
   useEffect(() => {
     preloadSound();

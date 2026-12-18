@@ -122,6 +122,7 @@ type HutInput = {
   gamma: number;
   /** Use the view from across the couch until Play is pressed. */
   title: boolean;
+  paused: boolean;
   /** Real startup progress, from 0 to 1. */
   onProgress: (progress: number) => void;
   /** Show the menu once the phone has lit the face (or WebGL is unavailable). */
@@ -274,6 +275,7 @@ export function useHutScene(
     canvasElement.addEventListener("webglcontextrestored", onRestored);
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
 
+    let resizePending = false;
     let width = stageElement.clientWidth;
     let height = stageElement.clientHeight;
     // Where the panel starts, from the left of the page.
@@ -289,6 +291,7 @@ export function useHutScene(
     };
     sizeDots();
     const observer = new ResizeObserver(() => {
+      resizePending = true;
       width = stageElement.clientWidth;
       height = stageElement.clientHeight;
       panelLeft = panelElement?.offsetLeft ?? width;
@@ -304,6 +307,7 @@ export function useHutScene(
     /** How dark the room is, eased so it never jumps. */
     let darkness = latest.current.room.darkness;
     let progress = latest.current.room.arcProgress;
+    let sunriseSeconds = 0;
     let door = latest.current.room.doorStep;
     /** How high the stove burns, eased: a fire dies down and picks up
         slowly. */
@@ -325,6 +329,7 @@ export function useHutScene(
     let tapAt: [number, number] = [0, 0];
     let tappedAt = -Infinity;
     let before = performance.now();
+    let pausedMs = 0;
 
     // A press on the screen (a button, a video) is a tap of the thumb, where
     // it was pressed. The phone is held almost face on, so its box on the
@@ -347,7 +352,7 @@ export function useHutScene(
         ((x - box.left) / box.width - 0.5) * PHONE.width,
         (0.5 - (y - box.top) / box.height) * PHONE.height,
       ];
-      tappedAt = performance.now();
+      tappedAt = performance.now() - pausedMs;
     };
     phoneElement.addEventListener("click", onTap, true);
     let request = 0;
@@ -394,6 +399,14 @@ export function useHutScene(
       // Give a slow portrait download a chance to finish before the
       // reveal, but never block the menu indefinitely on a failed request.
       if (renderer && headPending && now < headDeadline) return;
+      if (latest.current.paused) {
+        pausedMs += now - before;
+        before = now;
+        // Reproject the frozen frame once on rotation or resize, or the
+        // physical phone no longer lines up with its screen.
+        if (!resizePending) return;
+      }
+      resizePending = false;
       const interval = (now - before) / 1000;
       const elapsed = Math.min(interval, 0.1);
       before = now;
@@ -420,7 +433,8 @@ export function useHutScene(
       darkness += (room.darkness - darkness) * driftEase;
       // The sun follows time and pulls, even when the outcome gets gentler.
       const target = room.ended ? 1 : room.arcProgress;
-      // Only a new run resets progress. Don't play a sunrise on restart.
+      if (want.title) sunriseSeconds = 0;
+      else sunriseSeconds += elapsed;
       progress = target < progress ? target : lerp(progress, target, driftEase);
       const sunset = smoothstep(0, 1, progress);
       door +=
@@ -457,7 +471,8 @@ export function useHutScene(
       handDrop += (wantDrop - handDrop) * ease;
       const dip = radians(lerp(HOLD_DEG, REST_DEG, handDrop));
       // A hand is never quite still.
-      const beat = calm ? 0 : now / 1000;
+      const runningSeconds = (now - pausedMs) / 1000;
+      const beat = calm ? 0 : runningSeconds;
       const held = multiply(
         translation([
           EYE[0] + Math.sin(beat * 0.9) * 0.2,
@@ -494,7 +509,7 @@ export function useHutScene(
         wantTip = mix2(SWIPE_FROM, SWIPE_TO, moved > 0 ? stroke : 1 - stroke);
       }
       // A tap, unless a swipe has taken over.
-      const sinceTap = now - tappedAt;
+      const sinceTap = now - pausedMs - tappedAt;
       const tapLength = TAP_DOWN_MS + TAP_HOLD_MS + TAP_UP_MS;
       if (sinceTap >= 0 && sinceTap < tapLength) {
         wantTip = tapAt;
@@ -604,6 +619,7 @@ export function useHutScene(
         },
         hand: { turned, persona: room.persona, press, tip: tipWithTremor },
         dayHour,
+        sunriseSeconds: calm ? 5 : sunriseSeconds,
         sunset,
         report: want.report,
         glow: screenGlow,
@@ -613,6 +629,7 @@ export function useHutScene(
         caseFile: want.caseFile,
         casePip: want.casePip,
         time: beat,
+        runningSeconds,
         tv,
         push: want.push,
         coarser,

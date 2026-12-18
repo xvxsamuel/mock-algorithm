@@ -331,6 +331,8 @@ let endedAt: number | null = null;
 let hushUntil = 0;
 /** Epoch second already queued, shared across repeated calls to the mixer. */
 let scheduledSecond = -1;
+let pendingTick: AudioBufferSourceNode | null = null;
+let paused = false;
 /** When the next ember pops and the next timber creaks (ms). */
 let nextEmber = 0;
 let nextCreak = 0;
@@ -586,7 +588,7 @@ function build(ctx: AudioContext): Rig {
 /** Sets how loud everything that is always there should be right now. */
 function balance(made: Rig): void {
   const { ctx, loops } = made;
-  const now = performance.now();
+  const now = ctx.currentTime * 1000;
   const { darkness, fire, tv, focus } = mix;
   const near = (anchor: RoomMarkAnchor) => (focus === anchor ? 1.8 : 1);
 
@@ -663,11 +665,12 @@ function balance(made: Rig): void {
     pop and the timber creak now and then. */
 function direct(made: Rig): void {
   const { ctx } = made;
+  if (paused) return;
   balance(made);
   if (!mix.live || volume === 0 || ctx.state !== "running") return;
   scheduleClock(made);
 
-  const now = performance.now();
+  const now = ctx.currentTime * 1000;
   // A dying fire pops: the lower it burns, the longer between pops.
   if (mix.fire < 0.5 && !mix.ended && now >= nextEmber) {
     if (nextEmber > 0) {
@@ -715,10 +718,28 @@ function scheduleClock({ ctx, clock }: Rig): void {
     ctx.currentTime + Math.max(0, second - wall - CLOCK_ATTACK - latency),
   );
   scheduledSecond = second;
+  pendingTick = source;
+}
+
+/** Freeze loops and scheduled effects together. The wall clock alone
+ * follows local time, so discard the old tick and resync on resume. */
+export function pauseSound(next: boolean): void {
+  if (paused === next) return;
+  paused = next;
+  if (!rig) return;
+  if (paused) {
+    pendingTick?.stop();
+    pendingTick = null;
+    scheduledSecond = -1;
+    void rig.ctx.suspend();
+  } else {
+    void rig.ctx.resume();
+  }
 }
 
 /** Starts audio. Browsers only allow it after a click or a key. */
 export function unlockSound(): void {
+  if (paused) return;
   if (rig !== null) {
     if (rig.ctx.state === "suspended") void rig.ctx.resume();
     return;
@@ -745,7 +766,7 @@ export function getVolume(): number {
 
 /** Tells the mixer how the hut is. Call it whenever something changes. */
 export function setRoom(next: RoomMix): void {
-  if (next.ended && !mix.ended) endedAt = performance.now();
+  if (rig && next.ended && !mix.ended) endedAt = rig.ctx.currentTime * 1000;
   if (!next.ended) endedAt = null;
   if (next.live && !mix.live) {
     nextEmber = 0;
@@ -763,8 +784,9 @@ export function setListener(yaw: number, pitch: number): void {
 
 /** Everything outside goes quiet for a while. */
 export function hushOutside(seconds: number): void {
-  hushUntil = performance.now() + seconds * 1000;
-  if (rig !== null) balance(rig);
+  if (!rig) return;
+  hushUntil = (rig.ctx.currentTime + seconds) * 1000;
+  balance(rig);
 }
 
 function start(
@@ -827,7 +849,7 @@ function start(
  */
 export function play(name: SoundName, shot: Shot = {}): number {
   const made = rig;
-  if (made === null || volume === 0) return 0;
+  if (paused || made === null || volume === 0) return 0;
   const takes = ready.get(name);
   if (takes !== undefined) return start(made, name, takes, shot, 0);
   // Asked for before its file was ready, like the phone on the first click.
