@@ -234,6 +234,8 @@ uniform float uLand;
 // The phone's screen: where it is, which way it faces, the light it gives.
 uniform vec3 uPhoneAt;
 uniform vec3 uPhoneFacing;
+uniform bool uTitle;
+uniform vec3 uFace;
 uniform vec3 uGlow;
 // Half the phone's width and height, the radius of its corners, and how
 // far in from its edge the hole for the real screen starts.
@@ -920,8 +922,24 @@ float webAt(vec2 uv, vec3 meta) {
 vec3 skyColor(vec2 uv) {
   vec3 sky = mix(uSkyLow, uSkyTop, smoothstep(0.28, 1.0, uv.y));
   if (!uPainted) return sky;
-  vec2 texel = vec2(236.0, 271.0) + uv * vec2(240.0,-240.0);
-  vec3 paint = texture(uLandscape, texel / vec2(800.0,360.0)).rgb;
+  vec2 texel = floor(vec2(297.0, 303.0) + uv * vec2(306.0,-306.0));
+  vec3 paint = texture(uLandscape, (texel + 0.5) / vec2(800.0,360.0)).rgb;
+  // Only the chimney plume changes between sunset steps. Keep it on
+  // the painting's pixel grid and let the same night grade fall over it.
+  float rise = 159.0 - texel.y;
+  if (rise >= 0.0 && rise < 57.0 && texel.x > 536.0) {
+    float h = rise / 57.0;
+    float wave = rise * 0.24 - floor(uTime * 10.0) * 0.165;
+    float bend = 5.0 * sin(wave * 0.64) + 2.0 * sin(wave);
+    float center = 550.0 + h * (h * 26.0 + bend * 1.55);
+    float wisp = 0.5 + 0.5 * cos(wave);
+    float width = 3.0 + 3.0 * h + wisp * (1.0 + 8.0 * h);
+    float across = (texel.x - center) / width;
+    if (abs(across) < 0.5) {
+      vec3 smoke = mix(vec3(0.74,0.66,0.73),vec3(1.0,0.82,0.70),step(across,-0.23));
+      paint = mix(paint,smoke,pow(1.0-h,1.35)*(0.32+wisp*0.26));
+    }
+  }
   float brightness = dot(paint,vec3(0.3,0.6,0.1));
   float light = smoothstep(0.09,0.5,brightness);
   vec3 day = paint * vec3(0.94,0.96,1.02) + sky * (0.07+0.14*light);
@@ -1177,6 +1195,42 @@ float shaftTo(vec3 at) {
   return sum * length(stride);
 }
 
+// The same dithered march as the window light. Only sample the short
+// volume between the phone and the reader, stopping at the first surface.
+vec3 phoneShaft(vec3 at) {
+  vec3 axis = normalize(uFace - uPhoneAt);
+  vec3 across = normalize(cross(vec3(0,1,0), axis));
+  vec3 vertical = cross(axis, across);
+  vec3 ray = normalize(at - uEye);
+  float span = length(uFace - uPhoneAt);
+  float mid = dot((uFace + uPhoneAt) * 0.5 - uEye, ray);
+  float start = max(mid - 146.0, 0.0);
+  float stop = min(mid + 146.0, length(at-uEye));
+  if (stop <= start || length(uEye + mid * ray - (uPhoneAt + uFace) * 0.5) > 140.0) return vec3(0.0);
+  float first = pattern(ivec2(gl_FragCoord.xy));
+  float stride = (stop - start) / 18.0;
+  float haze = 0.0;
+  for (int i=0; i<18; i++) {
+    vec3 p = uEye + ray * (start + (float(i)+first)*stride);
+    vec3 delta = p - uPhoneAt;
+    float t = dot(delta,axis) / span;
+    if(t<0.0 || t>1.3) continue;
+    vec2 uv = vec2(dot(delta,across),dot(delta,vertical)) / (uPhoneSize.xy + vec2(27.0,26.0)*t);
+    float side = max(abs(uv.x),abs(uv.y));
+    if (side > 1.25) continue;
+    float edge = 1.0 - smoothstep(0.67,1.22,side);
+    float shaft = 0.27 + noise(uv * vec2(6.0,9.0)) * 1.15;
+    float dust = step(0.9988,hash13(floor((p + vec3(uTime*0.9,uTime*3.1,0.0))/2.1)));
+    haze += edge * (shaft + 6.0*dust) * (1.0 - smoothstep(0.91,1.30,t));
+  }
+  float hit = 1.0 - smoothstep(20.0, 49.0, length((at-uFace)*vec3(1.0,0.87,1.3)));
+  float bounce = 1.0 - smoothstep(0.0,88.0,length(at-uFace));
+  float facing = abs(dot(normalize(vNormal),axis));
+  float wash = IS_METAL ? 0.14 : 0.6 + 0.74 * facing;
+  float source = 1.0 - smoothstep(14.0,44.0,length(at-uPhoneAt));
+  return uGlow * (haze*stride*0.0043 + hit*wash + bounce*0.075 + source*0.16);
+}
+
 float roundedBox(vec2 p, vec2 size, float radius) {
   vec2 q = abs(p) - size + radius;
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
@@ -1355,9 +1409,9 @@ void main() {
   if (IS_SCREEN) {
     float edge = roundedBox(vLocal.xy, uPhoneSize.xy, uPhoneSize.z);
     if (edge > 0.0) discard;
-    // Nothing is drawn here: the real phone on the page shows through.
+    // Seen from across the couch the phone is a luminous solid.
     if (edge < -uPhoneSize.w) {
-      outColor = vec4(0.0);
+      outColor = uTitle ? vec4(uGlow + 0.45,1.0) : vec4(0.0);
       return;
     }
   }
@@ -1384,6 +1438,10 @@ void main() {
     float inCone = smoothstep(-0.05, 0.55, dot(fromTv / max(coneDist, 1.0), uTvFacing));
     lit += uTvLight * inCone * 0.85 * smoothstep(0.15, 0.85, uNight) * 0.12 /
       (1.0 + coneDist * coneDist / (240.0 * 240.0));
+  }
+  if (uTitle) {
+    // Let the shaded wood and cloth fall all the way to black.
+    lit = max(lit - 0.037, vec3(0.0)) + phoneShaft(vWorld);
   }
   // Bright parts roll off instead of clipping to white.
   vec3 over = max(lit - 0.75, 0.0);

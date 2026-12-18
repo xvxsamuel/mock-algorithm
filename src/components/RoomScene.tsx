@@ -165,7 +165,6 @@ function RoomScene() {
   const [loadProgress, setLoadProgress] = useState(0);
   const [sceneLoaded, setSceneLoaded] = useState(false);
   const [entered, setEntered] = useState(false);
-  const [initialSunset, setInitialSunset] = useState(0);
   const [sessionId, setSessionId] = useState(0);
 
   // Hover/focus inspection of the 8 3D hut objects + 20 s anti-deadlock pause cap.
@@ -243,8 +242,12 @@ function RoomScene() {
   // Where the feed itself stood when it was last scrolled.
   const feedAt = useRef(0);
 
-  function handleStart(sunset: number) {
-    setInitialSunset(sunset);
+  function changeVolume(next: number) {
+    setVolume(next);
+    setVolumeShown(next);
+  }
+
+  function handleStart() {
     unlockSound();
     setEntered(true);
     if (preview) feed.end();
@@ -266,7 +269,6 @@ function RoomScene() {
   const handleRestart = useCallback(() => {
     resetFeed();
     resetStory();
-    setInitialSunset(0);
     scrolled.current = 0;
     feedAt.current = 0;
     setCue(NO_CUE);
@@ -357,7 +359,7 @@ function RoomScene() {
       heat: feed.ended ? 0 : room.heat,
       aside: false,
       logoReady,
-      initialSunset,
+      title: !entered,
       onProgress: setLoadProgress,
       onReady: () => {
         setLoadProgress(1);
@@ -717,10 +719,7 @@ function RoomScene() {
       {entered && (
         <RoomMenu
           volume={volume}
-          onVolume={(next) => {
-            setVolume(next);
-            setVolumeShown(next);
-          }}
+          onVolume={changeVolume}
           demo={run.mode === "demo"}
           onDemo={handleDemo}
           onTitle={handleTitle}
@@ -729,6 +728,10 @@ function RoomScene() {
       )}
 
       <LoadingScreen
+        volume={volume}
+        onVolume={changeVolume}
+        demo={run.mode === "demo"}
+        onDemo={handleDemo}
         progress={loadProgress}
         loaded={sceneLoaded}
         started={entered}

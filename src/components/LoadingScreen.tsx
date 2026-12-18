@@ -1,77 +1,27 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import wordmark from "../assets/wordmark.png";
-import {
-  createLandscape,
-  LANDSCAPE_HEIGHT,
-  LANDSCAPE_WIDTH,
-  paintSmoke,
-} from "../scene/landscape";
+import RoomSettings, { type RoomSettingsProps } from "./RoomSettings";
 import "./LoadingScreen.css";
 
 const BLOCKS = 12;
 const LOGO_TIMEOUT_MS = 1500;
 
-type LoadingScreenProps = {
-  /** Real loading progress, from 0 to 1. */
+type LoadingScreenProps = Omit<RoomSettingsProps, "inGame" | "onBack"> & {
   progress: number;
-  /** True once WebGL shaders and hut meshes finished compiling. */
   loaded: boolean;
-  /** True once the visitor clicked the start button (dismisses screen & unlocks audio). */
   started: boolean;
-  onLogoReady?: () => void;
-  onStart: (sunset: number) => void;
+  onLogoReady: () => void;
+  onStart: () => void;
 };
 
-/** Picking up the phone unlocks audio and hands the sunset to the room. */
 function LoadingScreen({
   progress,
   loaded,
   started,
   onLogoReady,
   onStart,
+  ...settings
 }: LoadingScreenProps) {
-  const skyRef = useRef<HTMLCanvasElement>(null);
-  const sunset = useRef(0);
-  useEffect(() => {
-    if (started) return;
-    sunset.current = 0;
-    const ctx = skyRef.current?.getContext("2d");
-    if (!ctx) return;
-    const landscape = createLandscape();
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let painting: HTMLCanvasElement | null = null;
-    let seconds = 0;
-    let previous = performance.now();
-    let request = 0;
-    const draw = (now: number) => {
-      const elapsed = now - previous;
-      if (!painting || elapsed >= 100 || still.matches) {
-        if (!still.matches) seconds += Math.min(elapsed, 250) / 1000;
-        previous = now;
-        // Hold the last sliver over the ridge even if the title is left idle.
-        sunset.current = 0.6 * (1 - Math.exp(-seconds / 32));
-        painting = landscape(sunset.current) ?? painting;
-        if (painting) {
-          ctx.drawImage(painting, 0, 0);
-          paintSmoke(ctx, seconds);
-          if (still.matches) return;
-        }
-      }
-      request = requestAnimationFrame(draw);
-    };
-    const resume = () => {
-      cancelAnimationFrame(request);
-      previous = performance.now();
-      request = requestAnimationFrame(draw);
-    };
-    still.addEventListener("change", resume);
-    resume();
-    return () => {
-      cancelAnimationFrame(request);
-      still.removeEventListener("change", resume);
-    };
-  }, [started]);
-
   const eyeRef = useRef<HTMLImageElement>(null);
   const onLogoReadyRef = useRef(onLogoReady);
   useEffect(() => {
@@ -122,39 +72,46 @@ function LoadingScreen({
     };
   }, []);
 
-  // Allow Enter or Space to pick up the phone once loaded
+  const [options, setOptions] = useState(false);
+  const controls = useRef<HTMLDivElement>(null);
+  const play = useRef<HTMLButtonElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!loaded || started) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Enter" || event.key === " ") {
+    if (options)
+      controls.current?.querySelector("input")?.focus({ preventScroll: true });
+    else play.current?.focus({ preventScroll: true });
+    const key = (event: KeyboardEvent) => {
+      if (options) {
+        if (event.key === "Escape") setOptions(false);
+        return;
+      }
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
         event.preventDefault();
-        onStart(sunset.current);
+        (document.activeElement === more.current
+          ? play
+          : more
+        ).current?.focus();
+      } else if (
+        (event.key === "Enter" || event.key === " ") &&
+        document.activeElement !== more.current
+      ) {
+        event.preventDefault();
+        play.current?.click();
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [loaded, started, onStart]);
-
-  const clamped = loaded ? 1 : Math.min(Math.max(progress, 0), 1);
-  const percent = Math.round(clamped * 100);
-  const filled = loaded
-    ? BLOCKS
-    : Math.min(BLOCKS - 1, Math.floor(clamped * BLOCKS + 1e-6));
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [options, loaded, started]);
+  const percent = Math.round(progress * 100);
+  const filled = Math.min(BLOCKS - 1, Math.floor(progress * BLOCKS));
 
   return (
     <div
-      className={started ? "loading is-ready" : "loading"}
-      role="status"
-      aria-live="polite"
+      className={`loading${started ? " is-ready" : ""}${loaded ? " is-loaded" : ""}`}
+      inert={started}
       aria-busy={!loaded}
     >
-      <canvas
-        className="loading-sky"
-        ref={skyRef}
-        width={LANDSCAPE_WIDTH}
-        height={LANDSCAPE_HEIGHT}
-        aria-hidden="true"
-      />
       <div className="loading-mast">
         <img
           ref={eyeRef}
@@ -169,56 +126,50 @@ function LoadingScreen({
         <h1 className="loading-title">
           <img src={wordmark} width={282} height={46} alt="It's For You" />
         </h1>
-      </div>
-      <div className="loading-actions">
-        {loaded ? (
-          <button
-            type="button"
-            className="loading-start"
-            onClick={() => onStart(sunset.current)}
-            autoFocus
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 16 16"
-              width="22"
-              height="22"
-              fill="currentColor"
-            >
-              <path
-                d="M5 0h6v1h1v14h-1v1H5v-1H4V1h1zm1 3v9h4V3zm1 10v1h2v-1zM1 4h1v1h1v1H1v4h2v1H2v1H1v-1H0V5h1zm14 0h-1v1h-1v1h2v4h-2v1h1v1h1v-1h1V5h-1z"
-                fillRule="evenodd"
-              />
-            </svg>
-            PICK UP THE PHONE
-          </button>
-        ) : (
-          <div className="loading-progress">
-            <div
-              className="loading-bar"
-              role="progressbar"
-              aria-label="Loading scene"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={percent}
-            >
-              <span className="loading-fill" aria-hidden="true">
-                {Array.from({ length: BLOCKS }, (_, i) => (
-                  <span
-                    key={i}
-                    className={
-                      i < filled ? "loading-block is-filled" : "loading-block"
-                    }
-                  />
-                ))}
-              </span>
+        <div className="loading-actions" ref={controls}>
+          {!loaded ? (
+            <div className="loading-progress">
+              <div
+                className="loading-bar"
+                role="progressbar"
+                aria-label="Loading scene"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={percent}
+              >
+                <span className="loading-fill" aria-hidden="true">
+                  {Array.from({ length: BLOCKS }, (_, i) => (
+                    <span
+                      key={i}
+                      className={
+                        i < filled ? "loading-block is-filled" : "loading-block"
+                      }
+                    />
+                  ))}
+                </span>
+              </div>
+              <p className="loading-text">{`Loading ${percent}%`}</p>
             </div>
-            <p className="loading-text">{`Loading ${percent}%`}</p>
-          </div>
-        )}
+          ) : options ? (
+            <RoomSettings {...settings} onBack={() => setOptions(false)} />
+          ) : (
+            <nav aria-label="Main menu">
+              <button
+                type="button"
+                className="loading-start"
+                ref={play}
+                onClick={onStart}
+              >
+                PLAY
+              </button>
+              <button type="button" ref={more} onClick={() => setOptions(true)}>
+                OPTIONS
+              </button>
+            </nav>
+          )}
+        </div>
       </div>
     </div>
   );
 }
-
 export default LoadingScreen;
