@@ -158,6 +158,10 @@ const SHELF = 534;
 const SHELF_DEPTH = 94;
 /** The candle that is lit on the shelf late in the run. */
 const CANDLE: Vec3 = [-150, SHELF, -D + 50];
+
+export function candleFlame(remaining: number): Vec3 {
+  return [CANDLE[0], CANDLE[1] + 15 + 41 * remaining, CANDLE[2]];
+}
 /** The brass scale on the side table right of the TV: its foot. */
 const SCALE_AT: Vec3 = [815, 188, -765];
 /** How far the scale's beam tips at a full lean. Big enough that a small
@@ -3265,7 +3269,7 @@ function buildStoryProps(mesh: Mesh, state: PropsState): void {
     const wax = 5 + 41 * state.candle;
     addDrum(mesh, [cx, cy, cz], wax, 9, 9, plain([0.9, 0.84, 0.68]));
     if (state.candle > 0) {
-      addEllipsoid(mesh, [cx, cy + wax + 10, cz], [4.5, 10, 4.5], {
+      addEllipsoid(mesh, candleFlame(state.candle), [4.5, 10, 4.5], {
         color: [2.2, 1.4, 0.45],
         material: MATERIAL.led,
         extra: [0, 0],

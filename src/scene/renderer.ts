@@ -8,6 +8,7 @@ import {
   buildHut,
   buildProps,
   buildTv,
+  candleFlame,
   type PropsState,
 } from "./hut";
 import { createLandscape, sunsetTint } from "./landscape";
@@ -946,8 +947,15 @@ function createRendererHandle(
     const flame = title ? 0.06 : clamp(frame.fire, 0, 1);
     const flicker = 1 + 0.02 * Math.sin(frame.time * 1.3);
     const fire = scale(FIRE, flame * flicker);
+    const wick = candleFlame(frame.props.candle);
+    // Keep the flame visible against the darkening wall until it goes out.
+    const candle = title
+      ? 0
+      : smoothstep(0, 0.04, frame.props.candle) *
+        smoothstep(0.06, 0.48, decay) *
+        (1 + 1.8 * gloom);
     // More dust hangs in the air as the hut goes. Moonlight shows less of it.
-    const haze = lerp(0.0016, 0.002, decay) * lerp(1, 0.4, light.night);
+    const haze = lerp(0.0016, 0.002, decay) * lerp(1, 0.26, light.night);
 
     /** Tells one of the hut's programs all about this frame. The program
         has to be in use. */
@@ -995,6 +1003,7 @@ function createRendererHandle(
       inputs.vector("uFireAt", FIRE_AT);
       inputs.vector("uFire", fire);
       inputs.number("uFlame", flame);
+      inputs.four("uCandle", ...wick, candle);
       inputs.number("uHaze", haze);
       inputs.number("uTime", frame.time);
     };
@@ -1078,29 +1087,19 @@ function createRendererHandle(
     const gone = smoothstep(0.15, 1, decay);
     const mono =
       smoothstep(0.08, 1, frame.sunset) * 0.21 +
-      smoothstep(0.3, 1, decay) * 0.34;
+      smoothstep(0.3, 1, decay) * 0.09;
     const tick = Math.floor(frame.time * 5) % 1000;
     inkInputs.int("uScene", 0);
-    // Enough shades that light and shadow fall off in small steps, not in
-    // big flat clumps.
-    inkInputs.number("uLevels", lerp(18, 10, gone));
-    // Dots only near the edge between two steps at first, so that little
-    // of the pattern slides over the hut as you look around. A ruined hut
-    // is dotted all over, like a bad signal.
-    inkInputs.number("uSpread", title ? 0.8 : lerp(0.4, 1, gone));
+    // More steps in dim light keep the falloff smooth without a veil of dots.
+    inkInputs.number("uLevels", lerp(18, 30, gone));
+    inkInputs.number("uSpread", title ? 0.8 : lerp(0.4, 0.14, gone));
     inkInputs.number("uMono", mono);
     inkInputs.vector("uInk", INK);
     inkInputs.vector("uPaper", PAPER);
-    inkInputs.number("uVignette", title ? 0.92 : lerp(0.44, 0.65, gone));
+    inkInputs.number("uVignette", title ? 0.92 : lerp(0.44, 0.52, gone));
     inkInputs.number("uGrime", gone);
-    // The dots keep their neat pattern while the hut is cosy. Later they
-    // are knocked out of it, for a dirtier picture. They never move: dots
-    // that jumped about made the dark walls flicker.
-    inkInputs.number("uGrain", 0.3 * smoothstep(0.25, 1, decay));
-    inkInputs.number(
-      "uLift",
-      frame.gamma * lerp(2, 1.35, smoothstep(0.3, 0.9, decay)),
-    );
+    inkInputs.number("uGrain", 0.04 * gone);
+    inkInputs.number("uLift", 2 * frame.gamma);
     inkInputs.number("uBloom", title ? 0.8 : lerp(0.48, 0.42, gone));
     inkInputs.number("uSeverity", currentSeverity);
     inkInputs.number("uNight", light.night);
