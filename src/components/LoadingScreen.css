@@ -54,7 +54,7 @@
   gap: clamp(10px, 2.4dvh, 28px);
 }
 .loading-emblem {
-  width: min(100%, 46dvh);
+  width: min(85%, 39dvh);
   display: grid;
   place-items: center;
 }
@@ -203,13 +203,13 @@
     min-height: 110px;
   }
   .loading-emblem {
-    width: min(100%, 31dvh);
+    width: min(85%, 26.5dvh);
   }
   .loading-mast:has(.room-menu-settings) {
     top: 69%;
   }
   .loading-mast:has(.room-menu-settings) .loading-emblem {
-    width: min(100%, 26dvh);
+    width: min(85%, 23dvh);
   }
 }
 @media (max-height: 520px) {

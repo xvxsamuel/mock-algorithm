@@ -91,11 +91,21 @@ const SHOTS: [number, Vec3][] = [
 /** Seconds from power-on. The screen, face, dust and spill share this light. */
 function titleLight(seconds: number): Vec3 {
   if (seconds < 0) return [0, 0, 0];
-  const loop = seconds % SHOTS[SHOTS.length - 1][0];
+  // Hold the first blue reveal. After that the cuts keep coming,
+  // even when the menu has been idle for a long time.
+  const cuts = seconds + 0.38 * Math.max(0, seconds - 0.83);
+  const loop = cuts % SHOTS[SHOTS.length - 1][0];
   const index = SHOTS.findIndex(([end]) => loop < end);
   const [end, color] = SHOTS[index];
   const next = SHOTS[(index + 1) % SHOTS.length][1];
-  const tint = mix(color, next, smoothstep(end - 0.11, end, loop));
+  const tint = mix(color, next, smoothstep(end - 0.13, end, loop));
+  // A second, quieter colour change within each hold, like movement
+  // inside a clip. Keep the light on the face and the glass in sync.
+  const spill = SHOTS[(index + 4) % SHOTS.length][1];
+  const pulse =
+    0.22 *
+    smoothstep(0.6, 1, seconds) *
+    (0.5 + 0.5 * Math.sin(seconds * 22.4 + Math.sin(seconds * 7.3)));
 
   // One cold flare, a brief sag, then the smaller changes in exposure
   // within a shot. The screen never blinks back to black.
@@ -106,9 +116,9 @@ function titleLight(seconds: number): Vec3 {
       0.41 * smoothstep(0.15, 0.29, seconds));
   const flicker =
     1 +
-    0.1 * Math.sin(seconds * 12.7) +
+    0.13 * Math.sin(seconds * 12.7) +
     0.055 * Math.sin(seconds * 29.3 + Math.sin(seconds * 5.2));
-  return scale(tint, wake * flicker);
+  return scale(mix(tint, spill, pulse), wake * flicker);
 }
 
 // Hold black, let the cabin emerge, then switch on the phone. Leave the
