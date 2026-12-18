@@ -8,8 +8,8 @@ import { VIDEOS, type Video, type VideoAbout } from "./videos";
 
 /*
  * The real clip library. On the exhibition laptop, `public/media/library.json`
- * lists the clips the video pipeline prepared. That folder is git-ignored, so
- * the public site never has it and plays the mock cards.
+ * lists the clips the video pipeline prepared. The hosted copy may be
+ * older and lack descriptions. Both libraries use the same checks.
  *
  * A clip in the list is one of two things:
  * - a new video for the feed, which brings its own topic and intensity;
@@ -24,6 +24,9 @@ import { VIDEOS, type Video, type VideoAbout } from "./videos";
 /** What a real clip puts in place of a scripted card's own fields. */
 export type StandIn = {
   mediaUrl: string;
+  sponsorName?: string;
+  adKind?: Video["adKind"];
+  adFormat?: string;
   posterUrl?: string;
   durationSec?: number;
   creator?: string;
@@ -282,6 +285,7 @@ function newVideoOf(row: Row, id: string, facts: StandIn): Video | string {
   if (flagOf(row, "commentBait")) video.commentBait = true;
   if (flagOf(row, "aiGenerated")) video.aiGenerated = true;
   const about = aboutOf(row);
+  if (about !== undefined && about.fit < 0.6) return "no matching story step";
   if (about !== undefined) video.about = about;
   return video;
 }
@@ -292,8 +296,18 @@ export function dressed(
   standIns: ReadonlyMap<string, StandIn>,
 ): Video {
   if (video.mediaUrl !== undefined) return video;
-  const standIn = standIns.get(video.id);
-  return standIn === undefined ? video : { ...video, ...standIn };
+  const clip = standIns.get(video.id);
+  if (clip === undefined) return video;
+  // Don't attribute a fictional slogan, soundtrack or likes to a real post.
+  return {
+    ...video,
+    creator: clip.creator ?? video.id,
+    caption: clip.caption ?? "",
+    overlay: clip.overlay ?? "",
+    sound: clip.sound,
+    likes: clip.likes ?? 0,
+    ...clip,
+  };
 }
 
 /**
@@ -322,6 +336,18 @@ export function parseLibrary(json: unknown, base: string): Library {
       problems.push(`${name}: needs an id and a file inside the media folder`);
       return;
     }
+    // Older exports include rejected posts with tags but no description.
+    // They must never get as far as ranking, including on a sparse topic.
+    if (
+      Array.isArray(row.tags) &&
+      (row.tags.includes("care:off-topic") ||
+        row.tags.includes("care:ask-first"))
+    )
+      return;
+    if (taken.has(id)) {
+      problems.push(`${name}: this id is already used`);
+      return;
+    }
     const facts = standInOf(row, mediaUrl, base);
     const replaces = textOf(row, "replaces");
     if (replaces !== undefined) {
@@ -329,11 +355,25 @@ export function parseLibrary(json: unknown, base: string): Library {
         problems.push(`${name}: ${replaces} already has a stand-in`);
         return;
       }
+      if (replaces.startsWith("ad-")) {
+        const sponsor = textOf(row, "sponsor");
+        if (sponsor === undefined) {
+          problems.push(`${name}: ad is missing its sponsor`);
+          return;
+        }
+        facts.sponsorName = sponsor;
+        facts.adKind = row.adKind === "brand" ? "brand" : "creator";
+        if (Array.isArray(row.tags)) {
+          for (const tag of row.tags) {
+            if (typeof tag === "string" && tag.startsWith("format:")) {
+              facts.adFormat = tag.slice("format:".length);
+              break;
+            }
+          }
+        }
+      }
+      taken.add(id);
       standIns.set(replaces, facts);
-      return;
-    }
-    if (taken.has(id)) {
-      problems.push(`${name}: this id is already used`);
       return;
     }
     const video = newVideoOf(row, id, facts);

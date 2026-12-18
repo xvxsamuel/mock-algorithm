@@ -35,6 +35,12 @@ export type Video = {
   mediaUrl?: string;
   /** A real clip: the still shown before it plays. */
   posterUrl?: string;
+  /** Brand disclosed by the source post. Auction prices are simulated. */
+  sponsorName?: string;
+  /** A brand's own commercial or a creator's disclosed partnership. */
+  adKind?: "brand" | "creator";
+  /** Format seen in the sponsored clip, such as a skit or tutorial. */
+  adFormat?: string;
   /** A real clip: what the content model read in it. Mock cards use scans.ts. */
   scan?: VideoScan;
   /** A described clip: what was seen in it (library.ts). */
