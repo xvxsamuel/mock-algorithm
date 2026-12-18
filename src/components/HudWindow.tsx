@@ -1,29 +1,33 @@
 import type { ReactNode } from "react";
 
 type HudWindowProps = {
-  /** The name plate on the frame's top edge, as a noun. */
+  /** Burnt small into the board's top: what the board is, as a noun. */
   name: string;
-  /** A second plate on the right: a count or a step. */
+  /** Beside the name: a count or a step. */
   end?: string;
-  /** Red frame: the one thing that just happened. */
+  /** Red: the one thing that is being done to you now. */
   hot?: boolean;
-  /** Cyan plate: something it learned. */
+  /** Cyan: something it learned. */
   learned?: boolean;
+  /** It shows more when you point at it or tab to it. */
+  expands?: boolean;
   label: string;
   className?: string;
   children: ReactNode;
 };
 
 /**
- * A game window: a muted frame with rivets in the corners and a name
- * plate on its top edge. Quiet by default, so what is inside leads; red
- * only for the thing that just happened.
+ * A board from the hut's own wood, nailed together and held up by the
+ * goop that grows out of the room (ScanLayer draws that). Quiet by
+ * default, so what is on it leads; red only for the thing that just
+ * happened.
  */
 function HudWindow({
   name,
   end,
   hot = false,
   learned = false,
+  expands = false,
   label,
   className,
   children,
@@ -31,12 +35,19 @@ function HudWindow({
   const classes = ["hud-win"];
   if (hot) classes.push("is-hot");
   if (learned) classes.push("is-learned");
+  if (expands) classes.push("can-open");
   if (className) classes.push(className);
   return (
-    <section className={classes.join(" ")} aria-label={label}>
-      <i className="hud-rivets" aria-hidden="true" />
-      <span className="hud-plate">{name}</span>
-      {end && <span className="hud-plate is-end">{end}</span>}
+    <section
+      className={classes.join(" ")}
+      aria-label={label}
+      tabIndex={expands ? 0 : undefined}
+    >
+      <i className="hud-nails" aria-hidden="true" />
+      <p className="hud-stamp">
+        <span>{name}</span>
+        {end && <small>{end}</small>}
+      </p>
       {children}
     </section>
   );

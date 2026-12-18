@@ -1,8 +1,10 @@
 import type { Category } from "./categories";
+import type { VideoScan } from "./scans";
 
 /**
- * A fake short-form video. There is no real video file: the emoji, overlay
- * text and category colors stand in for it.
+ * A short-form video in the feed. The ones in this file are fake, with no
+ * video file: the emoji, overlay text and category colors stand in for it.
+ * A real clip from the exhibition library (library.ts) has `mediaUrl`.
  */
 export type Video = {
   id: string;
@@ -29,10 +31,12 @@ export type Video = {
   commentBait?: boolean;
   /** Escalation tier (0 = comfort/neutral -> 3 = extreme/uncanny). */
   tier?: 0 | 1 | 2 | 3;
-  /** Optional local exhibition MP4 path (relative to BASE_URL). */
+  /** A real clip: the address of its video file. */
   mediaUrl?: string;
-  /** Optional local exhibition poster WebP path (relative to BASE_URL). */
+  /** A real clip: the still shown before it plays. */
   posterUrl?: string;
+  /** A real clip: what the content model read in it. Mock cards use scans.ts. */
+  scan?: VideoScan;
 };
 
 const BASE_VIDEOS: readonly Video[] = [

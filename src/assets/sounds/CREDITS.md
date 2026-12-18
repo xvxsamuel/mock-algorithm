@@ -2,18 +2,19 @@
 
 Every sound here is cut from a recording that its author gave to the
 public domain ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/))
-on [Freesound](https://freesound.org). CC0 asks for no credit; the list
-is here so each sound can be traced and swapped.
+on [Freesound](https://freesound.org) or [BigSoundBank](https://bigsoundbank.com).
+CC0 asks for no credit; the list is here so each sound can be traced
+and swapped.
 
 This file is written by `scripts/sound-pipeline/build.py`, which also
 says which piece of each recording is used.
 
 - `bed-fire`: [fire small in antique wood stove in log cabin4 close.flac](https://freesound.org/s/635542/) by kyles
-- `bed-birds`: [Forest_Summer_Day_Quiet_Calm_Birds_Insects_Atmo_Nowind_Finland_June_Warm.wav](https://freesound.org/s/613995/) by Villehardt
+- `bed-birds`: [Forest, France #3](https://bigsoundbank.com/forest-france-3-s2684.html) by Joseph Sardin
 - `bed-wind`, `bed-whistle`: [Wind howling, Wind whispering, Wind whistles through my door](https://freesound.org/s/728737/) by Borgory
 - `bed-rumble`: [Interior | Fireplace | Wind in chimney](https://freesound.org/s/872557/) by Anya_Media
 - `bed-hum`: [Analog video hum 2](https://freesound.org/s/799662/) by LukaCafuka
-- `tick-1`, `tick-2`, `tick-3`, `tock-1`, `tock-2`, `tock-3`: [German Clock Tic-Toc.wav](https://freesound.org/s/453159/) by canoeCG
+- `tick-1`, `tick-2`, `tick-3`, `tick-4`, `tick-5`, `tick-6`, `tick-7`, `tick-8`, `tock-1`, `tock-2`, `tock-3`, `tock-4`, `tock-5`, `tock-6`, `tock-7`, `tock-8`: [Foley_Object_Clock_Old_Tick_Sequence_Stereo](https://freesound.org/s/790019/) by Nox_Sound
 - `pickup`: [Picking up cellphone from table](https://freesound.org/s/687140/) by khenshom
 - `paper-1`: [PaperSlide.wav](https://freesound.org/s/464302/) by eyesonlegs
 - `paper-2`, `paper-3`, `paper-4`: [slipping paper under a door or anywhere.WAV](https://freesound.org/s/118617/) by krb21

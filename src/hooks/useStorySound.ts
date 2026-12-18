@@ -198,7 +198,7 @@ export function useStorySound(story: StoryState, scene: Scene): void {
     ? 0.03
     : clamp(
         Math.min(
-          0.12 + 0.88 * room.candle,
+          0.12 + 0.88 * room.fire,
           1 - 0.9 * smoothstep(0.1, 0.9, room.darkness),
         ),
         0.03,

@@ -25,6 +25,15 @@
   text-shadow: 0 2px 6px rgb(0 0 0 / 0.85);
 }
 
+/* A real clip's caption can run long: two lines, like the apps show it. */
+.card.has-media .card-caption {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
 .card-art {
   position: absolute;
   top: 46%;

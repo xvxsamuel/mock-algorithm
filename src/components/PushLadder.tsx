@@ -42,8 +42,8 @@ function topOf(step: number): number {
  * The rabbit hole: a funnel that gets narrower with every step down. You
  * stand on the rim until a step has held you, then drop into that band.
  * One step is picked out with a ring, an arrow and a line down to the box
- * under the funnel, which says what that step's videos tell you and what
- * is happening with them. The step being tried on you fills up like a
+ * under the funnel, which quotes what that step's videos tell you. What is
+ * happening with them is said once, when it changes. The step being tried on you fills up like a
  * glass while you watch; a step you did not stay on gets crossed out.
  */
 function PushLadder({ profile }: { profile: ProfileState }) {
@@ -94,7 +94,12 @@ function PushLadder({ profile }: { profile: ProfileState }) {
             : "You stayed on these videos, so you went down to this step.";
 
   return (
-    <HudWindow name="RABBIT HOLE" label="The rabbit hole" className="hud-hole">
+    <HudWindow
+      name="RABBIT HOLE"
+      expands
+      label="The rabbit hole"
+      className="hud-hole"
+    >
       <svg
         className="hud-funnel"
         viewBox={`${-SIDE} 0 ${WIDTH + SIDE * 2} ${height}`}
@@ -170,9 +175,12 @@ function PushLadder({ profile }: { profile: ProfileState }) {
           <span className="hud-step-chip">STEP {focus + 1}</span>
           <span className="hud-step-state">{STATE_LABEL[state]}</span>
         </p>
-        <span className="hud-k">WHAT THE VIDEOS SAY</span>
         <strong className="hud-title">{rungs[focus].title}</strong>
-        <p className="hud-next">{line}</p>
+        {/* Said once when the step changes, then folded away until you
+            point at the board. */}
+        <p key={`${focus} ${state}`} className="hud-next hud-once">
+          {line}
+        </p>
       </div>
     </HudWindow>
   );

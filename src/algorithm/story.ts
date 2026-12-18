@@ -1,6 +1,15 @@
+import type { OrganicCategory } from "../data/categories";
+import { OUTCOME_CASES, RULES_CASE, STORY_CASES } from "../data/outcomes";
+import {
+  CASE_FILES,
+  LADDERS,
+  SIDES_TEST,
+  type CaseFile,
+  type Side,
+} from "../data/politics";
 import type { Video } from "../data/videos";
-import { LADDERS, SIDES_TEST, type Side } from "../data/politics";
 import { GRAMS_PER_MINUTE } from "../data/world";
+import type { PersonaId } from "./reflection";
 
 /*
  * Canonical Hybrid Arc Engine ("It's For You").
@@ -83,7 +92,8 @@ export type Run = {
   videos: number;
   /** Legacy stepMs approximation for smooth fallbacks. */
   stepMs: number;
-  /** Cards the TV's CASE FILES segment shows (indexes into CASE_FILES). */
+  /** Political cards the TV's CASE FILES segment can show (indexes into
+      CASE_FILES). The run's own cards come on top: see caseFilesFor. */
   cases: readonly number[];
 };
 
@@ -100,7 +110,7 @@ export const EXHIBITION: Run = {
   expSeq: ["A", "B", "B", "A", "A", "B"],
   videos: 38,
   stepMs: 12_600,
-  cases: [0, 1, 2, 3, 4, 5],
+  cases: [0, 6, 2, 1, 3, 4, 5],
 };
 
 /** Alias retained for existing imports. */
@@ -119,7 +129,7 @@ export const DEMO: Run = {
   expSeq: ["A", "B", "B", "A"],
   videos: 14,
   stepMs: 12_800,
-  cases: [0, 2],
+  cases: [0, 6],
 };
 
 /** The run the page was opened for: `?demo` anywhere in the query. */
@@ -187,12 +197,23 @@ export function sideOf(watch: WatchOf): Side | null {
 
 /**
  * How dark the hut is, 0 (a sunny afternoon) to 1 (one candle left).
- * Driven smoothly by arcProgress + political rung depth held.
+ * Driven smoothly by arcProgress, the political step you hold (`pushHeld`,
+ * -1 to 4) and how deep you are in your own topic (`storyHeld`, -1 to 3).
+ * The deep end of an ordinary topic darkens the hut too, though less than
+ * the political ladder: its last step counts like the third political one.
  */
-export function darknessOf(arcProgress: number, pushHeld: number): number {
+export function darknessOf(
+  arcProgress: number,
+  pushHeld: number,
+  storyHeld = -1,
+): number {
   const through = clamp01(arcProgress);
   const floor = 0.42 * through ** 1.5;
-  const pushed = 0.5 * (Math.max(pushHeld, 0) / 4) ** 1.25;
+  const depth = Math.max(
+    Math.max(pushHeld, 0) / 4,
+    storyHeld >= 2 ? 0.3 * (storyHeld - 1) : 0,
+  );
+  const pushed = 0.5 * depth ** 1.25;
   return Math.min(floor + pushed * Math.min(through * 1.4, 1), 1);
 }
 
@@ -202,22 +223,58 @@ const TV_STEPS = [0.1, 0.25, 0.45, 0.7, 1] as const;
 /** How far it may creep towards the next step while still testing it. */
 const TV_LEAN = 0.4;
 
+/** How far the TV leans in for your own topic's last two steps: less than
+    one political step, so it is felt before it is noticed. */
+const TV_STORY_LEAN = [0, 0, 0.04, 0.08] as const;
+
 /**
  * Where the TV stands: at the last step it confirmed, plus a creep of up to
  * 40% towards the step it is testing (`lean`, 0..1). It only takes the full
- * step once the test confirms.
+ * step once the test confirms. Deep in your own topic (`storyHeld`, -1 to 3)
+ * it has already leaned in a little.
  */
-export function tvShareOf(pushHeld: number, lean = 0): number {
+export function tvShareOf(pushHeld: number, lean = 0, storyHeld = -1): number {
   const at =
     pushHeld < 0 ? 0 : TV_STEPS[Math.min(pushHeld, TV_STEPS.length - 1)];
   const next = TV_STEPS[Math.min(pushHeld + 1, TV_STEPS.length - 1)];
-  return at + (next - at) * TV_LEAN * Math.min(Math.max(lean, 0), 1);
+  const pushed = at + (next - at) * TV_LEAN * Math.min(Math.max(lean, 0), 1);
+  const story =
+    TV_STORY_LEAN[Math.min(Math.max(storyHeld, 0), TV_STORY_LEAN.length - 1)];
+  return Math.max(pushed, story);
 }
 
 /** How many push steps the TV has fully taken (0 to 5) when it stands at
     `share`. The creep towards a step still being tested does not count. */
 export function tvStepsTaken(share: number): number {
   return TV_STEPS.filter((step) => share >= step - 1e-6).length;
+}
+
+/** Most cards the TV's CASE FILES segment goes round. */
+const MAX_CASES = 6;
+
+/**
+ * The real cases the TV ends on, picked for this run. It starts with the
+ * hole you went down: the political cases if you held a step of that
+ * ladder, your own topic's case if you reached its third step. Then what
+ * the feed made of you, the cases you did not go down, and last the rules
+ * being written about all of it.
+ */
+export function caseFilesFor(
+  run: Run,
+  pushHeld: number,
+  story: { topic: OrganicCategory; held: number } | null,
+  persona: PersonaId | null,
+): readonly CaseFile[] {
+  const political = run.cases.map((index) => CASE_FILES[index]);
+  const own =
+    story !== null && story.held >= 2 ? [STORY_CASES[story.topic]] : [];
+  const outcome = persona === null ? [] : [OUTCOME_CASES[persona]];
+  // Its first step is a view most people share: only a step past it counts.
+  const taken = pushHeld >= 1;
+  const first = taken ? [...political.slice(0, 2), ...own] : own;
+  const rest = taken ? political.slice(2) : political;
+  const cards = [...first, ...outcome, ...rest].slice(0, MAX_CASES - 1);
+  return [...cards, RULES_CASE];
 }
 
 /** How much of the fire/candle reserve is left: 1 at start, 0.04 near end, 0 when ended. */

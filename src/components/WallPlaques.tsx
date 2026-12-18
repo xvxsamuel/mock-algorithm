@@ -42,17 +42,17 @@ const MARKS: Record<RoomMarkAnchor, MarkSpec> = {
   scale: {
     at: [815, 268, -765],
     size: [130, 180],
-    label: "The scales: money earned from you",
+    label: "The scales: what the feed is testing on you",
   },
   door: {
     at: [830, 60, -300],
     size: [260, 140],
-    label: "The door: how likely you are to leave",
+    label: "The door: what advertisers paid to reach you",
   },
   body: {
     at: [EYE[0], 265, 240],
     size: [180, 130],
-    label: "Your hands: CO2 from scrolling",
+    label: "Your hands: how likely you are to put the phone down",
   },
 };
 

@@ -1,0 +1,216 @@
+/* The one button in the corner of the room, and the plank it opens (the
+   plank itself is .hud-win, from Scan.css). Flat, no blur, stepped motion,
+   like the boards. */
+.room-menu {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 40;
+  display: grid;
+  justify-items: end;
+  gap: 12px;
+  font-family: var(--font-pixel);
+  letter-spacing: 0.12em;
+  color: var(--scan-text, #f6eedc);
+}
+
+.room-menu button {
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.room-menu-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 11px 6px;
+  border: 0;
+  background: rgb(25 16 15 / 0.78);
+  box-shadow: inset 0 0 0 2px #4f2d1c;
+  color: #a8927a;
+  font-size: 13px;
+}
+
+.room-menu-toggle:hover,
+.room-menu-toggle:focus-visible,
+.room-menu-toggle[aria-expanded="true"] {
+  box-shadow: inset 0 0 0 2px #833421;
+  color: #f4c992;
+  outline: none;
+}
+
+/* Three bars, drawn in whole pixels. */
+.room-menu-bars {
+  width: 12px;
+  height: 10px;
+  background:
+    linear-gradient(currentColor 0 0) 0 0 / 100% 2px no-repeat,
+    linear-gradient(currentColor 0 0) 0 4px / 100% 2px no-repeat,
+    linear-gradient(currentColor 0 0) 0 8px / 100% 2px no-repeat;
+}
+
+.room-menu-panel {
+  width: 268px;
+  animation: room-menu-in 160ms steps(3) both;
+}
+
+@keyframes room-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+.room-menu-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A line of the menu: cut into the wood, lit when you point at it. */
+.room-menu-list button,
+.room-menu-back {
+  width: 100%;
+  padding: 11px 12px 9px;
+  border: 0;
+  background: var(--plank-pit, #150c08);
+  box-shadow: inset 0 3px 0 #0a0503;
+  color: var(--scan-text, #f6eedc);
+  font-size: 15px;
+  text-align: left;
+}
+
+.room-menu-list button:hover,
+.room-menu-list button:focus-visible,
+.room-menu-back:hover,
+.room-menu-back:focus-visible,
+.room-menu-switch:hover,
+.room-menu-switch:focus-visible {
+  outline: 3px solid var(--scan-cyan, #25f4ee);
+  outline-offset: -3px;
+  color: var(--scan-cyan, #25f4ee);
+}
+
+.room-menu-settings {
+  display: grid;
+  gap: 14px;
+}
+
+.room-menu-title {
+  margin: 0;
+  color: var(--scan-tan, #dcc8a3);
+  font-size: 12px;
+  letter-spacing: 0.2em;
+}
+
+.room-menu-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px 10px;
+  font-size: 14px;
+}
+
+.room-menu-row small {
+  color: var(--scan-dim, #a08a6c);
+  font-size: 12px;
+}
+
+.room-menu-row output {
+  color: var(--scan-cyan, #25f4ee);
+}
+
+/* The slider: a groove in the wood, filled up to the volume. */
+.room-menu-row input[type="range"] {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+}
+
+.room-menu-row input[type="range"]::-webkit-slider-runnable-track {
+  height: 12px;
+  background:
+    linear-gradient(var(--scan-cyan, #25f4ee) 0 0) 0 0 / var(--fill) 100%
+      no-repeat,
+    var(--plank-pit, #150c08);
+  box-shadow: inset 0 3px 0 #0a0503;
+}
+
+.room-menu-row input[type="range"]::-moz-range-track {
+  height: 12px;
+  background: var(--plank-pit, #150c08);
+  box-shadow: inset 0 3px 0 #0a0503;
+}
+
+.room-menu-row input[type="range"]::-moz-range-progress {
+  height: 12px;
+  background: var(--scan-cyan, #25f4ee);
+}
+
+.room-menu-row input[type="range"]::-webkit-slider-thumb {
+  width: 12px;
+  height: 22px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: 0;
+  background: var(--scan-text, #f6eedc);
+  box-shadow: 0 0 0 2px var(--scan-ink, #050302);
+  appearance: none;
+}
+
+.room-menu-row input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 22px;
+  border: 0;
+  border-radius: 0;
+  background: var(--scan-text, #f6eedc);
+  box-shadow: 0 0 0 2px var(--scan-ink, #050302);
+}
+
+.room-menu-row input[type="range"]:focus-visible {
+  outline: 3px solid var(--scan-cyan, #25f4ee);
+  outline-offset: 2px;
+}
+
+.room-menu-switch {
+  min-width: 56px;
+  padding: 6px 8px 5px;
+  border: 0;
+  background: var(--plank-pit, #150c08);
+  box-shadow: inset 0 3px 0 #0a0503;
+  color: var(--scan-dim, #a08a6c);
+  font-size: 13px;
+}
+
+.room-menu-switch[aria-checked="true"] {
+  background: var(--scan-cyan, #25f4ee);
+  box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.3);
+  color: var(--scan-ink, #050302);
+}
+
+.room-menu-note {
+  grid-column: 1 / -1;
+}
+
+.room-menu-back {
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-menu-panel {
+    animation: none;
+  }
+}
+
+.room-menu-switch[aria-checked="true"]:hover,
+.room-menu-switch[aria-checked="true"]:focus-visible {
+  outline-color: var(--scan-text, #f6eedc);
+  color: var(--scan-ink, #050302);
+}
