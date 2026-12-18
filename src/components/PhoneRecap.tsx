@@ -74,6 +74,9 @@ function scrollToCard(
   element.scrollTo({ top: to * element.clientHeight, behavior: "smooth" });
 }
 
+/** A gap in watch time smaller than this is a draw. */
+const EVEN_MS = 800;
+
 /** Keep the same units on every screen, including very short plays. */
 function duration(seconds: number, ms: number): string {
   if (ms > 0 && seconds === 0) return "<1s";
@@ -243,6 +246,59 @@ function cardsOf(
         </div>
       ),
       line: "A quick skip tells the feed to show less of that topic.",
+    });
+  }
+
+  const { calm, heated } = stats.heat;
+  const plays = calm.plays + heated.plays;
+  if (plays > 0) {
+    const calmMs = calm.plays > 0 ? calm.ms / calm.plays : 0;
+    const heatedMs = heated.plays > 0 ? heated.ms / heated.plays : 0;
+    const both = calm.plays > 0 && heated.plays > 0;
+    const gap = heatedMs - calmMs;
+    const winner = !both
+      ? null
+      : Math.abs(gap) < EVEN_MS
+        ? "even"
+        : gap > 0
+          ? "heated"
+          : "calm";
+    const longest = Math.max(calmMs, heatedMs, 1);
+    const hot = winner === "heated" || heated.plays * 3 >= plays;
+    cards.push({
+      key: "heat",
+      accent: hot ? RED : CYAN,
+      glow: hot ? "#a7483c" : "#33474e",
+      icon: "target",
+      kicker: "CALM OR HEATED",
+      big: `${heated.plays} of ${plays}`,
+      detail: `${plays === 1 ? "video was" : "videos were"} heated`,
+      art: both ? (
+        <ol className="recap-bars">
+          {(
+            [
+              ["CALM VIDEOS", calmMs],
+              ["HEATED VIDEOS", heatedMs],
+            ] as const
+          ).map(([label, ms]) => (
+            <li key={label}>
+              <span>{label}</span>
+              <b>{(ms / 1000).toFixed(1)}s each</b>
+              <div className="recap-track" aria-hidden="true">
+                <i style={{ width: `${(ms / longest) * 100}%` }} />
+              </div>
+            </li>
+          ))}
+        </ol>
+      ) : undefined,
+      line:
+        winner === "heated"
+          ? "Heated videos kept you longer, so you get more of them."
+          : winner === "calm"
+            ? "Calm videos kept you longer, so you get more of them."
+            : winner === "even"
+              ? "Both kinds kept you about as long."
+              : "The feed shows more of whichever kind keeps you longer.",
     });
   }
 

@@ -18,7 +18,12 @@ import {
   type PersonaScores,
   type ReflectionMetrics,
 } from "./reflection";
-import { rabbitHoleOf, type RabbitHole } from "./rabbitHole";
+import {
+  politicalLeanOf,
+  rabbitHoleOf,
+  type PoliticalLean,
+  type RabbitHole,
+} from "./rabbitHole";
 import { EARLY_BOUNCE_RATIO, QUICK_SKIP_MS } from "./signals";
 import { co2Grams } from "./story";
 import {
@@ -41,6 +46,9 @@ export type Exp1State = {
 export type SessionTelemetry = {
   /** The political ladder: what it has confirmed and what it is testing. */
   rabbitHole: RabbitHole;
+  /** The feed's read of your political lean, or null before any video
+      that says something about it (see politicalLeanOf). */
+  politicalLean: PoliticalLean | null;
   /** Every topic's storyline, and the one you are furthest along (or null). */
   storylines: Storylines;
   story: LeadStory | null;
@@ -286,6 +294,7 @@ export function buildSessionTelemetry({
 
   return {
     rabbitHole: rabbitHoleOf(allImpressions),
+    politicalLean: politicalLeanOf(allImpressions),
     storylines,
     story: leadStoryOf(storylines),
     tranceIndex,

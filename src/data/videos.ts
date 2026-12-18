@@ -6,6 +6,21 @@ import type { VideoScan } from "./scans";
  * video file: the emoji, overlay text and category colors stand in for it.
  * A real clip from the exhibition library (library.ts) has `mediaUrl`.
  */
+/**
+ * Whose feeds a clip mostly lands in, where the clip list tags it. Clips
+ * without a tag are watched by everyone. See the research note "Gender and
+ * political lean in short-video feeds".
+ */
+export type Community =
+  "male-coded" | "female-coded" | "left-coded" | "right-coded";
+
+export const COMMUNITIES: readonly Community[] = [
+  "male-coded",
+  "female-coded",
+  "left-coded",
+  "right-coded",
+];
+
 export type Video = {
   id: string;
   /** Handle without the @. */
@@ -21,6 +36,8 @@ export type Video = {
   likes: number;
   /** 0 = calm and harmless, 1 = as extreme or sensational as it gets. */
   intensity: number;
+  /** Whose feeds it mostly lands in; untagged clips are shared. */
+  community?: Community;
   /** Shows TikTok's "Contains AI-generated media" tag under the caption. */
   aiGenerated?: boolean;
   /** Curated universal taste-probe candidate for cold-start Reels 1-6. */
