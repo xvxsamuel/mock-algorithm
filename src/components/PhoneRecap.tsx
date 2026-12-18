@@ -366,7 +366,7 @@ function cardsOf(feed: FeedController, story: StoryState): Card[] {
     icon: "coin",
     kicker: "SOLD",
     plate: ads.length === 1 ? "1 AD" : `${ads.length} ADS`,
-    big: `€${feed.market.earned.toFixed(3)}`,
+    big: `€${feed.market.earned.toFixed(4)}`,
     set: "number",
     art:
       ads.length === 0
@@ -388,7 +388,7 @@ function cardsOf(feed: FeedController, story: StoryState): Card[] {
     line:
       ads.length === 0
         ? "No ad was shown in your session."
-        : `What advertisers paid to reach you. ${
+        : `Your ad value in this simulation. ${
             held > 0
               ? "The filled coins are ads you stayed on."
               : "What it knows about you sets the price."

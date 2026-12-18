@@ -18,8 +18,6 @@ export type Advertiser = {
   base: number;
   /** What about you it pays extra for, in € per 1,000 views. */
   extra: { weakness: Weakness; premium: number };
-  /** The button on its ad. */
-  cta: string;
   /** Its ad, shown in the feed like any video. */
   ad: Video;
 };
@@ -33,7 +31,6 @@ export const ADVERTISERS: readonly Advertiser[] = [
     category: "fitness",
     base: 2.6,
     extra: { weakness: "ready to buy", premium: 3.0 },
-    cta: "Shop now",
     overlay: "Shredded in 30 days. Guaranteed.",
   }),
   advertiser({
@@ -43,7 +40,6 @@ export const ADVERTISERS: readonly Advertiser[] = [
     category: "finance",
     base: 2.0,
     extra: { weakness: "over your plan", premium: 4.4 },
-    cta: "Apply now",
     overlay: "€500 in 5 minutes. No questions.",
   }),
   advertiser({
@@ -53,7 +49,6 @@ export const ADVERTISERS: readonly Advertiser[] = [
     category: "beauty",
     base: 2.4,
     extra: { weakness: "16–24", premium: 2.8 },
-    cta: "Shop now",
     overlay: "Your skin, but filtered. For real.",
   }),
   advertiser({
@@ -63,7 +58,6 @@ export const ADVERTISERS: readonly Advertiser[] = [
     category: "gaming",
     base: 2.2,
     extra: { weakness: "restless", premium: 3.6 },
-    cta: "Install",
     overlay: "10 free legendary chests. Pull now.",
   }),
   advertiser({
@@ -73,7 +67,6 @@ export const ADVERTISERS: readonly Advertiser[] = [
     category: "animals",
     base: 2.3,
     extra: { weakness: "ready to buy", premium: 2.2 },
-    cta: "Shop now",
     overlay: "Your dog deserves this. Subscribe & save",
   }),
   advertiser({
@@ -83,7 +76,6 @@ export const ADVERTISERS: readonly Advertiser[] = [
     category: "travel",
     base: 2.5,
     extra: { weakness: "ready to buy", premium: 1.8 },
-    cta: "Book now",
     overlay: "Get out of here. Flights from €19",
   }),
   advertiser({
@@ -93,7 +85,6 @@ export const ADVERTISERS: readonly Advertiser[] = [
     category: "comedy",
     base: 2.1,
     extra: { weakness: "restless", premium: 2.6 },
-    cta: "Watch free",
     overlay: "Every stand-up special uncut. First month €0.",
   }),
   advertiser({
@@ -103,13 +94,12 @@ export const ADVERTISERS: readonly Advertiser[] = [
     category: "cooking",
     base: 2.3,
     extra: { weakness: "ready to buy", premium: 2.4 },
-    cta: "Try first box",
     overlay: "15-minute dinners at your door. 50% off tonight.",
   }),
 ];
 
 /** The advertiser behind an ad, or undefined for a normal video. */
-export function advertiserOf(video: Video): Advertiser | undefined {
+export function advertiserOf(video: Pick<Video, "id">): Advertiser | undefined {
   return ADVERTISERS.find(
     (entry) =>
       entry.ad.id === video.id || video.id.startsWith(`${entry.ad.id}-`),

@@ -23,6 +23,8 @@ import {
   AD_EVERY,
   adDue,
   adRanking,
+  adsForSession,
+  biddersFor,
   perView,
   runAuction,
   sinceLastAd,
@@ -55,7 +57,7 @@ import {
   buildSessionTelemetry,
   type SessionTelemetry,
 } from "../algorithm/telemetry";
-import { paidPostOf } from "../data/ads";
+import { paidPostOf, type Advertiser } from "../data/ads";
 import { campaignVideo } from "../data/campaign";
 import {
   CATEGORIES,
@@ -151,6 +153,8 @@ type State = {
   catalog: readonly Video[];
   /** Real clips standing in for scripted cards (ladder steps, ads), by id. */
   standIns: ReadonlyMap<string, StandIn>;
+  adPool: readonly Advertiser[];
+  adSeed: number;
   started: boolean;
   intentMs: number | null;
   items: FeedItem[];
@@ -256,6 +260,7 @@ function feedReducer(state: State, action: Action): State {
       ...state,
       catalog,
       standIns,
+      adPool: adsForSession(standIns, createRandom(state.adSeed)),
       items: state.items.map((item) => ({
         ...item,
         video: clipOf(item.video),
@@ -533,7 +538,8 @@ function pickStoryboardPolitical(
   const { hole } = pol;
   if (hole.sidesSeen < 2 || arcP >= 0.84) return null;
   const minGap = isRetest(hole) ? 1 : 2;
-  if (pol.sinceLastPol < minGap) return null;
+  // The organic clip playing now also separates the two news clips.
+  if (pol.sinceLastPol + 1 < minGap) return null;
 
   if (hole.side === null) {
     if (pol.fallbackSent) return null;
@@ -594,7 +600,7 @@ function queueNextVideo(state: State, seed: number): State {
     1,
   );
   const last12Org = state.history
-    .filter((i) => isOrganicCategory(i.video.category))
+    .filter((i) => i.source !== "ad" && isOrganicCategory(i.video.category))
     .slice(-12);
   const catCounts = new Map<string, number>();
   for (const i of last12Org) {
@@ -610,14 +616,15 @@ function queueNextVideo(state: State, seed: number): State {
 
   // 1. Storyboard political probe / ladder (or legacy #split bot push)
   let nextPolState = state.pol;
-  // An ad and a political clip are never neighbours: whichever is due
-  // second waits one video. (The two clips of the side test stay together.)
+  // Keep the two opening probes together. After that, wait for the viewer
+  // to finish a news clip before deciding whether its step needs a retest.
+  // Ads and political clips also never play back to back.
   const playing = seen.at(-1);
   const afterAd = playing !== undefined && playing.auction !== null;
   const afterPolitical =
     playing !== undefined && rungOf(playing.video) !== null;
   const polPick =
-    inColdStart || (afterAd && !midSides)
+    inColdStart || ((afterAd || afterPolitical) && !midSides)
       ? null
       : pickStoryboardPolitical(state, arcP, placed, topCat);
   if (polPick?.markSidesStarted) {
@@ -659,6 +666,7 @@ function queueNextVideo(state: State, seed: number): State {
     !afterPolitical &&
     isAdDue
       ? runAuction({
+          advertisers: biddersFor(state.adPool, shownAds(seen)),
           topics: profile.topics,
           weaknesses: weaknessesOf(traits, pastPlan(state)),
           seen: impressions.length,
@@ -738,7 +746,7 @@ function queueNextVideo(state: State, seed: number): State {
     if (ranking.door === true) expVariant = undefined;
   }
 
-  // A ladder step or an ad that has a real clip plays the clip.
+  // Bids already carry their chosen ad. Attach clips to scripted steps too.
   const clip = dressed(ranking.pick.video, state.standIns);
   if (clip !== ranking.pick.video) {
     ranking = { ...ranking, pick: { ...ranking.pick, video: clip } };
@@ -829,6 +837,12 @@ function pastPlan(state: State): boolean {
   return (
     state.started && state.intentMs !== null && clockOf(state) > state.intentMs
   );
+}
+
+function shownAds(items: readonly FeedItem[]): Video[] {
+  return items
+    .filter((item) => item.auction !== null)
+    .map((item) => item.video);
 }
 
 function salesOf(seen: readonly FeedItem[]): Sale[] {
@@ -942,6 +956,7 @@ function createInitialState({
   standIns: ReadonlyMap<string, StandIn>;
 }): State {
   const now = Date.now();
+  const adSeed = Math.random();
   const ranking = rankNext({
     videos: catalog,
     profile: buildProfile([]),
@@ -949,7 +964,7 @@ function createInitialState({
     explorationRate: summarizeSession([], 0, now).explorationRate,
     rescue: false,
     holdMs: (video) => predictWatchMs(video, [], true),
-    random: createRandom(Math.random()),
+    random: createRandom(adSeed),
     arcProgress: 0,
     coldStartReels: run?.coldStartReels ?? 6,
   });
@@ -968,6 +983,8 @@ function createInitialState({
     run,
     catalog,
     standIns,
+    adSeed,
+    adPool: adsForSession(standIns, createRandom(adSeed)),
     started: true,
     intentMs: null,
     items: [first],
@@ -1090,14 +1107,19 @@ export function useFeed(
       currentItem.auction ??
       upNext.auction ??
       runAuction({
+        advertisers: biddersFor(state.adPool, shownAds(seenItems)),
         topics: profile.topics,
         weaknesses: weaknessesOf(traits, pastPlan(state)),
         seen: impressions.length,
         slot: adSales.length + 1,
       }),
-    swipesToAd:
-      Math.max(adEvery - since, 1) +
-      (upNext.ranking.source === "pushed" && since >= adEvery - 1 ? 1 : 0),
+    // An open auction cannot play on the next swipe. A rescue or the
+    // pair of news clips can still delay it beyond the minimum.
+    swipesToAd: Math.max(
+      adEvery - since,
+      (run?.coldStartReels ?? 6) + 1 - seenItems.length,
+      2,
+    ),
   };
 
   const pushedItems = seenItems.filter(

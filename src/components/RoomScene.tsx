@@ -148,7 +148,7 @@ const NOTHING: readonly RoomMarkAnchor[] = [];
  * lights up with what the feed made of your session (PhoneRecap).
  */
 function RoomScene() {
-  // The full run, or the three-minute demo: from ?demo, or the menu.
+  // The full run or the shorter demo, from ?demo or the menu.
   const [run, setRun] = useState<Run>(() => runFor(window.location.search));
   const kiosk = useMemo(() => isKioskMode(window.location.search), []);
   const library = useMediaLibrary();
@@ -183,6 +183,7 @@ function RoomScene() {
   const [volume, setVolumeShown] = useState(getVolume);
   // While the menu is open the room waits, and the clip turns down.
   const [menuOpen, setMenuOpen] = useState(false);
+  const [readingAd, setReadingAd] = useState(false);
   const drag = useRef<{
     id: number;
     startX: number;
@@ -206,7 +207,12 @@ function RoomScene() {
   const hoverPauseActive =
     hoveredAnchor !== null && !feed.ended && hoverTimedOutFor !== hoveredAnchor;
 
-  const story = useStory(feed, run, !entered, hoverPauseActive || menuOpen);
+  const story = useStory(
+    feed,
+    run,
+    !entered,
+    hoverPauseActive || menuOpen || readingAd,
+  );
   useStorySound(story, {
     entered,
     ended: feed.ended,
@@ -526,6 +532,7 @@ function RoomScene() {
                 volume={gainOf(volume)}
                 duckAudio={hoveredAnchor !== null || menuOpen}
                 onInteract={handlePhoneInteract}
+                onInspectAd={setReadingAd}
                 onScrolled={(videosScrolled) => {
                   scrolled.current = videosScrolled;
                   feedAt.current = videosScrolled;
