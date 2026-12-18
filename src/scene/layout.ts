@@ -247,7 +247,7 @@ export function movingShadows(tv: Pose, table: Pose): Box[] {
 /** The surveillance pole outside the window: seen through the upper-right pane. */
 export const CAMERA_POLE = {
   poleBase: [-475, 160, -1175] as Vec3,
-  poleHeight: 490,
+  poleHeight: 555,
   headAt: [-520, 600, -1150] as Vec3,
 } as const;
 

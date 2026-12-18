@@ -17,14 +17,12 @@
   overflow-y: auto;
   margin: 0;
   padding: 14px 16px;
-  background: rgb(16 12 11 / 0.96);
-  border: 2px solid #8a6a45;
-  box-shadow:
-    0 0 0 3px #050302,
-    8px 8px 0 3px rgb(0 0 0 / 0.6);
-  color: #ead9bf;
-  font-family: var(--font-mono);
-  font-size: 11px;
+  background: var(--scan-panel);
+  border: 2px solid var(--scan-frame);
+  box-shadow: 0 0 0 2px var(--scan-ink);
+  color: var(--scan-text);
+  font-family: var(--font-pixel);
+  font-size: 14px;
   line-height: 1.5;
   pointer-events: auto;
   list-style: none;
@@ -40,9 +38,9 @@
   float: right;
   margin: 0 0 8px 12px;
   padding: 6px 10px 5px;
-  border: 2px solid #a58255;
-  background: rgb(25 16 15 / 0.9);
-  color: #f4c992;
+  border: 2px solid var(--scan-frame);
+  background: var(--scan-well);
+  color: var(--scan-amber);
   font-family: var(--font-pixel);
   font-size: 11px;
   letter-spacing: 0.12em;
@@ -51,7 +49,7 @@
 
 .mirror-sources button:hover,
 .mirror-sources button:focus-visible {
-  background: #4f2d1c;
+  background: var(--scan-off);
   outline: none;
 }
 
@@ -62,7 +60,7 @@
 
 .mirror-sources a {
   display: grid;
-  color: #ead9bf;
+  color: var(--scan-text);
   text-decoration: none;
 }
 
@@ -71,7 +69,7 @@
 }
 
 .mirror-sources strong {
-  color: #f4c992;
+  color: var(--scan-amber);
   font-weight: 600;
 }
 

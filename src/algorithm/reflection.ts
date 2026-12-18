@@ -6,6 +6,7 @@ import {
   type OrganicCategory,
 } from "../data/categories";
 import { rungOf } from "../data/politics";
+import { PORTRAITS } from "../data/portraits";
 import { cappedWatchRatio, hasReaction, type Impression } from "./impression";
 import { primaryNeighbor } from "./profile";
 import { QUICK_SKIP_MS, REWATCH_RATIO } from "./signals";
@@ -27,10 +28,6 @@ export type PersonaScores = Record<PersonaId, number>;
 export type Persona = {
   id: PersonaId;
   name: string;
-  /** One plain sentence under the name: what you did. */
-  line: string;
-  /** Three numbers from your run that show it: a label and its value. */
-  why: readonly (readonly [string, string])[];
   /** Scores (0 to 1) for all seven personas. */
   scores: PersonaScores;
 };
@@ -472,125 +469,8 @@ export function livePersonaOf(
   return scores[leader] >= scores[prev] + 0.08 ? leader : prev;
 }
 
-function pct(value: number): string {
-  return `${Math.round(clamp01(value) * 100)}%`;
-}
-
-const TOPIC_CAPS: Record<OrganicCategory, string> = {
-  comedy: "COMEDY",
-  animals: "ANIMALS",
-  cooking: "COOKING",
-  fitness: "FITNESS",
-  gaming: "GAMING",
-  finance: "MONEY",
-  beauty: "BEAUTY",
-  travel: "TRAVEL",
-};
-
-/** "3 TIMES", "ONCE", "NEVER". */
-function times(count: number): string {
-  return count === 0 ? "NEVER" : count === 1 ? "ONCE" : `${count} TIMES`;
-}
-
-/**
- * Picks the persona your run fits best and says why: one plain sentence
- * about what you did, and three numbers from your own run.
- */
 export function personaOf(metrics: ReflectionMetrics): Persona {
   const scores = scorePersonas(metrics);
   const id = rankPersonas(scores)[0];
-
-  switch (id) {
-    case "hermit":
-      return {
-        id,
-        name: "THE HERMIT",
-        line: "You let the videos play and hardly touched the screen.",
-        why: [
-          ["LET PLAY TO THE END", pct(metrics.r_auto)],
-          ["WATCHED PER VIDEO", pct(metrics.r_comp)],
-          [
-            "REACTED TO",
-            `${metrics.totalReactions} OF ${metrics.totalVideos} VIDEOS`,
-          ],
-        ],
-        scores,
-      };
-    case "firebrand":
-      return {
-        id,
-        name: "THE FIREBRAND",
-        line: "You skipped the calm videos quickly and stayed on the angry ones.",
-        why: [
-          ["TIME ON ANGRY VIDEOS", pct(metrics.h_watch)],
-          ["RABBIT HOLE", formatRungHeld(metrics.p_held)],
-          ["OPENED COMMENTS", times(metrics.commentsOpenedCount)],
-        ],
-        scores,
-      };
-    case "regular":
-      return {
-        id,
-        name: "THE REGULAR",
-        line: "You kept going back to the topic you already liked.",
-        why: [
-          ["FAVOURITE TOPIC", TOPIC_CAPS[metrics.topTopic]],
-          ["NEW TOPICS SKIPPED", pct(metrics.r_wild)],
-          ["WATCHED PER FAVOURITE", pct(metrics.r_comp_top)],
-        ],
-        scores,
-      };
-    case "customer":
-      return {
-        id,
-        name: "THE CUSTOMER",
-        line: "You watched the ads almost as closely as the videos.",
-        why: [
-          ["ADS YOU WATCHED", `${metrics.adHeldCount} OF ${metrics.adCount}`],
-          ["VIDEOS YOU SAVED", `${metrics.savedCount}`],
-          // Bids are per 1,000 views; one ad is one view.
-          ["EXTRA BID PER AD", `€${(metrics.avgAdPremium / 1000).toFixed(4)}`],
-        ],
-        scores,
-      };
-    case "skimmer":
-      return {
-        id,
-        name: "THE SKIMMER",
-        line: "You moved on from most videos before they had really started.",
-        why: [
-          ["SKIPPED IN 2 SECONDS", pct(metrics.r_skip)],
-          ["VIDEOS A MINUTE", metrics.videosPerMin.toFixed(1)],
-          ["TRIED TO KEEP YOU", times(metrics.organicRescues)],
-        ],
-        scores,
-      };
-    case "moth":
-      return {
-        id,
-        name: "THE MOTH",
-        line: "You kept rewatching the same videos instead of moving on.",
-        why: [
-          ["VIDEOS REWATCHED", `${metrics.trueLoopCount}`],
-          ["LONGEST REWATCH", `${metrics.maxWatchRatio.toFixed(1)} TIMES`],
-          ["SCROLLED BACK", times(metrics.revisitCount)],
-        ],
-        scores,
-      };
-    case "skeptic":
-      return {
-        id,
-        name: "THE SKEPTIC",
-        line: "You skipped what was pushed at you. That was written down too.",
-        why: [
-          [
-            "POLITICS SKIPPED",
-            `${metrics.pushSkippedCount} OF ${metrics.pushCount}`,
-          ],
-          ["ADS SKIPPED", pct(metrics.k_ad)],
-          ["NOT INTERESTED", times(metrics.notInterestedCount)],
-        ],
-        scores,
-      };
-  }
+  return { id, name: PORTRAITS[id].name.toUpperCase(), scores };
 }

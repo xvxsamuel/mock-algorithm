@@ -136,9 +136,8 @@ A PR cannot be merged until the `ci` check is green.
 ## Pull requests
 
 - Target branch: `dev` (only release PRs go from `dev` into `main`).
-- Fill in every section of the PR template. The description **must name the
-  Scrumwise user story** this PR belongs to.
-- One user story/task per PR. Keep PRs small.
+- Fill in every section of the PR template.
+- Keep each PR focused on one task.
 - Needs a green `ci` check before merging. Approval from a teammate is optional; anyone can merge their own PR.
 
 ## When unsure

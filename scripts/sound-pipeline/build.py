@@ -91,23 +91,25 @@ TOCKS = (1.089, 3.132, 5.184, 7.231, 9.281, 11.327, 13.379, 15.429)
 
 CLIPS: list[Clip] = [
     # --- What is always there -------------------------------------------
-    Clip("bed-fire", 635542, (12, 34.5), "loop", highpass=110, loop=20),
+    Clip("bed-fire", 635542, (12, 34.5), "loop", highpass=90, loop=20, kbps=128),
     # A forest at four in the afternoon, in stereo. Without the far road and
     # the wind, which lie below the lowest bird.
     Clip("bed-birds", "bsb:2684", (550, 612.5), "loop", stereo=True, highpass=900, loop=60, kbps=160),
-    Clip("bed-wind", 728737, (113, 146), "loop", stereo=True, loop=30, rate=22050, kbps=56),
-    Clip("bed-whistle", 728737, (53, 86), "loop", loop=30, rate=22050, kbps=40),
+    # A quiet layer of leaves and insects to bridge the birds and the wind.
+    Clip("bed-forest", 613995, (31, 70), "loop", stereo=True, highpass=165, loop=36, kbps=160),
+    Clip("bed-wind", 728737, (113, 146), "loop", stereo=True, highpass=65, loop=30, kbps=144),
+    Clip("bed-whistle", 728737, (53, 86), "loop", loop=30, kbps=96),
     Clip("bed-rumble", 872557, (6, 28.5), "loop", highpass=30, lowpass=400, loop=20, rate=22050, kbps=32),
     # Without the 15.6 kHz whistle of the picture tube: young ears hear it.
     Clip("bed-hum", 799662, (1, 8), "loop", lowpass=9000, loop=4),
-    # --- The wall clock: one tick and one tock a second. An old wooden clock
+    # --- The wall clock: alternate one tick or tock each second. An old wooden clock
     #     recorded close, each beat cut whole with the ring of its case -----
     *[
-        Clip(f"tick-{i + 1}", 790019, at(t, 0.01, 0.6), trim=False, fade_out=0.3, kbps=96)
+        Clip(f"tick-{i + 1}", 790019, at(t, 0.01, 0.78), trim=False, highpass=75, fade_out=0.36, kbps=160)
         for i, t in enumerate(TICKS)
     ],
     *[
-        Clip(f"tock-{i + 1}", 790019, at(t, 0.01, 0.6), trim=False, fade_out=0.3, kbps=96)
+        Clip(f"tock-{i + 1}", 790019, at(t, 0.01, 0.78), trim=False, highpass=75, fade_out=0.36, kbps=160)
         for i, t in enumerate(TOCKS)
     ],
     # --- The room --------------------------------------------------------

@@ -139,7 +139,7 @@
   height: 10px;
   box-sizing: border-box;
   border: 2px solid var(--scan-frame);
-  background: #1b130f;
+  background: var(--scan-well);
   animation: slot-rise 300ms steps(3) both;
 }
 
@@ -173,7 +173,7 @@
   right: 0;
   bottom: 0;
   left: 0;
-  background: #a3132f;
+  background: #98485b;
 }
 
 .slot-steps li.is-refused {

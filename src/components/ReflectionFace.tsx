@@ -1,4 +1,7 @@
 import type { PersonaId, ReflectionState } from "../algorithm/reflection";
+import { PORTRAITS } from "../data/portraits";
+import { usePortrait } from "../hooks/usePortrait";
+import type { PortraitRenderer } from "../scene/portrait";
 import "./ReflectionFace.css";
 
 type Point = readonly [number, number];
@@ -454,7 +457,28 @@ function shade(light: number, hue: number, sat: number): string {
  * Your reflection in the black glass of the dead phone: renders all 7 distinct
  * low-poly persona silhouettes, lighting casts, eye states, and overlays.
  */
-function ReflectionFace({ state }: { state: ReflectionState }) {
+function ReflectionFace({
+  state,
+  onRenderer,
+}: {
+  state: ReflectionState;
+  onRenderer: (renderer: PortraitRenderer | null) => void;
+}) {
+  const portrait = PORTRAITS[state.persona.id];
+  const canvas = usePortrait(portrait, onRenderer);
+  if (canvas) {
+    return (
+      <div className="reflection" data-persona={portrait.id}>
+        <canvas
+          ref={canvas}
+          width={162}
+          height={351}
+          role="img"
+          aria-label={portrait.name}
+        />
+      </div>
+    );
+  }
   const { persona } = state;
   const spec = PERSONA_FACES[persona.id];
   const pts: Record<string, Point> = {

@@ -66,8 +66,9 @@
   filter: saturate(0.9) sepia(0.06);
 }
 
-/* The dead phone is a mirror: your face in it is not drawn in shades. */
-.room-phone-body.is-glass {
+/* The ending already has ordered dithering in WebGL. Quantising a
+   second time would crush the face and band the recap gradients. */
+.room-phone-body.is-ending {
   filter: none;
 }
 

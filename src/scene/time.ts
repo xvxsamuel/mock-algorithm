@@ -1,15 +1,16 @@
-import { clamp, lerp, mix, type Vec3 } from "./math";
+import { clamp, lerp, mix, smoothstep, type Vec3 } from "./math";
 
-/* Time in the hut runs on reel pulls, not the wall clock: stopping to read
-   the algorithm panel or watch the TV never punishes you. Every swipe pulls
-   the afternoon deeper into night, rots the walls a little more, and leaves
-   the CRT television as the last light in the room. */
+export function stoveLight(burn: number, darkness: number, scale = 1): number {
+  const fuel = 0.12 + 0.88 * burn;
+  const embers = 1 - 0.96 * smoothstep(0.1, 0.96, darkness);
+  return clamp(Math.min(fuel, embers) * scale, 0.03, 1);
+}
+
+/* The simulated daylight and the wall clock run independently. */
 
 /** Reel pulls that pass for one hour of daylight (10 min per pull). */
 const PULLS_PER_HOUR = 6;
-/** Minutes the hands of the hut's clock move on with each reel pull. Kept
-    small so the hands creep rather than jump. */
-const CLOCK_MINUTES_PER_PULL = 1;
+
 /** The hour it is in the hut when you sit down. */
 const START_HOUR = 14;
 /** Reel pulls after which the hut is well on its way to ruin. */
@@ -26,14 +27,9 @@ export function hourAfter(pulls: number): number {
   return START_HOUR + hoursPassed(pulls);
 }
 
-/** The hour the hands of the hut's clock show: synced 1:1 with outside daylight (15:00 -> 23:55). */
-export function clockAtDayHour(dayHour: number): number {
-  return dayHour;
-}
-
-/** Legacy pull-based clock helper retained for compatibility. */
-export function clockAfter(pulls: number): number {
-  return START_HOUR + (Math.max(pulls, 0) * CLOCK_MINUTES_PER_PULL) / 60;
+/** Seconds since local midnight. The three hands all move on the same beat. */
+export function localClockSeconds(at: Date): number {
+  return at.getHours() * 3600 + at.getMinutes() * 60 + at.getSeconds();
 }
 
 /**
@@ -129,7 +125,7 @@ const MOMENTS: readonly Moment[] = [
   },
 ];
 
-/** The light at this hour on the hut's clock. Late at night the sky stays
+/** The light at this point in the simulated day. Late at night the sky stays
     black and only the TV keeps the room lit. */
 export function daylightAt(hour: number): Daylight {
   const last = MOMENTS.length - 1;

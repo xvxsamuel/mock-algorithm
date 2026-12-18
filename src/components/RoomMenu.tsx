@@ -18,7 +18,7 @@ type RoomMenuProps = {
 type View = "closed" | "main" | "settings";
 
 /**
- * The one button in the corner of the room, and the plank it opens: back to
+ * The one button in the corner of the room, and the panel it opens: back to
  * the title, or the settings (volume, demo mode).
  */
 function RoomMenu({
@@ -86,6 +86,15 @@ function RoomMenu({
           role="dialog"
           aria-label={view === "settings" ? "Settings" : "Menu"}
         >
+          <div className="room-menu-brand">
+            <img
+              src={`${import.meta.env.BASE_URL}eye.svg`}
+              width={32}
+              height={22}
+              alt=""
+            />
+            {view === "main" ? "IT’S FOR YOU" : "SETTINGS"}
+          </div>
           {view === "main" ? (
             <ul className="room-menu-list">
               <li>
@@ -107,7 +116,6 @@ function RoomMenu({
             </ul>
           ) : (
             <div className="room-menu-settings">
-              <p className="room-menu-title">SETTINGS</p>
               <div className="room-menu-row">
                 <label htmlFor={volumeId}>VOLUME</label>
                 <output htmlFor={volumeId}>{Math.round(volume * 100)}%</output>

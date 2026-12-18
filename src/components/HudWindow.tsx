@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 type HudWindowProps = {
-  /** Burnt small into the board's top: what the board is, as a noun. */
+  /** Short panel title. */
   name: string;
   /** Beside the name: a count or a step. */
   end?: string;
@@ -16,12 +16,7 @@ type HudWindowProps = {
   children: ReactNode;
 };
 
-/**
- * A board from the hut's own wood, nailed together and held up by the
- * goop that grows out of the room (ScanLayer draws that). Quiet by
- * default, so what is on it leads; red only for the thing that just
- * happened.
- */
+/** Shared frame for readings, the profile and room inspection. */
 function HudWindow({
   name,
   end,
@@ -43,7 +38,6 @@ function HudWindow({
       aria-label={label}
       tabIndex={expands ? 0 : undefined}
     >
-      <i className="hud-nails" aria-hidden="true" />
       <p className="hud-stamp">
         <span>{name}</span>
         {end && <small>{end}</small>}
