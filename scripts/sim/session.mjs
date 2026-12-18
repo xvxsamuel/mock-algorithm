@@ -241,6 +241,8 @@ export function playSession({
       persona: persona.id,
       seed,
       run: run.name,
+      targetMs: run.targetMs,
+      nominal: run.nominalVideos,
       reels,
       tags,
       beats,

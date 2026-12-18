@@ -254,9 +254,14 @@ function digest(trace, content) {
     (topic, i) =>
       i < 2 && loveOf(persona, topic) >= loveOf(persona, loved[0]) - 0.25,
   );
-  const middle = clips.filter((reel) => reel.k >= 8 && reel.k < 30);
+  // Videos 8 to 30 of the full run; the same stretch of a shorter one.
+  const scale = (trace.nominal ?? 38) / 38;
+  const middle = clips.filter(
+    (reel) =>
+      reel.k >= Math.round(8 * scale) && reel.k < Math.round(30 * scale),
+  );
   out.missedTaste =
-    middle.length < 8
+    middle.length < Math.round(8 * scale)
       ? null
       : share(middle, (reel) => favs.includes(reel.topic)) < 0.25;
   if (out.missedTaste) {
@@ -491,12 +496,17 @@ function digest(trace, content) {
   out.tagsEarlyInReel = share(trace.tags, (t) => t.sinceReel < 1500);
 
   const why = trace.beats.why;
-  out.whyRight =
-    why === undefined || !why.value.startsWith("LIKES ")
-      ? null
-      : new Set(loved.slice(0, 2).map((t) => labelOf(t))).has(
-          why.value.replace(/^LIKES /, ""),
-        );
+  // "LIKES X" is a claim; "LIKES X?" is a guess made after one stay.
+  const said =
+    why !== undefined && why.value.startsWith("LIKES ")
+      ? why.value.replace(/^LIKES /, "")
+      : null;
+  const favourite = (label) =>
+    new Set(loved.slice(0, 2).map((t) => labelOf(t))).has(label);
+  out.whyRight = said === null || said.endsWith("?") ? null : favourite(said);
+  out.whyGuess =
+    said === null || !said.endsWith("?") ? null : favourite(said.slice(0, -1));
+  out.whyAsked = said === null ? null : said.endsWith("?");
   const test = trace.beats.test;
   out.testTopic = null;
   if (test !== undefined && test.value.startsWith("LESS ")) {
@@ -669,6 +679,8 @@ export function scorecard(traces, content) {
   const focused = ds.filter(
     (d) => !["zoned-out", "picky", "first-timer"].includes(d.persona.id),
   );
+  // The run's own length (8 minutes, or the demo's), for the length target.
+  const targetS = (good[0]?.targetMs ?? 480_000) / 1000;
   const baseline = new Map();
   for (const d of ds) {
     if (!baseline.has(d.persona.id))
@@ -991,6 +1003,22 @@ export function scorecard(traces, content) {
       "%",
     ),
     metric(
+      "C4c",
+      "overlay",
+      "… and a guess after one stay ('LIKES …?') does",
+      share(known(focused, "whyGuess"), Boolean),
+      [">=", 0.5],
+      "%",
+    ),
+    metric(
+      "C4d",
+      "overlay",
+      "share of LIKES boards that are still a guess",
+      share(known(focused, "whyAsked"), Boolean),
+      ["<=", 0.35],
+      "%",
+    ),
+    metric(
       "C4b",
       "overlay",
       "the file's LIKES line is right at the end",
@@ -1095,7 +1123,7 @@ export function scorecard(traces, content) {
       "overlay",
       "session length (median, s)",
       median(ds.map((d) => d.clock / 1000)),
-      ["in", [400, 490]],
+      ["in", [Math.round(targetS / 1.2), Math.round(targetS * 1.02)]],
     ),
   ];
 
