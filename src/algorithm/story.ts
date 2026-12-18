@@ -1,4 +1,5 @@
 import type { OrganicCategory } from "../data/categories";
+import { INFLUENCE_CASES } from "../data/influenceCases";
 import { OUTCOME_CASES, RULES_CASE, STORY_CASES } from "../data/outcomes";
 import {
   CASE_FILES,
@@ -73,7 +74,7 @@ export type RunMode = "exhibition" | "demo";
 export type Run = {
   name: "full" | "demo";
   mode: RunMode;
-  /** Target active viewing duration in ms (8:00 exhibition | 3:00 demo). */
+  /** Target active viewing duration in ms. */
   targetMs: number;
   /** Nominal reel count for a median viewer. */
   nominalVideos: number;
@@ -130,26 +131,27 @@ export const FULL: Run = EXHIBITION;
 export const DEMO: Run = {
   name: "demo",
   mode: "demo",
-  targetMs: 240_000,
-  nominalVideos: 19,
-  maxSessionReels: 42,
-  coldStartReels: 4,
-  adEvery: 4,
-  doorEvery: 3,
+  targetMs: 270_000,
+  nominalVideos: 27,
+  maxSessionReels: 48,
+  coldStartReels: 6,
+  adEvery: 7,
+  doorEvery: 2,
   sidesEntryProgress: 0.46,
   expSlots: 4,
   expSeq: ["A", "B", "B", "A"],
-  videos: 19,
-  stepMs: 12_800,
+  videos: 27,
+  stepMs: 10_000,
   cases: [0, 6],
-  // Four tasting clips of four topics come first, so "LIKES ..." waits until
-  // a topic can have held you twice; the boards after it move up with it.
+  // Give the opening clips time to draw a second strong response
+  // before the feed names an interest.
   windows: {
-    why: { act: 0, eligibleAt: 0.16, fallbackAt: 0.27 },
-    test: { act: 1, eligibleAt: 0.27, fallbackAt: 0.34 },
-    named: { act: 1, eligibleAt: 0.33, fallbackAt: 0.4 },
-    leave: { act: 1, eligibleAt: 0.39, fallbackAt: 0.46 },
-    sold: { act: 1, eligibleAt: 0.34, fallbackAt: 0.57 },
+    why: { act: 0, eligibleAt: 0.16, fallbackAt: 0.31 },
+    test: { act: 1, eligibleAt: 0.27, fallbackAt: 0.37 },
+    named: { act: 1, eligibleAt: 0.36, fallbackAt: 0.44 },
+    leave: { act: 1, eligibleAt: 0.41, fallbackAt: 0.48 },
+    // The first auction can arrive right after the opening clips.
+    sold: { act: 1, eligibleAt: 0.22, fallbackAt: 0.57 },
     sides: { act: 2, eligibleAt: 0.5, fallbackAt: 0.57 },
   },
 };
@@ -170,7 +172,7 @@ function clamp01(value: number): number {
 
 /**
  * Canonical normalized arc progress (0 -> 1):
- * - Ultra-slow watchers finish cleanly via `timeProgress` at 8:00 (or 3:00 demo).
+ * - Slow watchers finish through `timeProgress` at the run's target duration.
  * - Median & fast scrollers glide smoothly via `blended` (`0.62*time + 0.38*boundedVol`).
  * - Hyper-fast grazers finish cleanly via `capProgress` at `maxSessionReels`.
  */
@@ -278,6 +280,28 @@ export function tvStepsTaken(share: number): number {
 /** Most cards the TV's CASE FILES segment goes round. */
 const MAX_CASES = 6;
 
+type ViewingContext = {
+  side: Side | null;
+  followedCreator: boolean;
+  watchedPartnership: boolean;
+};
+
+/** One source-checking example per run, chosen from what the viewer did.
+ * The sanctions fact-check and the funding allegation are unrelated. */
+function influenceCase(
+  political: boolean,
+  gaming: boolean,
+  persona: PersonaId | null,
+  context: ViewingContext,
+): CaseFile | null {
+  if (political && context.side === "left") return INFLUENCE_CASES.sanctions;
+  if (gaming) return INFLUENCE_CASES.esports;
+  if (context.watchedPartnership && (political || persona === "customer"))
+    return INFLUENCE_CASES.tenet;
+  if (context.followedCreator) return INFLUENCE_CASES.doha;
+  return null;
+}
+
 /**
  * The real cases the TV ends on, picked for this run. It starts with the
  * hole you went down: the political cases if you held a step of that
@@ -290,6 +314,7 @@ export function caseFilesFor(
   pushHeld: number,
   story: { topic: OrganicCategory; held: number } | null,
   persona: PersonaId | null,
+  context: ViewingContext,
 ): readonly CaseFile[] {
   const political = run.cases.map((index) => CASE_FILES[index]);
   const own =
@@ -297,8 +322,18 @@ export function caseFilesFor(
   const outcome = persona === null ? [] : [OUTCOME_CASES[persona]];
   // Its first step is a view most people share: only a step past it counts.
   const taken = pushHeld >= 1;
-  const first = taken ? [...political.slice(0, 2), ...own] : own;
-  const rest = taken ? political.slice(2) : political;
+  const example = influenceCase(
+    taken,
+    story?.topic === "gaming" && story.held >= 1,
+    persona,
+    context,
+  );
+  const focus = example === null ? [] : [example];
+  const openingCases = taken ? 2 - focus.length : 0;
+  const first = taken
+    ? [...focus, ...political.slice(0, openingCases), ...own]
+    : [...own, ...focus];
+  const rest = political.slice(openingCases);
   const cards = [...first, ...outcome, ...rest].slice(0, MAX_CASES - 1);
   return [...cards, RULES_CASE];
 }

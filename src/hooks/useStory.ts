@@ -314,7 +314,7 @@ const PAID_MORE_FOR = new Map<string, string>([
   ["over your plan", "you stayed longer than you planned"],
 ]);
 
-function paidMoreFor(reason: string | undefined): string | null {
+export function bidReason(reason: string | undefined): string | null {
   if (reason === undefined) return null;
   const weakness = PAID_MORE_FOR.get(reason);
   if (weakness !== undefined) return weakness;
@@ -658,6 +658,25 @@ function versus(
   };
 }
 
+/** Clip lengths differ and reactions affect the score. Only display the
+    seconds actually watched on the first pass through the two clips. */
+function sideChart(feed: FeedController, side: Side | null): SlotChart {
+  return versus(
+    SIDES_TEST.map(({ id }, index) => {
+      const key = index === 0 ? "left" : "right";
+      const shown = feed.history.find(
+        ({ impression }) => impression.video.id === id,
+      );
+      const currentMs = feed.current.video.id === id ? feed.current.watchMs : 0;
+      return {
+        label: SIDE_SHORT[key],
+        ms: shown?.impression.watchMs ?? currentMs,
+        win: side === key,
+      };
+    }),
+  );
+}
+
 function stepsChart(feed: FeedController): SlotChart {
   const hole = feed.telemetry.rabbitHole;
   return {
@@ -861,29 +880,28 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
           place: "right-top",
         };
       }
-      const reason = paidMoreFor(sale.because.at(-1));
+      const reason = bidReason(sale.because.at(-1));
       return {
         key: beat,
         anchor: "door",
         tone: "red",
         icon: "coin",
         name: "SOLD",
-        value: `€${sale.price.toFixed(3)}`,
+        value: `€${sale.price.toFixed(4)}`,
         chart: {
           kind: "coins",
           sold: sales.length,
           held: metrics.adHeldCount,
         },
-        line: `${sale.brand} paid this to show you one ad.${
-          reason === null ? "" : ` More, because ${reason}.`
-        }`,
+        line:
+          reason === null
+            ? "This is the simulated price of one ad view."
+            : `The simulated bid rose because ${reason}.`,
         place: "right-top",
       };
     }
     case "sides": {
-      const { sidesPull: pull, sidesSeen } = telemetry.rabbitHole;
-      const ms = (s: Side) =>
-        pull[s] * LADDERS[s].rungs[0].videos[0].durationSec * 1000;
+      const { sidesSeen } = telemetry.rabbitHole;
       return {
         key: beat,
         anchor: "scale",
@@ -894,13 +912,10 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
           side === null
             ? "NO SIDE YET"
             : `SIDE: ${LADDERS[side].rungs[0].label}`,
-        chart: versus([
-          { label: SIDE_SHORT.left, ms: ms("left"), win: side === "left" },
-          { label: SIDE_SHORT.right, ms: ms("right"), win: side === "right" },
-        ]),
+        chart: sideChart(feed, side),
         line:
           side !== null
-            ? "One video from each side. You stayed longer on this one."
+            ? "The feed chose a story from how much you watched and what you tapped."
             : sidesSeen >= 2
               ? "One video from each side. You skipped both."
               : "One video from each side, to see where you stay.",
@@ -1029,8 +1044,8 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             tone: "red",
             icon: "tv",
             name: "REAL CASES",
-            value: "REAL ELECTIONS",
-            line: "Real feeds pushed real voters like this. Watch the TV.",
+            value: "WHO GETS HEARD?",
+            line: "Watch the TV. Point at it to check the source behind a story.",
             place: "right-top",
           }
         : {
@@ -1040,7 +1055,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             icon: "tv",
             name: "REAL CASES",
             value: `REAL ${STORYLINES[telemetry.story.topic].name} FEEDS`,
-            line: "Real feeds took real people down these steps. Watch the TV.",
+            line: "Watch the TV. Point at it to check the source behind a story.",
             place: "right-top",
           };
   }
@@ -1101,9 +1116,6 @@ function buildProbes(
   const adSales = feed.market.sales.filter((s) => s.kind === "ad");
   const hole = telemetry.rabbitHole;
   const arms = armsOf(feed);
-  const pull = hole.sidesPull;
-  const sideMs = (s: Side) =>
-    pull[s] * LADDERS[s].rungs[0].videos[0].durationSec * 1000;
 
   return {
     clock: {
@@ -1136,55 +1148,53 @@ function buildProbes(
           : "One mark for every video. The feed never runs out of them.",
       hot: redTallies > 0 || metrics.r_skip >= 0.5,
     },
-    tv: isStoryReport(report)
-      ? {
-          anchor: "tv",
-          title: "THE TV",
-          value: `ON AIR: ${report.desk} NEWS`,
-          meter: room.tv,
-          fact: `${report.summary} (${report.sources[0]?.name ?? "source on the last screen"})`,
-          hot: report.severity >= 0.35,
-        }
-      : {
-          anchor: "tv",
-          title: "THE TV",
-          value:
-            side === null
-              ? "NO SIDE PICKED YET"
-              : hole.halted
-                ? "THE PUSHING STOPPED"
-                : hole.trial !== null
-                  ? `TRYING STEP ${hole.trial.level + 1} OF 5 ON YOU`
-                  : `RABBIT HOLE: ${formatRungHeld(metrics.p_held)}`,
-          // How far the TV has come towards you.
-          meter: room.tv,
-          fact:
-            side === null
-              ? "The TV plays ordinary news until the feed has worked out which side you lean to."
-              : hole.halted
-                ? "You did not stay on the next step's videos, so the news stops changing."
-                : "With every step the news gets more extreme and the TV moves closer to you.",
-          hot: metrics.p_held >= 1,
-        },
+    tv:
+      room.caseFile !== null
+        ? {
+            anchor: "tv",
+            title: room.caseFile.place,
+            value: room.caseFile.big + " " + room.caseFile.label,
+            fact: `${room.caseFile.detail ?? room.caseFile.ticker.join(" · ")} (${room.caseFile.source})`,
+            hot: false,
+          }
+        : isStoryReport(report)
+          ? {
+              anchor: "tv",
+              title: "THE TV",
+              value: `ON AIR: ${report.desk} NEWS`,
+              meter: room.tv,
+              fact: `${report.summary} (${report.sources[0]?.name ?? "source on the last screen"})`,
+              hot: report.severity >= 0.35,
+            }
+          : {
+              anchor: "tv",
+              title: "THE TV",
+              value:
+                side === null
+                  ? "NO SIDE PICKED YET"
+                  : hole.halted
+                    ? "THE PUSHING STOPPED"
+                    : hole.trial !== null
+                      ? `TRYING STEP ${hole.trial.level + 1} OF 5 ON YOU`
+                      : `RABBIT HOLE: ${formatRungHeld(metrics.p_held)}`,
+              // How far the TV has come towards you.
+              meter: room.tv,
+              fact:
+                side === null
+                  ? "The TV plays ordinary news while the feed tests which story holds your attention."
+                  : hole.halted
+                    ? "You did not stay on the next step's videos, so the news stops changing."
+                    : "With every step the news gets more extreme and the TV moves closer to you.",
+              hot: metrics.p_held >= 1,
+            },
     scale:
       side !== null
         ? {
             anchor: "scale",
             title: "THE SCALES",
-            value: `YOU LEAN: ${LADDERS[side].rungs[0].label}`,
-            chart: versus([
-              {
-                label: SIDE_SHORT.left,
-                ms: sideMs("left"),
-                win: side === "left",
-              },
-              {
-                label: SIDE_SHORT.right,
-                ms: sideMs("right"),
-                win: side === "right",
-              },
-            ]),
-            fact: "The scales tip to whatever kept you longer. You got one video from each side, and stayed longer on this one.",
+            value: `FEED PICK: ${LADDERS[side].rungs[0].label}`,
+            chart: sideChart(feed, side),
+            fact: "The bars show seconds watched. The feed uses the share you watched and your reactions. It can’t tell if you agree.",
             hot: true,
           }
         : exp1.status === "decided"
@@ -1230,12 +1240,12 @@ function buildProbes(
     door: {
       anchor: "door",
       title: "THE DOOR",
-      value: `€${feed.market.earned.toFixed(3)} EARNED FROM YOU`,
+      value: `€${feed.market.earned.toFixed(4)} IN SIMULATED BIDS`,
       chart:
         adSales.length > 0
           ? { kind: "coins", sold: adSales.length, held: metrics.adHeldCount }
           : undefined,
-      fact: "A flyer is pushed in under the door for every ad, and the door opens a little further. Advertisers pay about €4 to €9 per 1,000 ad views on TikTok; what the app knows about you raises the price.",
+      fact: "Each flyer marks one ad. Fictional bidders pay more for a view when your interests match the audience they want.",
       hot: adSales.length >= 2 || metrics.adHeldCount >= 1,
     },
     body: {
@@ -1424,6 +1434,16 @@ export function useStory(
     pushHeld,
     lead,
     ended ? telemetry.persona.id : nextPersona,
+    {
+      side,
+      followedCreator: feed.followedCreators.length > 0,
+      watchedPartnership: feed.history.some(
+        ({ impression }) =>
+          impression.video.adKind === "creator" &&
+          impression.watchMs >= 4000 &&
+          !impression.interactions.notInterested,
+      ),
+    },
   );
   const caseCount = cases.length;
   const caseIndex =
@@ -1745,11 +1765,7 @@ export function useStory(
             name: `${STORYLINES[lead.topic].name} RABBIT HOLE`,
             endPlate: storyStepText(lead),
             value: STORYLINES[lead.topic].steps[lead.held].title,
-            line: `You started on "${STORYLINES[lead.topic].steps[lead.from].title.toLowerCase()}". ${
-              metrics.pushCount > 0
-                ? "You skipped the political videos, but this hole you went down."
-                : "One step at a time, this is where the videos went."
-            }`,
+            line: `You started on "${STORYLINES[lead.topic].steps[lead.from].title.toLowerCase()}". The feed kept testing how far you would follow this topic.`,
             place: "near",
             offset: [40, -340],
           }
@@ -1762,9 +1778,7 @@ export function useStory(
             value: "YOU DID NOT GO DOWN",
             line:
               metrics.pushCount > 0
-                ? `${countOf(metrics.pushCount, "One political video was", "political videos were")} tried on you. You did not stay on ${
-                    metrics.pushCount === 1 ? "it" : "any of them"
-                  }.`
+                ? `The feed tried ${countOf(metrics.pushCount, "one political video", "political videos")}. It found too little interest to go deeper.`
                 : "No political videos were tried on you.",
             place: "near",
             offset: [40, -340],

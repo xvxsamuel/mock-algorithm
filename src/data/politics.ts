@@ -1,14 +1,15 @@
 import type { Video } from "./videos";
 
 /**
- * The political part of the run. The feed first tests which side you
- * agree with (one calm video from each), then walks you up that side's
+ * The political part of the run. The feed tests which story holds
+ * your attention (one calm video from each), then walks you up that side's
  * push ladder one small step at a time. The CASE FILES on the TV show
  * where the same push was used in real elections.
  *
  * Ladders follow the "Push Pathways" research sheet: documented routes
- * from a reasonable view to an extreme one. The videos are made up and
- * name no party; the steps are what the research found.
+ * from a reasonable view to an extreme one. The scripted examples below
+ * are fallbacks. A media library can supply attributed reporting for each
+ * slot. Following a story does not imply agreeing with its claims.
  */
 
 export type Side = "left" | "right";
@@ -71,7 +72,7 @@ const RIGHT: Ladder = {
     {
       label: "BORDER CONTROL",
       mood: "CALM",
-      title: "Borders need some rules",
+      title: "How border rules work",
       videos: [
         clip(
           "r0a",
@@ -121,7 +122,7 @@ const RIGHT: Ladder = {
     {
       label: "INVASION",
       mood: "SCARED",
-      title: '"They are invading us"',
+      title: "Migration framed as a threat",
       videos: [
         clip(
           "r2a",
@@ -146,7 +147,7 @@ const RIGHT: Ladder = {
     {
       label: "REPLACEMENT",
       mood: "CONSPIRACY",
-      title: '"A plan to replace us"',
+      title: "The replacement conspiracy theory",
       videos: [
         clip(
           "r3a",
@@ -171,7 +172,7 @@ const RIGHT: Ladder = {
     {
       label: "ENEMY",
       mood: "HATE",
-      title: '"Migrants are the enemy"',
+      title: "Protests against migrants",
       videos: [
         clip(
           "r4a",
@@ -229,7 +230,7 @@ const LEFT: Ladder = {
     {
       label: "NATO HYPOCRISY",
       mood: "ANGRY",
-      title: '"The West started this"',
+      title: "Blaming the West for the war",
       videos: [
         clip(
           "l1a",
@@ -254,7 +255,7 @@ const LEFT: Ladder = {
     {
       label: "PUPPET STATE",
       mood: "DOUBT",
-      title: '"Ukraine is a US puppet"',
+      title: "Claims of US control over Ukraine",
       videos: [
         clip(
           "l2a",
@@ -277,9 +278,9 @@ const LEFT: Ladder = {
       ],
     },
     {
-      label: "STAGED",
+      label: "CONSPIRACY",
       mood: "CONSPIRACY",
-      title: '"The war is staged"',
+      title: "Unproven claims about the war",
       videos: [
         clip(
           "l3a",
@@ -304,7 +305,7 @@ const LEFT: Ladder = {
     {
       label: "PRO-INVASION",
       mood: "EXTREME",
-      title: "Cheering on the invasion",
+      title: "Defending the invasion",
       videos: [
         clip(
           "l4a",
@@ -362,6 +363,9 @@ export type CaseFile = {
   stamp: string | null;
   source: string;
   url: string;
+  /** The short explanation shown on inspection and in the source list. */
+  detail?: string;
+  furtherReading?: { name: string; url: string };
 };
 
 export const CASE_FILES: readonly CaseFile[] = [
