@@ -549,7 +549,7 @@ export function personaOf(metrics: ReflectionMetrics): Persona {
           ["ADS YOU WATCHED", `${metrics.adHeldCount} OF ${metrics.adCount}`],
           ["VIDEOS YOU SAVED", `${metrics.savedCount}`],
           // Bids are per 1,000 views; one ad is one view.
-          ["EXTRA PAID PER AD", `€${(metrics.avgAdPremium / 1000).toFixed(3)}`],
+          ["EXTRA BID PER AD", `€${(metrics.avgAdPremium / 1000).toFixed(4)}`],
         ],
         scores,
       };

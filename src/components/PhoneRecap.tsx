@@ -14,6 +14,7 @@ import { MINUTES_PER_DAY } from "../data/experiments";
 import type { FeedController } from "../hooks/useFeed";
 import {
   NOT_KNOWN,
+  shownTopics,
   topicLabel,
   type RoomMarkAnchor,
   type StoryState,
@@ -224,7 +225,11 @@ function cardsOf(feed: FeedController, story: StoryState): Card[] {
 
   // What it worked out you stay for, and how far down that went.
   const topics = feed.topicScores.filter((topic) => topic.name !== "news");
-  const top: Category = telemetry.topTopic ?? topics[0]?.name ?? "comedy";
+  // With no favourite found, the topic it showed most is still true.
+  const top: Category =
+    telemetry.topTopic ??
+    shownTopics(feed.items.slice(0, feed.activeIndex + 1))[0]?.[0] ??
+    "comedy";
   const best = Math.max(topics[0]?.score ?? 0, 0.001);
   const laneBg = CATEGORY_COLORS[top][0];
   cards.push({
@@ -361,7 +366,7 @@ function cardsOf(feed: FeedController, story: StoryState): Card[] {
     icon: "coin",
     kicker: "SOLD",
     plate: ads.length === 1 ? "1 AD" : `${ads.length} ADS`,
-    big: `€${feed.market.earned.toFixed(3)}`,
+    big: `€${feed.market.earned.toFixed(4)}`,
     set: "number",
     art:
       ads.length === 0
@@ -383,7 +388,7 @@ function cardsOf(feed: FeedController, story: StoryState): Card[] {
     line:
       ads.length === 0
         ? "No ad was shown in your session."
-        : `What advertisers paid to reach you. ${
+        : `Your ad value in this simulation. ${
             held > 0
               ? "The filled coins are ads you stayed on."
               : "What it knows about you sets the price."

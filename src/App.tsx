@@ -1,3 +1,4 @@
+import { useState } from "react";
 import AlgorithmPanel from "./components/AlgorithmPanel";
 import ChainCard from "./components/ChainCard";
 import LinkLayer from "./components/LinkLayer";
@@ -24,7 +25,8 @@ function SplitView() {
   const feed = useFeed();
   // Lines from the phone to whatever part of the panel just changed.
   const { links, feedArea, trackPress, liveOf, removeLink } = useLinks(feed);
-  const session = useSession(feed);
+  const [readingAd, setReadingAd] = useState(false);
+  const session = useSession(feed, readingAd);
   const reveal = useReveal(feed);
   const { current } = feed;
 
@@ -37,7 +39,7 @@ function SplitView() {
         ref={feedArea}
         onPointerDownCapture={trackPress}
       >
-        <PhoneFeed feed={feed}>
+        <PhoneFeed feed={feed} onInspectAd={setReadingAd}>
           {session.planBreak && (
             <PlanBreak
               feed={feed}

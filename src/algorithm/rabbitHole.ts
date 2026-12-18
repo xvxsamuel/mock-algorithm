@@ -193,6 +193,9 @@ export function stepRabbitHole(
     );
   }
 
+  // Both probes were skipped. A fallback chosen from an unrelated hobby
+  // gives no evidence about this viewer if they swipe straight past it too.
+  if (hole.side === null && pull === 0) return { ...hole, rejectStreak };
   const side = hole.side ?? rung.side;
   if (rung.side !== side) return { ...hole, rejectStreak };
   const open =

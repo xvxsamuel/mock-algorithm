@@ -1,5 +1,6 @@
 import {
   cappedWatchRatio,
+  hasReaction,
   relativeWatchRatio,
   type Impression,
 } from "./impression";
@@ -38,6 +39,10 @@ export type Signal = {
 
 /** Swiping away faster than this counts as a quick skip. */
 export const QUICK_SKIP_MS = 2000;
+/** Gone within this time, before most of the clip: a glance. It did not hold. */
+export const GLANCE_MS = 3200;
+/** A glance is a clip left before this share of it played. */
+const GLANCE_RATIO = 0.6;
 /** Leaving before this share of a clip counts as an early bounce. */
 export const EARLY_BOUNCE_RATIO = 0.2;
 /** Watching at least this share counts as a completion. */
@@ -45,17 +50,40 @@ export const COMPLETION_RATIO = 0.9;
 /** Watching past 1.25x duration counts as a genuine rewatch loop. */
 export const REWATCH_RATIO = 1.25;
 
+/** The feed moved on from it by itself, and you did nothing while it played. */
+export function endedByItself(impression: Impression): boolean {
+  return (
+    impression.endedAt !== null &&
+    impression.kinematics.exitMode === "auto" &&
+    !hasReaction(impression)
+  );
+}
+
+/** After this many videos in a row that ended by themselves, the next ones
+    count as left running. */
+export const PASSIVE_AFTER = 2;
+
 /**
  * Turns raw behaviour into weighted signals aligned with short-form multi-task
  * ranking: length-normalized dwell, true rewatches (1.25x+), shares (+1.65)
  * and saves (+1.35) outweigh likes (+0.75); fast skips and Not Interested
  * apply separate negative memory penalties.
+ *
+ * A watch counts for what it took: half a clip is worth a third of a whole
+ * one, and three seconds of a six-second clip is a glance and not "50%
+ * watched". A clip watched to its end with no swipe is a full watch, unless
+ * nobody has swiped for several videos: then the feed is just running.
  */
-export function readSignals(impression: Impression): Signal[] {
+export function readSignals(
+  impression: Impression,
+  /** Nobody has swiped for several videos (profile.ts: passiveRun). */
+  passive = false,
+): Signal[] {
   const { interactions } = impression;
   const rRaw = cappedWatchRatio(impression);
   const rRel = relativeWatchRatio(impression);
   const signals: Signal[] = [];
+  const leftRunning = passive && endedByItself(impression);
 
   if (impression.endedAt !== null && impression.watchMs < 1000) {
     signals.push({
@@ -78,6 +106,20 @@ export function readSignals(impression: Impression): Signal[] {
       sound: -0.08,
       layer: "negative_skip",
     });
+  } else if (
+    impression.endedAt !== null &&
+    impression.watchMs < GLANCE_MS &&
+    rRaw < GLANCE_RATIO &&
+    !hasReaction(impression)
+  ) {
+    signals.push({
+      code: "QUICK_SKIP",
+      label: `GLANCE ${(impression.watchMs / 1000).toFixed(1)}s`,
+      topic: -0.18,
+      creator: -0.05,
+      sound: 0,
+      layer: "negative_skip",
+    });
   } else if (impression.endedAt !== null && rRaw < EARLY_BOUNCE_RATIO) {
     const pen = 0.25 * (1 - rRaw / EARLY_BOUNCE_RATIO);
     signals.push({
@@ -87,6 +129,17 @@ export function readSignals(impression: Impression): Signal[] {
       creator: -0.05,
       sound: 0,
       layer: "negative_skip",
+    });
+  } else if (leftRunning) {
+    // Nobody swiped: the feed moved on by itself. They did not leave, and
+    // that is all it says.
+    signals.push({
+      code: "WATCH",
+      label: "LEFT RUNNING",
+      topic: 0.3,
+      creator: 0.05,
+      sound: 0.05,
+      layer: "fast_and_slow",
     });
   } else {
     const w = Math.min(rRel, 1);
@@ -98,14 +151,14 @@ export function readSignals(impression: Impression): Signal[] {
     signals.push({
       code: "WATCH",
       label: `WATCH ${percent}%`,
-      topic: 0.85 * Math.pow(w, 0.85) + completionBonus,
+      topic: 0.85 * Math.pow(w, 1.5) + completionBonus,
       creator: 0.1 * w + (rRaw >= COMPLETION_RATIO ? 0.18 : 0),
       sound: 0.15 * w + (rRaw >= COMPLETION_RATIO ? 0.15 : 0),
       layer: "fast_and_slow",
     });
   }
 
-  if (rRaw >= REWATCH_RATIO) {
+  if (rRaw >= REWATCH_RATIO && !leftRunning) {
     const extra = Math.min(rRaw - 1.0, 2.0);
     signals.push({
       code: "LOOP",

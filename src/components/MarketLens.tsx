@@ -29,7 +29,7 @@ function MarketLens({ feed }: MarketLensProps) {
     <div className="lens">
       <section className="pane mkt-sold">
         <div className="pane-head">
-          <h2 className="eyebrow">Sold so far</h2>
+          <h2 className="eyebrow">Simulated sales</h2>
         </div>
         <div className="mkt-sold-body">
           <div className="mkt-sales-wrap">
@@ -45,7 +45,7 @@ function MarketLens({ feed }: MarketLensProps) {
                   ].join(" ")}
                   title={
                     sale.kind === "ad"
-                      ? `Ad: ${sale.brand} paid €${sale.price.toFixed(4)}`
+                      ? `Simulated bid by ${sale.brand} · €${sale.price.toFixed(4)}`
                       : `Paid by ${sale.brand}, with no label`
                   }
                 >
@@ -57,14 +57,16 @@ function MarketLens({ feed }: MarketLensProps) {
             {now === undefined ? (
               <p className="mkt-key">
                 <span className="mkt-key-item is-ad">ad</span>
-                <span className="mkt-key-item is-paid">paid, no label</span>
+                <span>Bidders and prices are fictional</span>
               </p>
             ) : (
               <p key={now.key} className="mkt-now">
                 {now.kind === "ad" ? (
                   <>
-                    <b>{now.brand}</b> paid <b>€{now.price.toFixed(4)}</b> for
-                    this view
+                    <b>{now.brand}</b> bid <b>€{now.price.toFixed(4)}</b> for
+                    {currentItem.video.sponsorName
+                      ? ` this ${currentItem.video.sponsorName} clip`
+                      : " this view"}
                     {now.because.map((reason) => (
                       <span key={reason} className="mkt-chip">
                         {reason}
@@ -92,10 +94,10 @@ function MarketLens({ feed }: MarketLensProps) {
 
       <section className="pane mkt-auction">
         <div className="pane-head">
-          <h2 className="eyebrow">Ad auction</h2>
+          <h2 className="eyebrow">Simulated ad auction</h2>
           <p className={stage === "open" ? "mkt-stage" : "mkt-stage is-sold"}>
             {stage === "open"
-              ? `in ${market.swipesToAd} ${market.swipesToAd === 1 ? "swipe" : "swipes"}`
+              ? `in ${market.swipesToAd}+ swipes`
               : stage === "next"
                 ? "plays next"
                 : "playing now"}

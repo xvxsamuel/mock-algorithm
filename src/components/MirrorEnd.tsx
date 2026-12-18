@@ -77,7 +77,17 @@ function MirrorEnd({
                       {file.big} {file.label}
                     </small>
                   </span>
+                  {file.detail && <span>{file.detail}</span>}
                 </a>
+                {file.furtherReading && (
+                  <a
+                    href={file.furtherReading.url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <strong>{file.furtherReading.name}</strong>
+                  </a>
+                )}
               </li>
             ))}
             {bulletins.flatMap((bulletin) =>

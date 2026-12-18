@@ -74,7 +74,7 @@ export const STORYLINES: Record<OrganicCategory, Storyline> = {
       { label: "SCENERY", title: "A beautiful view" },
       { label: "TRAVEL HACKS", title: "See more for less" },
       { label: "TOURIST TRAPS", title: "Everywhere is overrun" },
-      { label: "SCAMS, DANGER", title: "Everyone is out to rob you" },
+      { label: "SCAMS, DANGER", title: "What could go wrong on your trip" },
     ],
   },
   animals: {

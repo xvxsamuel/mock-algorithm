@@ -1,0 +1,35 @@
+.ad-sheet {
+  padding: 18px;
+  background: #fff;
+  color: #161823;
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.ad-sheet h2 {
+  margin: 0 0 16px;
+  font-size: 17px;
+  text-align: center;
+}
+
+.ad-sheet p {
+  margin: 0 0 14px;
+}
+
+.ad-sheet-note {
+  color: #575961;
+  font-size: 13px;
+}
+
+.ad-sheet button {
+  width: 100%;
+  padding: 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #161823;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
