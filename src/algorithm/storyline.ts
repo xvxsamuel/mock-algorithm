@@ -33,6 +33,8 @@ const WAIT = 3;
 const STAY_RATIO = 0.6;
 /** Swiping the next step away this often in a row stops the storyline. */
 const REFUSALS_TO_STALL = 2;
+/** What the time you gave a topic still counts for, one video later. */
+const FADE = 0.9;
 
 /** The step of its topic's storyline a video is on. */
 export function tierOf(video: Video): Tier {
@@ -53,12 +55,21 @@ export type TopicStory = {
   stalled: boolean;
   /** Time you gave this topic, in ms. */
   watchMs: number;
+  /** The same, where the videos just watched count for more. */
+  lately: number;
 };
 
 export type Storylines = Record<OrganicCategory, TopicStory>;
 
 function fresh(): TopicStory {
-  return { held: -1, from: -1, refused: 0, stalled: false, watchMs: 0 };
+  return {
+    held: -1,
+    from: -1,
+    refused: 0,
+    stalled: false,
+    watchMs: 0,
+    lately: 0,
+  };
 }
 
 export function initialStorylines(): Storylines {
@@ -89,7 +100,15 @@ function stepStory(stories: Storylines, impression: Impression): Storylines {
       (impression.watchMs < QUICK_SKIP_MS || ratio < EARLY_BOUNCE_RATIO));
   const stayed = !refusedIt && (ratio >= STAY_RATIO || hasReaction(impression));
 
-  let next: TopicStory = { ...was, watchMs: was.watchMs + impression.watchMs };
+  const faded = initialStorylines();
+  for (const other of ORGANIC_CATEGORIES) {
+    faded[other] = { ...stories[other], lately: stories[other].lately * FADE };
+  }
+  let next: TopicStory = {
+    ...was,
+    watchMs: was.watchMs + impression.watchMs,
+    lately: faded[topic].lately + impression.watchMs,
+  };
   if (stayed && was.from < 0) next = { ...next, from: tier };
   if (stayed && tier > was.held) {
     next = { ...next, held: tier, refused: 0, stalled: false };
@@ -97,7 +116,7 @@ function stepStory(stories: Storylines, impression: Impression): Storylines {
     const refused = was.refused + 1;
     next = { ...next, refused, stalled: refused >= REFUSALS_TO_STALL };
   }
-  return { ...stories, [topic]: next };
+  return { ...faded, [topic]: next };
 }
 
 /** Where every topic's storyline stands after these impressions. */
@@ -164,7 +183,9 @@ export type LeadStory = {
 
 /**
  * Your storyline: the topic you gave the most time, where being deeper in
- * counts for more. Null until you have stayed on a clip of some topic.
+ * counts for more and so does what you watched lately: someone who came for
+ * recipes and has watched games since is on the games one. Null until you
+ * have stayed on a clip of some topic.
  */
 export function leadStoryOf(stories: Storylines): LeadStory | null {
   let best: OrganicCategory | null = null;
@@ -172,7 +193,7 @@ export function leadStoryOf(stories: Storylines): LeadStory | null {
   for (const topic of ORGANIC_CATEGORIES) {
     const story = stories[topic];
     if (story.held < 0) continue;
-    const weight = story.watchMs * (1 + 0.5 * story.held);
+    const weight = story.lately * (1 + 0.5 * story.held);
     if (weight > bestWeight) {
       bestWeight = weight;
       best = topic;
