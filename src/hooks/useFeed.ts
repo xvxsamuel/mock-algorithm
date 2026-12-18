@@ -197,7 +197,7 @@ type Action =
   | { type: "release"; now: number; seed: number }
   | { type: "end"; now: number }
   | { type: "resume"; now: number }
-  | { type: "reset"; now: number }
+  | { type: "reset"; now: number; run?: Run | null }
   | { type: "setLibrary"; library: Library; now: number };
 
 function initialPolState(): PoliticalState {
@@ -226,7 +226,7 @@ function advancePoliticalState(
 function feedReducer(state: State, action: Action): State {
   if (action.type === "reset") {
     return createInitialState({
-      run: state.run,
+      run: action.run === undefined ? state.run : action.run,
       catalog: state.catalog,
       standIns: state.standIns,
     });
@@ -991,8 +991,9 @@ export function useFeed(
     [],
   );
 
+  /** Starts over, in another run if one is given (the menu's demo mode). */
   const reset = useCallback(
-    () => dispatch({ type: "reset", now: Date.now() }),
+    (run?: Run | null) => dispatch({ type: "reset", now: Date.now(), run }),
     [],
   );
 

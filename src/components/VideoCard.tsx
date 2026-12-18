@@ -18,8 +18,8 @@ type VideoCardProps = {
   sponsor?: Advertiser;
   active: boolean;
   playing: boolean;
-  /** True when global sound is muted. */
-  muted?: boolean;
+  /** How loud the clip plays, from 0 to 1. */
+  volume?: number;
   /** Ducks real video volume by -6 dB while inspecting a room object. */
   duckAudio?: boolean;
   /** Changes every time the video is viewed again, restarting the progress bar. */
@@ -42,7 +42,7 @@ function VideoCard({
   sponsor,
   active,
   playing,
-  muted = false,
+  volume = 1,
   duckAudio = false,
   impressionIndex,
   liked,
@@ -67,9 +67,9 @@ function VideoCard({
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
-    el.muted = muted;
-    el.volume = duckAudio ? 0.5 : 1.0;
-  }, [muted, duckAudio, hasMedia]);
+    el.muted = volume === 0;
+    el.volume = volume * (duckAudio ? 0.5 : 1);
+  }, [volume, duckAudio, hasMedia]);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -122,7 +122,7 @@ function VideoCard({
           poster={video.posterUrl}
           loop
           playsInline
-          muted={muted}
+          muted={volume === 0}
           preload={active ? "auto" : "metadata"}
         />
       ) : (

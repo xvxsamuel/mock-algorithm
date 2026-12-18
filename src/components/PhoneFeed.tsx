@@ -50,8 +50,9 @@ type PhoneFeedProps = {
   feed: FeedController;
   /** Scroll resistance factor (1 = normal, < 1 = damped climax reels). */
   resistance?: number;
-  /** Global mute state forwarded to real video clips. */
-  muted?: boolean;
+  /** How loud real video clips play, from 0 to 1 (the menu's volume, as a
+      gain). */
+  volume?: number;
   /** Ducks real video clip audio by -6 dB during room hover inspection. */
   duckAudio?: boolean;
   /** Called whenever the user interacts with the phone (clears room probe). */
@@ -67,7 +68,7 @@ type PhoneFeedProps = {
 function PhoneFeed({
   feed,
   resistance = 1,
-  muted = false,
+  volume = 1,
   duckAudio = false,
   onInteract,
   onScrolled,
@@ -350,7 +351,7 @@ function PhoneFeed({
                 sponsor={advertiserOf(item.video)}
                 active={index === activeIndex}
                 playing={feed.playing}
-                muted={muted}
+                volume={volume}
                 duckAudio={duckAudio}
                 impressionIndex={feed.current.index}
                 liked={feed.likedIds.includes(item.video.id)}

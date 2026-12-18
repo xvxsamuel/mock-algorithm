@@ -211,6 +211,12 @@ const LOOPS: Record<LoopName, Loop> = {
 const LOOP_PAD = 0.5;
 
 const MASTER = 0.8;
+/** Where the volume set in the menu is kept, so that it holds after a
+    reload. */
+const VOLUME_KEY = "mock-algorithm:volume";
+/** The volume to start at, from 0 to 1. At 1 everything plays as loud as
+    it was mixed; the slider starts half way. */
+export const DEFAULT_VOLUME = 0.5;
 /** How loud the room's echo is, and how much of a sound is sent to it. */
 const ECHO = 0.8;
 const ECHO_SEND = 0.35;
@@ -280,7 +286,27 @@ function filesOf(name: string): string[] {
 }
 
 let rig: Rig | null = null;
-let muted = false;
+let volume = storedVolume();
+
+function storedVolume(): number {
+  try {
+    const kept = window.localStorage.getItem(VOLUME_KEY);
+    const value = kept === null ? NaN : Number(kept);
+    return Number.isFinite(value)
+      ? Math.min(Math.max(value, 0), 1)
+      : DEFAULT_VOLUME;
+  } catch {
+    // No storage here (a private window, or blocked): start at the default.
+    return DEFAULT_VOLUME;
+  }
+}
+
+/** How loud a sound is let through at a volume, from 0 to 1. Ears hear
+    loudness by ratios, so the slider squares: half way sounds about half
+    as loud, not nearly as loud. */
+export function gainOf(value: number): number {
+  return value * value;
+}
 let mix: RoomMix = {
   live: false,
   ended: false,
@@ -482,7 +508,7 @@ function startLoop(made: Rig, name: LoopName): void {
 
 function build(ctx: AudioContext): Rig {
   const master = ctx.createGain();
-  master.gain.value = muted ? 0 : MASTER;
+  master.gain.value = MASTER * gainOf(volume);
   master.connect(guard(ctx));
 
   const room = ctx.createGain();
@@ -617,7 +643,7 @@ function balance(made: Rig): void {
 function direct(made: Rig): void {
   const { ctx } = made;
   balance(made);
-  if (!mix.live || muted) {
+  if (!mix.live || volume === 0) {
     nextTick = 0;
     return;
   }
@@ -680,13 +706,20 @@ export function unlockSound(): void {
   rig = build(new window.AudioContext());
 }
 
-export function setMuted(value: boolean): void {
-  muted = value;
-  if (rig !== null) aim(rig.ctx, rig.master.gain, value ? 0 : MASTER, 0.15);
+/** Sets how loud the room is, from 0 (silent) to 1, and keeps it. */
+export function setVolume(value: number): void {
+  volume = Math.min(Math.max(value, 0), 1);
+  try {
+    window.localStorage.setItem(VOLUME_KEY, String(volume));
+  } catch {
+    // Not kept, then; it still holds until the page is closed.
+  }
+  if (rig !== null)
+    aim(rig.ctx, rig.master.gain, MASTER * gainOf(volume), 0.15);
 }
 
-export function isMuted(): boolean {
-  return muted;
+export function getVolume(): number {
+  return volume;
 }
 
 /** Tells the mixer how the hut is. Call it whenever something changes. */
@@ -769,11 +802,11 @@ function start(
 
 /**
  * Plays a sound, and says how long it lasts in seconds (0 when nothing
- * plays yet: before the first click, muted, or its file still loading).
+ * plays yet: before the first click, at no volume, or its file still loading).
  */
 export function play(name: SoundName, shot: Shot = {}): number {
   const made = rig;
-  if (made === null || muted) return 0;
+  if (made === null || volume === 0) return 0;
   const takes = ready.get(name);
   if (takes !== undefined) return start(made, name, takes, shot, 0);
   // Asked for before its file was ready, like the phone on the first click.
