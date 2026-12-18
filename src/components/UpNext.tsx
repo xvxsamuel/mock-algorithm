@@ -4,9 +4,9 @@ import PixelIcon from "./PixelIcon";
 import { Meter } from "./ScanTag";
 
 /**
- * Up next: the video it drew for you, like a card pulled from a deck,
- * with what kind of pick it is, how many it passed over, and what it
- * was chosen for. The title leads; only the kind of pick can be red.
+ * Up next, when the pick was made for someone else's reasons: the card it
+ * drew, and what kind of pick it is. Point at it for how many it passed
+ * over and what it was chosen for.
  */
 function UpNext({ rail }: { rail: RailState }) {
   const total = rail.parts.reduce((sum, part) => sum + part.value, 0) || 1;
@@ -16,6 +16,7 @@ function UpNext({ rail }: { rail: RailState }) {
   return (
     <HudWindow
       name="UP NEXT"
+      expands
       label="How the next video was picked"
       className="hud-upnext"
     >
@@ -28,27 +29,29 @@ function UpNext({ rail }: { rail: RailState }) {
             {rail.reason}
           </span>
           <strong className="hud-title">{rail.title}</strong>
-          {others > 0 && (
-            <span className="hud-sub">
-              Picked over {others.toLocaleString("en-US")}{" "}
-              {others === 1 ? "other" : "others"}
-            </span>
-          )}
         </div>
       </div>
-      {parts.length > 0 && (
-        <div className="hud-why">
-          <span className="hud-k">CHOSEN FOR</span>
-          <ul>
-            {parts.map((part, i) => (
-              <li key={part.key} className={i === 0 ? "is-top" : undefined}>
-                <span>{part.label}</span>
-                <Meter value={part.value / total} blocks={10} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <div className="hud-more">
+        {others > 0 && (
+          <span className="hud-sub">
+            Picked over {others.toLocaleString("en-US")}{" "}
+            {others === 1 ? "other" : "others"}
+          </span>
+        )}
+        {parts.length > 0 && (
+          <div className="hud-why">
+            <span className="hud-k">CHOSEN FOR</span>
+            <ul>
+              {parts.map((part, i) => (
+                <li key={part.key} className={i === 0 ? "is-top" : undefined}>
+                  <span>{part.label}</span>
+                  <Meter value={part.value / total} blocks={10} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
     </HudWindow>
   );
 }

@@ -21,6 +21,12 @@ import {
 import { rabbitHoleOf, type RabbitHole } from "./rabbitHole";
 import { EARLY_BOUNCE_RATIO, QUICK_SKIP_MS } from "./signals";
 import { co2Grams } from "./story";
+import {
+  leadStoryOf,
+  storylinesOf,
+  type LeadStory,
+  type Storylines,
+} from "./storyline";
 
 export type MoodStep = "CALM" | "RESTLESS" | "BORED" | "HOOKED" | "HEATED";
 
@@ -35,6 +41,9 @@ export type Exp1State = {
 export type SessionTelemetry = {
   /** The political ladder: what it has confirmed and what it is testing. */
   rabbitHole: RabbitHole;
+  /** Every topic's storyline, and the one you are furthest along (or null). */
+  storylines: Storylines;
+  story: LeadStory | null;
   /** Normalized 0..1 continuous behavioral indices. */
   tranceIndex: number;
   huntingIndex: number;
@@ -273,8 +282,12 @@ export function buildSessionTelemetry({
       0.15 * (1 - metrics.k_push * metrics.g_push),
   );
 
+  const storylines = storylinesOf(allImpressions);
+
   return {
     rabbitHole: rabbitHoleOf(allImpressions),
+    storylines,
+    story: leadStoryOf(storylines),
     tranceIndex,
     huntingIndex,
     exitRisk,

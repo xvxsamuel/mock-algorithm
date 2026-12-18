@@ -1,5 +1,5 @@
 import type { CaseFile } from "../data/politics";
-import type { NewsGraphic, NewsReport } from "../data/news";
+import { isStoryReport, type NewsGraphic, type NewsReport } from "../data/news";
 import {
   clamp,
   cross,
@@ -249,8 +249,9 @@ export function createTvScreen(): TvScreen {
     // 5. Channel bug, kicker flag, headline plate and news crawl.
     drawLowerThird(ctx, report, theme, time);
 
-    // 6. The push's channel bug: which step of five you are on.
-    if (push) drawPushBug(ctx, push.step);
+    // 6. The push's channel bug: which step of five you are on. News on
+    // your own topic is not a step of it.
+    if (push && !isStoryReport(report)) drawPushBug(ctx, push.step);
 
     // 7. Brief analog CRT static on channel/report cuts and faint late-night snow.
     const noiseAmount = clamp(glitch + decay * 0.05, 0, 1);
@@ -1283,6 +1284,222 @@ function drawBroadcastGraphic(
       }
       break;
     }
+
+    case "mirror": {
+      // A face in a frame, measured line by line, beside a score bar.
+      ctx.fillStyle = inkNavy;
+      ctx.fillRect(px + 4, py - 8, 100, ph + 16);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(px + 12, py, 84, ph);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(px + 12, py, 84, ph);
+      ctx.clip();
+      person(px + 54, py + ph - 4, 78, inkSlate);
+      ctx.restore();
+      ctx.fillStyle = inkRed;
+      for (const dy of [14, 30, 46]) {
+        ctx.fillRect(px + 20, py + dy, 68, 3);
+        ctx.fillRect(px + 20, py + dy - 4, 3, 11);
+        ctx.fillRect(px + 85, py + dy - 4, 3, 11);
+      }
+      // The score: five blocks, two of them lit.
+      for (let i = 0; i < 5; i++) {
+        ctx.fillStyle = i >= 3 ? inkRed : paleTrack;
+        ctx.fillRect(
+          px + 132 + i * 20,
+          py + 18 + (4 - i) * 8,
+          14,
+          ph - 26 - (4 - i) * 8 + 8,
+        );
+      }
+      break;
+    }
+
+    case "weight": {
+      // A dumbbell over bathroom scales with the needle in the red.
+      ctx.fillStyle = inkSlate;
+      ctx.fillRect(cx - 74, py + 6, 148, 10);
+      ctx.fillStyle = inkNavy;
+      for (const side of [-1, 1]) {
+        ctx.fillRect(cx + side * 62 - 9, py - 8, 18, 38);
+        ctx.fillRect(cx + side * 86 - 7, py - 2, 14, 26);
+      }
+      ctx.fillRect(cx - 62, py + 38, 124, 46);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(cx - 44, py + 46, 88, 22);
+      ctx.fillStyle = paleTrack;
+      for (let tick = -36; tick <= 36; tick += 12) {
+        ctx.fillRect(cx + tick - 1, py + 46, 3, 8);
+      }
+      ctx.fillStyle = inkRed;
+      ctx.fillRect(cx + 22, py + 46, 22, 5);
+      ctx.fillRect(cx + 30, py + 46, 5, 22);
+      break;
+    }
+
+    case "plate": {
+      // A plate with a knife and fork, and a warning sign on it.
+      ctx.fillStyle = inkSlate;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 48, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(cx, cy, 39, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = inkNavy;
+      ctx.fillRect(cx - 78, py - 2, 7, ph + 4);
+      for (const dx of [-88, -78, -68]) ctx.fillRect(cx + dx, py - 2, 5, 26);
+      ctx.fillRect(cx - 88, py + 22, 25, 6);
+      ctx.fillRect(cx + 70, py - 2, 8, ph + 4);
+      ctx.fillRect(cx + 78, py - 2, 8, 38);
+      ctx.fillStyle = inkRed;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 30);
+      ctx.lineTo(cx + 30, cy + 22);
+      ctx.lineTo(cx - 30, cy + 22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(cx - 4, cy - 12, 8, 18);
+      ctx.fillRect(cx - 4, cy + 10, 8, 7);
+      break;
+    }
+
+    case "chart": {
+      // A price climbing in steps, then a red arrow straight down.
+      ctx.fillStyle = inkSlate;
+      ctx.fillRect(px, py - 6, 4, ph + 10);
+      ctx.fillRect(px, py + ph, pw, 4);
+      ctx.strokeStyle = inkNavy;
+      ctx.lineWidth = 8;
+      ctx.lineJoin = "miter";
+      ctx.beginPath();
+      ctx.moveTo(px + 12, py + ph - 10);
+      ctx.lineTo(px + 52, py + 44);
+      ctx.lineTo(px + 76, py + 54);
+      ctx.lineTo(px + 118, py + 16);
+      ctx.lineTo(px + 138, py + 24);
+      ctx.lineTo(px + 162, py - 2);
+      ctx.stroke();
+      arrow(px + 166, py, px + 206, py + ph - 4, 12, inkRed);
+      break;
+    }
+
+    case "pad": {
+      // A game controller with a crack through it.
+      ctx.fillStyle = inkNavy;
+      ctx.fillRect(cx - 70, cy - 26, 140, 44);
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(cx + side * 62, cy + 14, 28, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(cx - 68, cy - 8, 26, 8);
+      ctx.fillRect(cx - 59, cy - 17, 8, 26);
+      for (const [dx, dy] of [
+        [50, -12],
+        [66, -2],
+        [50, 8],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(cx + dx, cy + dy, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = inkRed;
+      ctx.lineWidth = 6;
+      ctx.lineJoin = "miter";
+      ctx.beginPath();
+      ctx.moveTo(cx + 8, cy - 40);
+      ctx.lineTo(cx - 8, cy - 14);
+      ctx.lineTo(cx + 10, cy + 2);
+      ctx.lineTo(cx - 4, cy + 22);
+      ctx.lineTo(cx + 6, cy + 40);
+      ctx.stroke();
+      break;
+    }
+
+    case "pin": {
+      // A crowd of visitors under one big map pin.
+      for (let col = 0; col < 8; col++) {
+        person(
+          px + 14 + col * 29,
+          py + ph + 2 - (col % 2) * 8,
+          26,
+          col % 3 === 0 ? inkNavy : inkSlate,
+        );
+      }
+      ctx.fillStyle = inkRed;
+      ctx.beginPath();
+      ctx.arc(cx, py + 12, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(cx - 20, py + 24);
+      ctx.lineTo(cx + 20, py + 24);
+      ctx.lineTo(cx, py + 56);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#e9edf3";
+      ctx.beginPath();
+      ctx.arc(cx, py + 12, 9, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case "paw": {
+      // A paw print on a phone that is recording.
+      ctx.fillStyle = inkNavy;
+      ctx.fillRect(cx - 44, py - 10, 88, ph + 20);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(cx - 36, py - 2, 72, ph + 4);
+      ctx.fillStyle = inkSlate;
+      ctx.beginPath();
+      ctx.arc(cx, cy + 14, 19, 0, Math.PI * 2);
+      ctx.fill();
+      for (const [dx, dy] of [
+        [-22, -8],
+        [-8, -22],
+        [8, -22],
+        [22, -8],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(cx + dx, cy + dy, 8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = inkRed;
+      ctx.beginPath();
+      ctx.arc(cx + 78, py + 8, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(cx - 92, py - 2, 30, 6);
+      ctx.fillRect(cx - 92, py - 2, 6, 24);
+      ctx.fillRect(cx - 92, py + ph - 2, 30, 6);
+      ctx.fillRect(cx - 92, py + ph - 20, 6, 24);
+      break;
+    }
+
+    case "phones": {
+      // One person in the middle, and phones filming from both sides.
+      person(cx, py + ph + 2, 62, inkSlate);
+      for (const side of [-1, 1]) {
+        for (const [dx, dy] of [
+          [64, 2],
+          [98, 30],
+        ]) {
+          const fx = cx + side * dx - 13;
+          ctx.fillStyle = inkNavy;
+          ctx.fillRect(fx, py + dy, 26, 42);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(fx + 4, py + dy + 5, 18, 26);
+          ctx.fillStyle = inkRed;
+          ctx.beginPath();
+          ctx.arc(fx + 13, py + dy + 18, 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      break;
+    }
   }
 }
 
@@ -1406,28 +1623,60 @@ function drawCaseFile(
   ctx.fillRect(24, 118, 300, 140);
   ctx.fillStyle = NAVY;
   ctx.textAlign = "center";
-  ctx.font = `bold 86px ${FONT_DISPLAY}`;
+  let bigSize = 86;
+  ctx.font = `bold ${bigSize}px ${FONT_DISPLAY}`;
+  while (bigSize > 48 && ctx.measureText(card.big).width > 276) {
+    bigSize -= 2;
+    ctx.font = `bold ${bigSize}px ${FONT_DISPLAY}`;
+  }
   ctx.fillText(card.big, 174, 190);
   ctx.textAlign = "left";
   ctx.fillStyle = NEWS_RED;
   ctx.fillRect(24, 258, 300, 34);
   ctx.fillStyle = "#fff";
-  ctx.font = `bold 22px ${FONT_NEWS}`;
+  let labelSize = 22;
+  ctx.font = `bold ${labelSize}px ${FONT_NEWS}`;
+  while (labelSize > 14 && ctx.measureText(card.label).width > 282) {
+    labelSize -= 1;
+    ctx.font = `bold ${labelSize}px ${FONT_NEWS}`;
+  }
   ctx.fillText(card.label, 34, 276);
 
-  // Two bars in a white panel on the right.
+  // Two bars in a white panel on the right, or a few words where the case
+  // has no two numbers to compare.
   ctx.fillStyle = NEWS_WHITE;
   ctx.fillRect(344, 118, 272, 174);
   const grow = Math.min(1, (time % 6) / 0.8);
-  card.bars.forEach(([label, value], i) => {
-    const x = 380 + i * 120;
-    const h = 120 * value * grow;
-    ctx.fillStyle = i === 1 ? NEWS_RED : NAVY;
-    ctx.fillRect(x, 268 - h, 72, h);
+  if (card.bars !== null) {
+    card.bars.forEach(([label, value], i) => {
+      const x = 380 + i * 120;
+      const h = 120 * value * grow;
+      ctx.fillStyle = i === 1 ? NEWS_RED : NAVY;
+      ctx.fillRect(x, 268 - h, 72, h);
+      ctx.fillStyle = NAVY;
+      ctx.font = `bold 16px ${FONT_NEWS}`;
+      ctx.fillText(label, x, 282);
+    });
+  } else {
+    const lines = (card.note ?? []).slice(0, 3);
+    let size = 30;
+    ctx.font = `bold ${size}px ${FONT_NEWS}`;
+    while (
+      size > 18 &&
+      lines.some((line) => ctx.measureText(line).width > 222)
+    ) {
+      size -= 2;
+      ctx.font = `bold ${size}px ${FONT_NEWS}`;
+    }
+    const step = size + 12;
+    const top = 205 - ((lines.length - 1) * step) / 2;
+    ctx.fillStyle = NEWS_RED;
+    ctx.fillRect(362, top - step / 2 - 6, 6, lines.length * step + 2);
     ctx.fillStyle = NAVY;
-    ctx.font = `bold 16px ${FONT_NEWS}`;
-    ctx.fillText(label, x, 282);
-  });
+    lines.forEach((line, i) => {
+      ctx.fillText(line, 380, top + i * step);
+    });
+  }
 
   // Tactic chips.
   let chipX = 24;
@@ -1483,6 +1732,9 @@ function drawCaseFile(
     ctx.rotate(-0.16);
     ctx.font = `bold 30px ${FONT_DISPLAY}`;
     const w = ctx.measureText(card.stamp).width + 30;
+    // On its own paper, so it reads over a red bar too.
+    ctx.fillStyle = "rgba(243, 243, 246, 0.92)";
+    ctx.fillRect(-w / 2, -26, w, 52);
     ctx.strokeStyle = NEWS_RED;
     ctx.lineWidth = 5;
     ctx.strokeRect(-w / 2, -26, w, 52);

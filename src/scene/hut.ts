@@ -3067,8 +3067,8 @@ export function buildProps(
     });
   });
 
-  // The panelled timber front door creeps open one step for each level
-  // the push climbs.
+  // The panelled timber front door is pushed a little further open by
+  // every flyer that comes in under it.
   const doorWidth = DOOR.z1 - DOOR.z0;
   const ajar = radians(9) * state.doorStep;
   withTransform(mesh, multiply(translation(HINGE), rotationY(ajar)), () => {

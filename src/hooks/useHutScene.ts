@@ -80,6 +80,8 @@ export type HutRoom = {
   locks: number;
   /** How much of the candle is left, 1 to 0. */
   candle: number;
+  /** How high the stove burns, 1 to 0. */
+  fire: number;
   /** The phone has died: the room goes nearly dark. */
   ended: boolean;
 };
@@ -106,6 +108,11 @@ type HutInput = {
   push: HutPush | null;
   /** The colour of the video on screen, like "#ff8a00". */
   glow: string;
+  /** The phone's screen is dark: it throws no light on your hand. */
+  screenOff: boolean;
+  /** How far down its storyline the video on screen is, 0 to 1: the light
+      the phone throws on your hand turns red and harsher with it. */
+  heat: number;
   /** The panel is open beside the phone: the view moves over for it. */
   aside: boolean;
   /** Whether the loading screen's logo has decoded and is ready to paint. */
@@ -142,6 +149,8 @@ const TIP_EASE = 45;
 /** Frames drawn before the hut counts as loaded: the first one is where the
     graphics card builds its programs, which can take seconds. */
 const READY_AFTER = 2;
+/** The light of a video at the deep end of its storyline. */
+const HOT_GLOW = colorOf("#fe2c55");
 /** Never stall startup if web fonts take too long to settle. */
 const FONTS_TIMEOUT_MS = 1000;
 /** A frame that takes the graphics card longer than this, in milliseconds,
@@ -266,6 +275,9 @@ export function useHutScene(
     /** How dark the room is, eased so it never jumps. */
     let darkness = latest.current.room.darkness;
     let door = latest.current.room.doorStep;
+    /** How high the stove burns, eased: a fire dies down and picks up
+        slowly. */
+    let burn = latest.current.room.fire;
     /** How far the TV has come, eased: each shove takes a couple of
         seconds. */
     let tv = latest.current.room.tv;
@@ -378,11 +390,12 @@ export function useHutScene(
       tv += (room.tv - tv) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.45));
       const baseDecay = darkness ** 1.6;
       const decay = clamp(baseDecay * foreshadow.decayScale, 0, 1);
+      burn += (room.fire - burn) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.3));
       const fire = room.ended
         ? 0.03
         : clamp(
             Math.min(
-              0.12 + 0.88 * room.candle,
+              0.12 + 0.88 * burn,
               1 - 0.9 * smoothstep(0.1, 0.9, darkness),
             ) * foreshadow.fireScale,
             0.03,
@@ -452,7 +465,12 @@ export function useHutScene(
       const follow = press === 0 ? 1 : 1 - Math.exp(-elapsed * TIP_EASE);
       tip = mix2(tip, wantTip, follow);
 
-      glow = mix(glow, colorOf(want.glow), 1 - Math.exp(-elapsed * 1.4));
+      const heat = clamp(want.heat, 0, 1);
+      const wantGlow = scale(
+        mix(colorOf(want.glow), HOT_GLOW, 0.7 * heat),
+        1 + 0.5 * heat,
+      );
+      glow = mix(glow, wantGlow, 1 - Math.exp(-elapsed * 1.4));
 
       const view = multiply(
         rotationX(radians(-pitch)),
@@ -512,7 +530,7 @@ export function useHutScene(
         hand: { turned, persona: room.persona, press, tip: tipWithTremor },
         dayHour,
         report: want.report,
-        glow: room.ended ? [0, 0, 0] : scale(glow, foreshadow.glowScale),
+        glow: want.screenOff ? [0, 0, 0] : scale(glow, foreshadow.glowScale),
         fire,
         sessionBridge: want.sessionBridge ?? null,
         caseFile: want.caseFile,

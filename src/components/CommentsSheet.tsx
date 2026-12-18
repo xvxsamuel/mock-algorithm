@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { PLACEHOLDER_COMMENTS } from "../data/comments";
 import { formatCount, videoStats } from "../data/stats";
 import type { Video } from "../data/videos";
+import Censored from "./Censored";
 import Icon from "./Icon";
 import "./CommentsSheet.css";
 
@@ -70,7 +71,9 @@ function CommentsSheet({
             <span className="comment-avatar comment-avatar-me">Y</span>
             <div className="comment-body">
               <span className="comment-user">you</span>
-              <p className="comment-text">{text}</p>
+              <p className="comment-text">
+                <Censored text={text} />
+              </p>
               <span className="comment-meta">
                 now<span className="comment-reply">Reply</span>
               </span>
@@ -90,8 +93,12 @@ function CommentsSheet({
                 {comment.user.charAt(0).toUpperCase()}
               </span>
               <div className="comment-body">
-                <span className="comment-user">{comment.user}</span>
-                <p className="comment-text">{comment.text}</p>
+                <span className="comment-user">
+                  <Censored text={comment.user} />
+                </span>
+                <p className="comment-text">
+                  <Censored text={comment.text} />
+                </p>
                 <span className="comment-meta">
                   {comment.age}
                   <span className="comment-reply">Reply</span>

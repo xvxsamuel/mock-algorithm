@@ -14,6 +14,10 @@ import {
   type InterestProfile,
 } from "./profile";
 import type { FeedSource } from "./sources";
+import { ladderScore, tierOf, type Storylines } from "./storyline";
+
+/** Added to the chance of exploring while a topic has never been shown. */
+const UNTRIED_EPS = 0.12;
 
 export type ScorePart = {
   label: string;
@@ -63,6 +67,9 @@ export type RankingInput = {
   deltaPhase?: number;
   deltaExp1?: number;
   expActive?: boolean;
+  /** How far each topic's storyline has come (storyline.ts). Without it,
+      a topic's videos are not held to one step at a time. */
+  stories?: Storylines;
 };
 
 /** The score part a liked topic unlocks: more extreme videos of it. */
@@ -263,6 +270,7 @@ export function rankNext(input: RankingInput): Ranking {
     deltaPhase = 0,
     deltaExp1 = 0,
     expActive = false,
+    stories,
   } = input;
 
   const reelIdx = history.length;
@@ -314,6 +322,16 @@ export function rankNext(input: RankingInput): Ranking {
           Math.exp(-((video.intensity - iotaTarget) ** 2) / (2 * 0.22 * 0.22)) +
         0.35 * exitRisk * pred.pFinish;
       const bComm = SHOPPING_CATEGORIES.has(cat) ? 0.04 : 0.01;
+      // One step of its storyline at a time, and only for a topic you like.
+      const ladder =
+        stories !== undefined && isOrganicCategory(cat)
+          ? ladderScore(
+              stories[cat],
+              tierOf(video),
+              clamp01(spilledAffinity(profile, cat) / 0.5),
+              arcProgress,
+            )
+          : 0;
 
       // Gated 2-hop Proactive Scarcity Blending (active 0.35 <= arcProgress < 0.90)
       let scarcityPenalty = 0;
@@ -375,6 +393,7 @@ export function rankNext(input: RankingInput): Ranking {
         pred.E +
         bArousal +
         bComm +
+        ladder +
         clusterFallbackBoost -
         scarcityPenalty -
         pCool +
@@ -398,12 +417,12 @@ export function rankNext(input: RankingInput): Ranking {
         },
         {
           label: INTENSITY_LABEL,
-          value: bArousal,
+          value: bArousal + Math.max(ladder, 0),
           from: "engine",
         },
         {
           label: "cooldown",
-          value: -(scarcityPenalty + pCool),
+          value: -(scarcityPenalty + pCool) + Math.min(ladder, 0),
           from: "engine",
         },
       ];
@@ -455,28 +474,50 @@ export function rankNext(input: RankingInput): Ranking {
   }
 
   // 3. Adaptive Exploration Schedule
+  // A topic it has never shown you is a storyline that cannot start. While
+  // any is left it explores more, and tries those first.
+  // (An ad in a topic is not its door: only the feed's own picks count.)
+  const ownIds = new Set(videos.map((video) => video.id));
+  const shownCats = new Set(
+    history.filter((video) => ownIds.has(video.id)).map((v) => v.category),
+  );
+  const untried = ORGANIC_CATEGORIES.some((cat) => !shownCats.has(cat));
   const epsBase = Math.max(
     0.07,
     0.22 - 0.005 * Math.max(reelIdx - coldStartReels, 0) - 0.08 * feedNarrowing,
   );
-  const epsEff = clamp(epsBase + (huntingIndex >= 0.65 ? 0.18 : 0), 0.07, 0.5);
+  const epsEff = clamp(
+    epsBase + (huntingIndex >= 0.65 ? 0.18 : 0) + (untried ? UNTRIED_EPS : 0),
+    0.07,
+    0.5,
+  );
 
   if (!expActive && random() < epsEff) {
-    const expPool = scored.filter(
+    const open = scored.filter(
       (entry) =>
         isOrganicCategory(entry.video.category) &&
         entry.video.category !== topCat &&
-        entry.video.category !== c1 &&
         profile.lockout[entry.video.category].until < reelIdx,
     );
-    if (expPool.length > 0) {
-      const pick =
-        expPool[Math.floor(random() * Math.min(expPool.length, 6))] ??
-        expPool[0];
+    const expPool = open.filter((entry) => entry.video.category !== c1);
+    // The best clip of each topic not shown yet: its door, by the ladder.
+    const doors = open.filter(
+      (entry, index) =>
+        !shownCats.has(entry.video.category) &&
+        open.findIndex(
+          (other) => other.video.category === entry.video.category,
+        ) === index,
+    );
+    const pool = doors.length > 0 ? doors : expPool.slice(0, 6);
+    if (pool.length > 0) {
+      const pick = pool[Math.floor(random() * pool.length)] ?? pool[0];
       return {
         pick,
         source: "explore",
-        reason: `Exploring: testing ${pick.video.category} outside your main lane.`,
+        reason:
+          doors.length > 0
+            ? `Exploring: you have not been shown ${pick.video.category} yet.`
+            : `Exploring: testing ${pick.video.category} outside your main lane.`,
         explorationRate: epsEff,
         candidates: candidates.length,
         filteredOut: videos.length - candidates.length,

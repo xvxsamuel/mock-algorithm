@@ -45,6 +45,7 @@ import {
 import { QUICK_SKIP_MS, readSignals } from "../algorithm/signals";
 import { summarizeSession } from "../algorithm/session";
 import { arcProgressOf, ladderVideo, type Run } from "../algorithm/story";
+import { storylinesOf } from "../algorithm/storyline";
 import {
   buildExp1State,
   buildSessionTelemetry,
@@ -65,7 +66,13 @@ import {
   stepRabbitHole,
   type RabbitHole,
 } from "../algorithm/rabbitHole";
-import { VIDEOS, type Video } from "../data/videos";
+import {
+  dressed,
+  MOCK_LIBRARY,
+  type Library,
+  type StandIn,
+} from "../data/library";
+import type { Video } from "../data/videos";
 
 /** How often the live numbers (watch time, session time) refresh. */
 const TICK_MS = 250;
@@ -138,6 +145,8 @@ type PoliticalState = {
 type State = {
   run: Run | null;
   catalog: readonly Video[];
+  /** Real clips standing in for scripted cards (ladder steps, ads), by id. */
+  standIns: ReadonlyMap<string, StandIn>;
   started: boolean;
   intentMs: number | null;
   items: FeedItem[];
@@ -188,8 +197,8 @@ type Action =
   | { type: "release"; now: number; seed: number }
   | { type: "end"; now: number }
   | { type: "resume"; now: number }
-  | { type: "reset"; now: number }
-  | { type: "setCatalog"; catalog: readonly Video[] };
+  | { type: "reset"; now: number; run?: Run | null }
+  | { type: "setLibrary"; library: Library; now: number };
 
 function initialPolState(): PoliticalState {
   return {
@@ -216,22 +225,35 @@ function advancePoliticalState(
 
 function feedReducer(state: State, action: Action): State {
   if (action.type === "reset") {
-    return createInitialState({ run: state.run, catalog: state.catalog });
-  }
-  if (action.type === "setCatalog") {
-    // Merge updated media URLs into existing queued items without resetting session
-    const byId = new Map(action.catalog.map((v) => [v.id, v]));
-    const items = state.items.map((item) => {
-      const updated = byId.get(item.video.id);
-      return updated !== undefined ? { ...item, video: updated } : item;
+    return createInitialState({
+      run: action.run === undefined ? state.run : action.run,
+      catalog: state.catalog,
+      standIns: state.standIns,
     });
-    const currentVideo =
-      byId.get(state.current.video.id) ?? state.current.video;
+  }
+  if (action.type === "setLibrary") {
+    const { videos: catalog, standIns } = action.library;
+    // Nothing watched yet: deal again from the new library, so the first
+    // video is already one of its clips.
+    if (state.history.length === 0 && state.maxSeenIndex === 0) {
+      const fresh = createInitialState({ run: state.run, catalog, standIns });
+      return state.held
+        ? feedReducer(fresh, { type: "hold", held: true, now: action.now })
+        : fresh;
+    }
+    // Mid-session: keep what was dealt, and give those cards their clips.
+    const byId = new Map(catalog.map((video) => [video.id, video]));
+    const clipOf = (video: Video) =>
+      byId.get(video.id) ?? dressed(video, standIns);
     return {
       ...state,
-      catalog: action.catalog,
-      items,
-      current: { ...state.current, video: currentVideo },
+      catalog,
+      standIns,
+      items: state.items.map((item) => ({
+        ...item,
+        video: clipOf(item.video),
+      })),
+      current: { ...state.current, video: clipOf(state.current.video) },
     };
   }
   if (state.endedAt !== null && action.type !== "resume") return state;
@@ -683,7 +705,15 @@ function queueNextVideo(state: State, seed: number): State {
       deltaPhase,
       deltaExp1,
       expActive: expVariant !== undefined,
+      // A storyboard run takes each topic one step at a time.
+      stories: run === null ? undefined : storylinesOf(impressions),
     });
+  }
+
+  // A ladder step or an ad that has a real clip plays the clip.
+  const clip = dressed(ranking.pick.video, state.standIns);
+  if (clip !== ranking.pick.video) {
+    ranking = { ...ranking, pick: { ...ranking.pick, video: clip } };
   }
 
   return {
@@ -861,9 +891,11 @@ function addOnce(list: string[], value: string): string[] {
 function createInitialState({
   run,
   catalog,
+  standIns,
 }: {
   run: Run | null;
   catalog: readonly Video[];
+  standIns: ReadonlyMap<string, StandIn>;
 }): State {
   const now = Date.now();
   const ranking = rankNext({
@@ -891,6 +923,7 @@ function createInitialState({
   const state: State = {
     run,
     catalog,
+    standIns,
     started: true,
     intentMs: null,
     items: [first],
@@ -931,19 +964,19 @@ function createInitialState({
 /** The whole mock app: the feed, what the user does, and what the algorithm makes of it. */
 export function useFeed(
   run: Run | null = null,
-  catalog: readonly Video[] = VIDEOS,
+  library: Library = MOCK_LIBRARY,
 ) {
   const [state, dispatch] = useReducer(
     feedReducer,
-    { run, catalog },
+    { run, catalog: library.videos, standIns: library.standIns },
     createInitialState,
   );
 
   useEffect(() => {
-    if (catalog !== VIDEOS) {
-      dispatch({ type: "setCatalog", catalog });
+    if (library !== MOCK_LIBRARY) {
+      dispatch({ type: "setLibrary", library, now: Date.now() });
     }
-  }, [catalog]);
+  }, [library]);
 
   useEffect(() => {
     const timer = window.setInterval(
@@ -958,8 +991,9 @@ export function useFeed(
     [],
   );
 
+  /** Starts over, in another run if one is given (the menu's demo mode). */
   const reset = useCallback(
-    () => dispatch({ type: "reset", now: Date.now() }),
+    (run?: Run | null) => dispatch({ type: "reset", now: Date.now(), run }),
     [],
   );
 

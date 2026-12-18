@@ -1,0 +1,502 @@
+/* The ending, on the phone. Over the dark glass and your reflection in it
+   (ReflectionFace) lies a column of cards the height of the screen. The
+   first is empty, so the reflection shows; each one after it is a lit
+   screen in one flat colour that slides up over your face.
+   Like the boards in the room: a picture and a few big words, one short
+   sentence at most, hard edges, stepped motion. */
+.recap {
+  position: absolute;
+  inset: 0;
+  z-index: 41;
+  overflow: hidden;
+  border-radius: 44px;
+  font-family: var(--font-pixel);
+  letter-spacing: 0.04em;
+}
+
+.recap-scroll {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.recap-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* A mouse has hold of the cards: they follow it, and snap when let go. */
+.recap-scroll.is-dragging {
+  scroll-snap-type: none;
+  cursor: grabbing;
+}
+
+/* Your reflection has the glass to itself first. */
+.recap-scroll.is-held {
+  overflow: hidden;
+  cursor: default;
+}
+
+.recap-slot {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+/* --- The dark glass --- */
+
+.recap-mirror {
+  display: grid;
+  align-content: end;
+  justify-items: center;
+  padding-bottom: 58px;
+}
+
+/* Only once your reflection has come up out of the dark. */
+.recap-hint {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #f6eedc;
+  font-size: 16px;
+  letter-spacing: 0.2em;
+  animation: recap-show 500ms steps(4) 3600ms both;
+}
+
+.recap-hint svg {
+  animation: recap-bob 900ms steps(3) infinite;
+}
+
+@keyframes recap-show {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes recap-bob {
+  50% {
+    transform: translateY(-9px);
+  }
+}
+
+/* --- A lit card --- */
+
+.recap-card {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 84px 40px 48px 30px;
+  color: var(--recap-fg);
+  /* Coarse stripes, so a flat colour still looks like a lit screen. */
+  background:
+    repeating-linear-gradient(
+      135deg,
+      rgb(0 0 0 / 0.07) 0 14px,
+      transparent 14px 28px
+    ),
+    var(--recap-bg);
+}
+
+/* What is on a card comes up a piece at a time as the card arrives. */
+.recap-slot.is-on .recap-card > * {
+  animation: recap-in 300ms steps(4) both;
+}
+
+.recap-slot.is-on .recap-card > :nth-child(2) {
+  animation-delay: 90ms;
+}
+
+.recap-slot.is-on .recap-card > :nth-child(3) {
+  animation-delay: 180ms;
+}
+
+.recap-slot.is-on .recap-card > :nth-child(n + 4) {
+  animation-delay: 270ms;
+}
+
+@keyframes recap-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+
+.recap-kicker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0;
+  font-size: 19px;
+  letter-spacing: 0.16em;
+}
+
+.recap-kicker svg {
+  flex: none;
+}
+
+.recap-kicker small {
+  padding: 3px 7px 2px;
+  background: var(--recap-fg);
+  color: var(--recap-bg);
+  font-size: 13px;
+  letter-spacing: 0.1em;
+}
+
+/* Its size is worked out from what it says (bigSize), so it fills the
+   width and never breaks a word. */
+.recap-big {
+  display: block;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+.recap-card.is-hole .recap-big {
+  color: var(--recap-accent);
+  line-height: 1.12;
+}
+
+.recap-card.is-year .recap-big {
+  color: var(--recap-accent);
+}
+
+/* The picture takes the room that is left, and sits in the middle of it. */
+.recap-art {
+  display: grid;
+  flex: 1;
+  align-content: center;
+  gap: 18px;
+  min-height: 0;
+}
+
+.recap-line {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.recap-sub {
+  margin: 4px 0 0;
+  font-size: 15px;
+  letter-spacing: 0.14em;
+}
+
+.recap-sub b {
+  color: var(--recap-accent);
+  font-size: 26px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
+/* Three numbers from your own run. */
+.recap-rows {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.recap-rows div {
+  display: grid;
+  gap: 4px;
+  padding: 13px 14px 11px;
+  background: rgb(0 0 0 / 0.16);
+  box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.22);
+}
+
+.recap-rows dt {
+  font-size: 15px;
+  letter-spacing: 0.12em;
+}
+
+.recap-rows dd {
+  margin: 0;
+  font-size: 30px;
+  line-height: 1.1;
+}
+
+/* One square a video, in its topic's colour. An ad is a coin. */
+.recap-tiles {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recap-tiles li {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.28);
+  color: #f4c35a;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.recap-tiles li.is-ad {
+  background: #050302 !important;
+}
+
+.recap-slot.is-on .recap-tiles li,
+.recap-slot.is-on .recap-coins li,
+.recap-slot.is-on .recap-stairs li {
+  animation: recap-pop 160ms steps(2) both;
+}
+
+@keyframes recap-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+/* The topics it fed you, the most of first. */
+.recap-bars {
+  display: grid;
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recap-bars li {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  align-items: center;
+  gap: 7px 10px;
+  font-size: 20px;
+  letter-spacing: 0.1em;
+}
+
+.recap-bars li > i {
+  grid-column: 1 / -1;
+  height: 30px;
+  background: rgb(0 0 0 / 0.22);
+}
+
+.recap-bars li > i > i {
+  display: block;
+  height: 100%;
+  background: var(--recap-fg);
+}
+
+.recap-slot.is-on .recap-bars li > i > i {
+  transform-origin: left;
+  animation: recap-grow 420ms steps(6) both;
+}
+
+@keyframes recap-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* Stairs going down: the ones you went down are lit. */
+.recap-stairs {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  height: 220px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recap-stairs li {
+  flex: 1;
+  height: 44px;
+  margin-top: calc(var(--step) * 42px);
+  box-shadow: inset 0 0 0 3px rgb(246 238 220 / 0.32);
+}
+
+.recap-stairs li.is-held {
+  background: var(--recap-accent);
+  box-shadow: inset 0 -4px 0 rgb(0 0 0 / 0.3);
+}
+
+/* What it has down about you. */
+.recap-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recap-chips li {
+  display: grid;
+  flex: 1 1 40%;
+  gap: 4px;
+  padding: 11px 12px 9px;
+  background: #050302;
+  color: #25f4ee;
+  font-size: 24px;
+  line-height: 1.1;
+}
+
+.recap-chips small {
+  color: #f6eedc;
+  font-size: 13px;
+  letter-spacing: 0.14em;
+}
+
+.recap-scale {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 0;
+  font-size: 14px;
+  letter-spacing: 0.12em;
+}
+
+.recap-scale span {
+  position: relative;
+  grid-column: 1 / -1;
+  height: 16px;
+  background: rgb(0 0 0 / 0.25);
+}
+
+.recap-scale i {
+  position: absolute;
+  top: -10px;
+  width: 14px;
+  height: 36px;
+  margin-left: -7px;
+  background: var(--recap-accent);
+}
+
+.recap-scale small:last-child {
+  text-align: right;
+}
+
+/* One coin an ad; the ones you stayed on are filled. */
+.recap-coins {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recap-coins li {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  box-shadow: inset 0 0 0 4px #050302;
+  font-size: 30px;
+  line-height: 1;
+}
+
+.recap-coins li.is-held {
+  background: #050302;
+  color: #f4c35a;
+}
+
+/* A year, a square a day. The days the feed takes go red one by one. */
+.recap-days {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recap-days li {
+  aspect-ratio: 1;
+  background: rgb(246 238 220 / 0.2);
+}
+
+.recap-days li.is-gone {
+  background: var(--recap-accent);
+}
+
+.recap-slot.is-on .recap-days li.is-gone {
+  animation: recap-pop 160ms steps(2) both;
+}
+
+.recap-actions {
+  display: grid;
+  gap: 12px;
+}
+
+.recap-actions button {
+  padding: 15px 12px 13px;
+  border: 0;
+  background: #fe2c55;
+  box-shadow: 0 6px 0 rgb(255 255 255 / 0.16);
+  color: #050302;
+  font: inherit;
+  font-size: 20px;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+}
+
+.recap-actions button.is-quiet {
+  padding: 11px 12px 9px;
+  background: transparent;
+  box-shadow: inset 0 0 0 3px #7d6a4f;
+  color: #f6eedc;
+  font-size: 15px;
+}
+
+.recap-actions button:hover,
+.recap-actions button:focus-visible {
+  outline: 3px solid #f6eedc;
+  outline-offset: 3px;
+}
+
+/* How many cards there are, and which one this is: down the side, the way
+   they move. */
+.recap-pips {
+  position: absolute;
+  top: 50%;
+  right: 13px;
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  translate: 0 -50%;
+  pointer-events: none;
+  animation: recap-show 500ms steps(4) 3600ms both;
+}
+
+.recap-pips li {
+  width: 6px;
+  height: 14px;
+  background: #f6eedc;
+  box-shadow: 0 0 0 2px #050302;
+  opacity: 0.4;
+}
+
+.recap-pips li.is-on {
+  height: 26px;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recap-hint,
+  .recap-hint svg,
+  .recap-pips,
+  .recap-slot.is-on .recap-card > *,
+  .recap-slot.is-on .recap-tiles li,
+  .recap-slot.is-on .recap-coins li,
+  .recap-slot.is-on .recap-stairs li,
+  .recap-slot.is-on .recap-days li.is-gone,
+  .recap-slot.is-on .recap-bars li > i > i {
+    animation: none;
+  }
+}

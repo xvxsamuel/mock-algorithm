@@ -1922,14 +1922,61 @@ vec3 renderTvGlass(vec2 sceneSize) {
   return clamp(shown, 0.0, 1.0);
 }
 
+// How far the room's dark reaches into the phone's screen, in the hut's
+// pixels: a thin lip by day, a fifth of the way in by the end. The screen is
+// the only light left, and the dark closes in on it from the edges.
+const float SHADE_DAY = 4.0;
+const float SHADE_NIGHT = 22.0;
+// The rings it looks out along for the screen's edge: every pixel near it,
+// then wider steps, since further in the dots are sparse anyway.
+const int RINGS = 10;
+const float RING[RINGS] = float[RINGS](1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 11.0, 14.0, 18.0, 22.0);
+
+bool solidAt(ivec2 at, ivec2 size) {
+  return texelFetch(uInked, clamp(at, ivec2(0), size - 1), 0).a >= 0.25;
+}
+
+// Over the hole for the phone: the room's ink, in the room's dots, thickest
+// at the rim and thinning out towards the middle of the screen. Locked to
+// the hut's pixels, so it is drawn the way the rest of the room is.
+vec4 edgeShade(ivec2 cell, ivec2 size) {
+  float dark = clamp(max(uGrime, uNight * 0.85), 0.0, 1.0);
+  float reach = mix(SHADE_DAY, SHADE_NIGHT, dark);
+  float rim = 0.0;
+  for (int i = 0; i < RINGS; i++) {
+    float d = RING[i];
+    if (d > reach) break;
+    int n = int(d);
+    if (
+      solidAt(cell + ivec2(n, 0), size) || solidAt(cell - ivec2(n, 0), size) ||
+      solidAt(cell + ivec2(0, n), size) || solidAt(cell - ivec2(0, n), size) ||
+      solidAt(cell + ivec2(n, n), size) || solidAt(cell - ivec2(n, n), size) ||
+      solidAt(cell + ivec2(n, -n), size) || solidAt(cell - ivec2(n, -n), size)
+    ) {
+      rim = d;
+      break;
+    }
+  }
+  if (rim > 0.0) {
+    float near = 1.0 - (rim - 0.5) / reach;
+    float cover = pow(near, 1.5) * mix(0.75, 1.0, dark);
+    if (pattern(cell) < cover) return vec4(uInk * 0.7, 1.0);
+  }
+  // The room's dark line under each row of its pixels runs on over the
+  // screen, so the phone sits in the same picture as the rest.
+  float row = mod(gl_FragCoord.y, uCell);
+  if (uCell >= 2.0 && row < 1.0) return vec4(0.0, 0.0, 0.0, uScan);
+  return vec4(0.0);
+}
+
 void main() {
   ivec2 size = textureSize(uInked, 0);
   ivec2 cell = ivec2(gl_FragCoord.xy / uCell);
   vec4 inked = texelFetch(uInked, clamp(cell, ivec2(0), size - 1), 0);
 
-  // The hole for the phone stays a hole.
+  // The hole for the phone stays a hole, but for the dark at its edges.
   if (inked.a < 0.25) {
-    outColor = vec4(0.0);
+    outColor = edgeShade(cell, size);
     return;
   }
 

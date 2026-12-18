@@ -1,5 +1,6 @@
-import { forwardRef, type CSSProperties } from "react";
+import { forwardRef } from "react";
 import type { ScanTag as ScanTagData } from "../hooks/useStory";
+import PixelIcon from "./PixelIcon";
 import SlotChart from "./SlotChart";
 
 /** A row of square blocks, filled `value` of the way (0 to 1). */
@@ -24,16 +25,15 @@ export function Meter({
 
 type ScanTagProps = {
   tag: ScanTagData;
-  style?: CSSProperties;
   className?: string;
 };
 
 /**
- * A pop-up: a game window whose plate names what happened, optional right-edge
- * badge (`endPlate`), one big value, optional rows and a plain sentence.
+ * A board the room holds out to you: a picture of what it is about, a few
+ * big words, the evidence as a chart, and at most one short sentence.
  */
 const ScanTag = forwardRef<HTMLDivElement, ScanTagProps>(function ScanTag(
-  { tag, style, className },
+  { tag, className },
   ref,
 ) {
   const red = tag.tone === "red";
@@ -43,14 +43,24 @@ const ScanTag = forwardRef<HTMLDivElement, ScanTagProps>(function ScanTag(
     <div
       ref={ref}
       className={classes.join(" ")}
-      style={style}
       role="status"
       aria-label={`${tag.name}: ${tag.value}`}
     >
-      <i className="hud-rivets" aria-hidden="true" />
-      <span className="hud-plate">{tag.name}</span>
-      {tag.endPlate && <span className="hud-plate is-end">{tag.endPlate}</span>}
-      <strong className="scan-value">{tag.value}</strong>
+      <i className="hud-nails" aria-hidden="true" />
+      <div className="scan-head">
+        {tag.icon && (
+          <span className="scan-icon">
+            <PixelIcon name={tag.icon} size={32} />
+          </span>
+        )}
+        <div className="scan-said">
+          <p className="hud-stamp">
+            <span>{tag.name}</span>
+            {tag.endPlate && <small>{tag.endPlate}</small>}
+          </p>
+          <strong className="scan-value">{tag.value}</strong>
+        </div>
+      </div>
       {tag.meter !== undefined && <Meter value={tag.meter} red={red} />}
       {tag.chart && <SlotChart chart={tag.chart} />}
       {tag.rows && tag.rows.length > 0 && (

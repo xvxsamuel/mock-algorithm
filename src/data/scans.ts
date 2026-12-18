@@ -125,7 +125,10 @@ const SCANS: Partial<Record<string, VideoScan>> = {
 
 /** What the content model makes of a video. */
 export function scanOf(video: Video): VideoScan {
-  return SCANS[video.id] ?? { sees: video.category, sure: 0.8, face: null };
+  return (
+    video.scan ??
+    SCANS[video.id] ?? { sees: video.category, sure: 0.8, face: null }
+  );
 }
 
 function f(age: string, looks: number, emoji: string): FaceReading {

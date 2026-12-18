@@ -25,7 +25,7 @@
 
 /* A press goes through the picture: to the phone, to hoverable room marks,
    or else to the stage, which drags the view.
-   Locked z-index stack: wall-plaques (1) < room-phone (2) < room-canvas (3) < scan-layer (25) < room-corner (40). */
+   Locked z-index stack: wall-plaques (1) < room-phone (2) < room-canvas (3) < scan-layer (25) < room-menu (40). */
 .room-canvas {
   position: absolute;
   inset: 0;
@@ -56,8 +56,24 @@
   filter: url("#room-shades");
 }
 
-.room-phone-body.is-real-media {
+.room-phone-body.is-real {
+  filter: url("#room-shades-real");
+}
+
+/* Safari: no rounding (see SLOW_FILTERS), only the tone, which the
+   graphics card does. */
+.room-phone-body.is-plain {
+  filter: saturate(0.9) sepia(0.06);
+}
+
+/* The dead phone is a mirror: your face in it is not drawn in shades. */
+.room-phone-body.is-glass {
   filter: none;
+}
+
+/* Only there to switch the feed off at the end: it takes up no room. */
+.room-phone-feed {
+  display: contents;
 }
 
 /* The pattern of dots that goes with it. The hut sets how big one is. */
@@ -349,40 +365,4 @@
   .room-looks .lever.is-alert::after {
     animation: none;
   }
-}
-
-/* --- The storyboard run --- */
-
-.room-corner {
-  position: absolute;
-  right: 16px;
-  bottom: 16px;
-  z-index: 40;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: 11px;
-  letter-spacing: 0.12em;
-}
-
-.room-demo {
-  padding: 4px 8px;
-  background: rgb(25 16 15 / 0.7);
-  border: 1px solid #833421;
-  color: #f4c992;
-}
-
-.room-mute {
-  font: inherit;
-  color: #a8927a;
-  background: rgb(25 16 15 / 0.7);
-  border: 1px solid #4f2d1c;
-  padding: 4px 8px;
-  cursor: pointer;
-}
-
-.room-mute:hover,
-.room-mute:focus-visible {
-  color: #f4c992;
-  outline: none;
 }
