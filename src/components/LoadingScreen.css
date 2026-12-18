@@ -13,9 +13,35 @@
   background: linear-gradient(
     90deg,
     transparent 36%,
-    rgb(0 0 3 / 0.42) 57%,
-    rgb(0 0 3 / 0.82)
+    rgb(0 0 0 / 0.42) 57%,
+    rgb(0 0 0 / 0.82)
   );
+}
+.loading:not(.is-loaded) .loading-mast {
+  top: 50%;
+  left: 50%;
+  gap: clamp(20px, 4dvh, 42px);
+}
+.loading:not(.is-loaded) .loading-emblem .loading-eye {
+  width: clamp(66px, 10vw, 104px);
+}
+.loading:not(.is-loaded) .loading-actions {
+  margin: 0;
+  min-height: 0;
+}
+.loading:not(.is-loaded) .loading-title,
+.loading.is-loaded:not(.has-menu) .loading-mast {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .loading.has-menu .loading-mast {
+    animation: title-arrive 620ms ease-out;
+  }
+}
+@keyframes title-arrive {
+  from {
+    opacity: 0;
+  }
 }
 .loading-mast {
   position: absolute;
@@ -27,8 +53,18 @@
   justify-items: center;
   gap: clamp(10px, 2.4dvh, 28px);
 }
+.loading-emblem {
+  width: min(85%, 39dvh);
+  display: grid;
+  place-items: center;
+}
+.loading-eye,
+.loading-title {
+  grid-area: 1 / 1;
+}
 .loading-eye {
-  width: 21%;
+  /* Both sprites use the same pixel grid. */
+  width: calc(100% * 108 / 268);
   height: auto;
 }
 .loading-title {
@@ -42,7 +78,7 @@
   height: auto;
 }
 .loading-actions {
-  margin-top: clamp(12px, 4dvh, 50px);
+  margin-top: clamp(4px, 1.4dvh, 24px);
   min-height: clamp(110px, 17dvh, 185px);
   display: grid;
   align-content: start;
@@ -154,7 +190,7 @@
 }
 @media (max-aspect-ratio: 1/1) {
   .loading.is-loaded {
-    background: linear-gradient(transparent 35%, rgb(0 0 3 /0.72) 58%, #010104);
+    background: linear-gradient(transparent 35%, rgb(0 0 0 /0.72) 58%, #000);
   }
   .loading-mast {
     top: 72%;
@@ -166,8 +202,14 @@
     margin-top: 1.4dvh;
     min-height: 110px;
   }
-  .loading-eye {
-    width: 17%;
+  .loading-emblem {
+    width: min(85%, 26.5dvh);
+  }
+  .loading-mast:has(.room-menu-settings) {
+    top: 69%;
+  }
+  .loading-mast:has(.room-menu-settings) .loading-emblem {
+    width: min(85%, 23dvh);
   }
 }
 @media (max-height: 520px) {
@@ -181,7 +223,7 @@
   .loading .room-menu-settings {
     gap: 7px;
   }
-  .loading-mast:has(.room-menu-settings) .loading-eye {
+  .loading-mast:has(.room-menu-settings) .loading-title {
     display: none;
   }
 }

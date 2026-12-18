@@ -1,0 +1,125 @@
+.loading:has(.calibration) {
+  overflow: auto;
+}
+.calibration + .loading-mast {
+  display: none;
+}
+.calibration {
+  background: black;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 12px;
+  gap: clamp(8px, 2.4dvh, 26px);
+  color: #cec6bb;
+}
+.calibration h2 {
+  font: inherit;
+  font-size: clamp(18px, 3dvh, 30px);
+  letter-spacing: 0.16em;
+  margin: 0;
+}
+.calibration .loading-eye {
+  width: min(60vw, 36dvh, 336px);
+  filter: grayscale(1);
+}
+.calibration-scale {
+  width: min(100%, 450px);
+  display: grid;
+  grid-template-columns: 48px 1fr 48px;
+  align-items: center;
+}
+.calibration button {
+  min-height: 48px;
+  color: var(--scan-amber);
+  font: inherit;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+.calibration-scale button::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: solid currentColor;
+  border-width: 4px 4px 0 0;
+  transform: rotate(45deg);
+}
+.calibration-scale button:first-child::before {
+  transform: rotate(-135deg);
+}
+.calibration button:disabled {
+  opacity: 0.35;
+}
+.calibration-steps {
+  display: flex;
+  height: 22px;
+  position: relative;
+}
+.calibration-steps span {
+  flex: 1;
+}
+.calibration input {
+  position: absolute;
+  inset: -12px 0;
+  width: 100%;
+  height: 46px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.calibration input::-webkit-slider-thumb {
+  appearance: none;
+  height: 6px;
+  width: 12px;
+  background: var(--scan-amber);
+  transform: translateY(18px);
+}
+.calibration input::-moz-range-thumb {
+  height: 6px;
+  width: 12px;
+  border: none;
+  border-radius: 0;
+  background: var(--scan-amber);
+  transform: translateY(18px);
+}
+.calibration p {
+  margin: 0;
+  max-width: 32ch;
+  font-size: clamp(15px, 2.2dvh, 20px);
+  line-height: 1.5;
+  text-wrap: balance;
+}
+.calibration .calibration-confirm {
+  font-size: 20px;
+  letter-spacing: 0.12em;
+  padding: 0 18px;
+  border: 2px solid currentColor;
+}
+.calibration button:hover,
+.calibration :focus-visible {
+  outline: 2px solid var(--scan-cyan);
+  outline-offset: 2px;
+}
+.calibration small {
+  color: #979199;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 12px;
+}
+@media (max-height: 480px) {
+  .calibration {
+    gap: 5px;
+    padding-block: 6px;
+  }
+  .calibration .loading-eye {
+    width: 26dvh;
+  }
+  .calibration p {
+    max-width: 64ch;
+  }
+}

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import eye from "../assets/title-eye.png";
 import wordmark from "../assets/wordmark.png";
+import BrightnessCalibration from "./BrightnessCalibration";
 import RoomSettings, { type RoomSettingsProps } from "./RoomSettings";
 import "./LoadingScreen.css";
 
@@ -7,16 +9,18 @@ const BLOCKS = 12;
 const LOGO_TIMEOUT_MS = 1500;
 
 type LoadingScreenProps = Omit<RoomSettingsProps, "inGame" | "onBack"> & {
+  calibrating: boolean;
   progress: number;
-  loaded: boolean;
+  menuReady: boolean;
   started: boolean;
   onLogoReady: () => void;
   onStart: () => void;
 };
 
 function LoadingScreen({
+  calibrating,
   progress,
-  loaded,
+  menuReady,
   started,
   onLogoReady,
   onStart,
@@ -77,7 +81,7 @@ function LoadingScreen({
   const play = useRef<HTMLButtonElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!loaded || started) return;
+    if (calibrating || !menuReady || started) return;
     if (options)
       controls.current?.querySelector("input")?.focus({ preventScroll: true });
     else play.current?.focus({ preventScroll: true });
@@ -102,32 +106,40 @@ function LoadingScreen({
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [options, loaded, started]);
+  }, [calibrating, options, menuReady, started]);
   const percent = Math.round(progress * 100);
   const filled = Math.min(BLOCKS - 1, Math.floor(progress * BLOCKS));
 
   return (
     <div
-      className={`loading${started ? " is-ready" : ""}${loaded ? " is-loaded" : ""}`}
+      className={`loading${started ? " is-ready" : ""}${progress === 1 ? " is-loaded" : ""}${menuReady ? " has-menu" : ""}`}
       inert={started}
-      aria-busy={!loaded}
+      aria-busy={!menuReady && !calibrating}
     >
-      <div className="loading-mast">
-        <img
-          ref={eyeRef}
-          className="loading-eye"
-          src={`${import.meta.env.BASE_URL}eye.svg`}
-          width={96}
-          height={66}
-          decoding="sync"
-          fetchPriority="high"
-          alt=""
+      {calibrating && (
+        <BrightnessCalibration
+          progress={menuReady ? 100 : percent}
+          onConfirm={settings.onBrightness}
         />
-        <h1 className="loading-title">
-          <img src={wordmark} width={282} height={46} alt="It's For You" />
-        </h1>
+      )}
+      <div className="loading-mast" inert={calibrating}>
+        <div className="loading-emblem">
+          <img
+            ref={eyeRef}
+            className="loading-eye"
+            src={eye}
+            width={108}
+            height={73}
+            decoding="sync"
+            fetchPriority="high"
+            alt=""
+          />
+          <h1 className="loading-title">
+            <img src={wordmark} width={268} height={271} alt="It's For You" />
+          </h1>
+        </div>
         <div className="loading-actions" ref={controls}>
-          {!loaded ? (
+          {!menuReady ? (
             <div className="loading-progress">
               <div
                 className="loading-bar"

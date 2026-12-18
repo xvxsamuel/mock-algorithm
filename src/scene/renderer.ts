@@ -8,9 +8,10 @@ import {
   buildHut,
   buildProps,
   buildTv,
+  candleFlame,
   type PropsState,
 } from "./hut";
-import { createLandscape, sunsetTint } from "./landscape";
+import { sunAt } from "./landscape";
 import {
   EAVE,
   EYE,
@@ -152,6 +153,7 @@ export function hutPixel(width: number, height: number, coarser = 0): number {
 }
 
 export type HutFrame = {
+  gamma: number;
   /** The existing portrait on the seated player for the reverse shot. */
   titleHead: ArrayBuffer | null;
   /** The size of the picture on the page, in CSS pixels. */
@@ -168,7 +170,9 @@ export type HutFrame = {
   hand: HandState;
   /** Smoothly eased hour driving daylight & sky, independent of local time. */
   dayHour: number;
-  /** The sun's descent from the title through the end of the session. */
+  /** Seconds since Play for the brief sunrise. */
+  sunriseSeconds: number;
+  /** How far the sunset has progressed through this session. */
   sunset: number;
   /** The broadcast on the CRT TV. */
   report: NewsReport;
@@ -185,6 +189,8 @@ export type HutFrame = {
   /** Seconds since the page opened. At 0 the fire, the dust and the grain
       in the dark hold still. */
   time: number;
+  /** Time for TV headlines still advances with reduced motion. */
+  runningSeconds: number;
   /** How far the TV has come towards you, 0 (its corner) to 1 (your
       knees). The coffee table makes room as it comes. */
   tv: number;
@@ -644,28 +650,6 @@ function createRendererHandle(
     tvTexture,
     tvQuad: tvLocalQuad,
   } = resources;
-  // Reuse the title's sky, mountains and lake through the window.
-  const landscape = gl.createTexture();
-  const paintLandscape = createLandscape();
-  let painted = false;
-  if (landscape) {
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, landscape);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texImage2D(
-      gl.TEXTURE_2D,
-      0,
-      gl.RGBA,
-      1,
-      1,
-      0,
-      gl.RGBA,
-      gl.UNSIGNED_BYTE,
-      null,
-    );
-    gl.activeTexture(gl.TEXTURE0);
-  }
   const depthInputs = inputsOf(gl, depthProgram);
   const painters = hutPrograms.map((program) => ({
     program,
@@ -700,7 +684,7 @@ function createRendererHandle(
   let lastFrameTime = -1;
   let currentTvLight: Vec3 | null = null;
   let currentSeverity = 0;
-  // The push step on the TV, and when (on the real clock) its card went up.
+  // The push step on the TV, and when its card went up.
   let lastPushStep = -1;
   let pushCardAt = -1e9;
   let pushCardShown = false;
@@ -771,9 +755,7 @@ function createRendererHandle(
       buildProps(props.mesh, frame.props, flights);
       refresh(gl, props);
     }
-    const title = frame.titleHead
-      ? titleShot(frame.width, frame.height, frame.time)
-      : null;
+    const title = frame.titleHead ? titleShot(frame.width, frame.height) : null;
     const phone = title ? TITLE_PHONE : frame.phone;
     const { turned, persona, press, tip } = frame.hand;
     const nextHand = `${persona ?? "none"} ${Math.round(turned * 400)} ${Math.round(press * 100)} ${Math.round(tip[0] * 4)} ${Math.round(tip[1] * 4)}`;
@@ -809,7 +791,7 @@ function createRendererHandle(
     const glitch = clamp(1 - (frame.time - reportChangedAt) / 0.35, 0, 1);
     // A new push step takes over the screen for a few seconds, with a burst
     // of static as it cuts in and again as it cuts back to the news.
-    const clock = performance.now() / 1000;
+    const clock = frame.runningSeconds;
     const pushStep = frame.push?.step ?? 0;
     if (pushStep !== lastPushStep) {
       if (lastPushStep >= 0 && pushStep > lastPushStep) {
@@ -863,31 +845,14 @@ function createRendererHandle(
     gl.disable(gl.BLEND);
 
     const light = daylightAt(title ? 23.2 : frame.dayHour);
-    const painting = landscape && paintLandscape(frame.sunset);
-    if (painting) {
-      gl.activeTexture(gl.TEXTURE2);
-      gl.bindTexture(gl.TEXTURE_2D, landscape);
-      gl.texImage2D(
-        gl.TEXTURE_2D,
-        0,
-        gl.RGBA,
-        gl.RGBA,
-        gl.UNSIGNED_BYTE,
-        painting,
-      );
-      painted = true;
-    }
-    const belowRidge = smoothstep(0.42, 0.77, frame.sunset);
-    const beamFrom = normalize(
-      mix(BEAM_FROM, LOW_BEAM, smoothstep(0, 0.72, frame.sunset)),
-    );
+    const sun = sunAt(frame.sunriseSeconds, frame.sunset);
+    const beamFrom = normalize(mix(BEAM_FROM, LOW_BEAM, sun.low));
     // The amber shaft turns peach with the sky. Leave moonlight alone.
-    const coral =
-      sunsetTint(frame.sunset) * (1 - belowRidge) * (1 - light.night);
+    const coral = sun.coral * sun.visible * (1 - light.night);
     const [red, green, blue] = light.beam;
     const beam = scale(
       [red, green * (1 - 0.32 * coral), blue * (1 + 0.12 * coral)],
-      1 - 0.8 * belowRidge * (1 - light.night),
+      lerp(0.2 + 0.8 * sun.visible * sun.beamStrength, 1, light.night),
     );
     const dt =
       lastFrameTime < 0 ? 0 : clamp(frame.time - lastFrameTime, 0, 0.1);
@@ -938,23 +903,29 @@ function createRendererHandle(
     ];
     const phoneAt = transformPoint(phone, [0, 0, 0]);
     const phoneFacing = normalize(transformDirection(phone, [0, 0, 1]));
-    const glow = title ? scale(title.tint, 1.65) : scale(frame.glow, GLOW);
+    const glow = title ? frame.glow : scale(frame.glow, GLOW);
     const gloom = smoothstep(0.2, 1, decay) * (0.35 + 0.65 * light.night);
     // The fire burns down as the hut goes. Its light only breathes, slowly:
     // no flicker across the walls.
     const flame = title ? 0.06 : clamp(frame.fire, 0, 1);
     const flicker = 1 + 0.02 * Math.sin(frame.time * 1.3);
     const fire = scale(FIRE, flame * flicker);
+    const wick = candleFlame(frame.props.candle);
+    // Keep the flame visible against the darkening wall until it goes out.
+    const candle = title
+      ? 0
+      : smoothstep(0, 0.04, frame.props.candle) *
+        smoothstep(0.06, 0.48, decay) *
+        (1 + 1.8 * gloom);
     // More dust hangs in the air as the hut goes. Moonlight shows less of it.
-    const haze = lerp(0.0016, 0.002, decay) * lerp(1, 0.4, light.night);
+    const haze = lerp(0.0016, 0.002, decay) * lerp(1, 0.26, light.night);
 
     /** Tells one of the hut's programs all about this frame. The program
         has to be in use. */
     const describe = (painter: (typeof painters)[number]): void => {
       const { inputs } = painter;
       inputs.int("uTvScreen", 1);
-      inputs.int("uLandscape", 2);
-      inputs.int("uPainted", painted ? 1 : 0);
+      inputs.four("uSun", sun.x, sun.y, sun.coral, sun.visible);
       inputs.vector("uTvAt", tvAt);
       inputs.vector("uTvFacing", tvFace);
       gl.uniform3fv(painter.casterMinAt, casterMin);
@@ -994,6 +965,7 @@ function createRendererHandle(
       inputs.vector("uFireAt", FIRE_AT);
       inputs.vector("uFire", fire);
       inputs.number("uFlame", flame);
+      inputs.four("uCandle", ...wick, candle);
       inputs.number("uHaze", haze);
       inputs.number("uTime", frame.time);
     };
@@ -1077,26 +1049,19 @@ function createRendererHandle(
     const gone = smoothstep(0.15, 1, decay);
     const mono =
       smoothstep(0.08, 1, frame.sunset) * 0.21 +
-      smoothstep(0.3, 1, decay) * 0.34;
+      smoothstep(0.3, 1, decay) * 0.09;
     const tick = Math.floor(frame.time * 5) % 1000;
     inkInputs.int("uScene", 0);
-    // Enough shades that light and shadow fall off in small steps, not in
-    // big flat clumps.
-    inkInputs.number("uLevels", lerp(18, 10, gone));
-    // Dots only near the edge between two steps at first, so that little
-    // of the pattern slides over the hut as you look around. A ruined hut
-    // is dotted all over, like a bad signal.
-    inkInputs.number("uSpread", title ? 0.8 : lerp(0.4, 1, gone));
+    // More steps in dim light keep the falloff smooth without a veil of dots.
+    inkInputs.number("uLevels", lerp(18, 30, gone));
+    inkInputs.number("uSpread", title ? 0.8 : lerp(0.4, 0.14, gone));
     inkInputs.number("uMono", mono);
     inkInputs.vector("uInk", INK);
     inkInputs.vector("uPaper", PAPER);
-    inkInputs.number("uVignette", title ? 0.92 : lerp(0.44, 0.65, gone));
+    inkInputs.number("uVignette", title ? 0.92 : lerp(0.44, 0.52, gone));
     inkInputs.number("uGrime", gone);
-    // The dots keep their neat pattern while the hut is cosy. Later they
-    // are knocked out of it, for a dirtier picture. They never move: dots
-    // that jumped about made the dark walls flicker.
-    inkInputs.number("uGrain", 0.3 * smoothstep(0.25, 1, decay));
-    inkInputs.number("uLift", lerp(2, 1.35, smoothstep(0.3, 0.9, decay)));
+    inkInputs.number("uGrain", 0.04 * gone);
+    inkInputs.number("uLift", 2 * frame.gamma);
     inkInputs.number("uBloom", title ? 0.8 : lerp(0.48, 0.42, gone));
     inkInputs.number("uSeverity", currentSeverity);
     inkInputs.number("uNight", light.night);
@@ -1154,7 +1119,6 @@ function createRendererHandle(
     }
     gl.deleteVertexArray(nothing);
 
-    gl.deleteTexture(landscape);
     gl.deleteTexture(tvTexture);
     if (target !== null) deleteTarget(gl, target);
     gl.deleteProgram(depthProgram);

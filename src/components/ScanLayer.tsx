@@ -254,6 +254,7 @@ function roamSpot(
 const NO_ANCHORS: readonly RoomMarkAnchor[] = [];
 
 type ScanLayerProps = {
+  paused?: boolean;
   tags: readonly ScanTagData[];
   /** Live hover/focus metric probe over a 3D room object, or null. */
   probe?: ProbeData | null;
@@ -276,6 +277,7 @@ type Leaving = { tag: ScanTagData; batch: number };
 
 /** Position the HUD around the phone and track the objects being inspected. */
 function ScanLayer({
+  paused = false,
   tags,
   probe = null,
   lead = null,
@@ -319,6 +321,7 @@ function ScanLayer({
   }
   const batch = seen.batch;
   useEffect(() => {
+    if (paused) return;
     const timer = window.setTimeout(() => {
       setSeen((old) =>
         old.leaving.length === 0
@@ -330,9 +333,10 @@ function ScanLayer({
       );
     }, LEAVE_MS);
     return () => window.clearTimeout(timer);
-  }, [batch]);
+  }, [batch, paused]);
 
   const latest = useRef({
+    paused,
     tags,
     leaving: seen.leaving,
     probe,
@@ -342,6 +346,7 @@ function ScanLayer({
   });
   useEffect(() => {
     latest.current = {
+      paused,
       tags,
       leaving: seen.leaving,
       probe,
@@ -363,6 +368,7 @@ function ScanLayer({
 
     const frame = () => {
       request = requestAnimationFrame(frame);
+      if (latest.current.paused) return;
       const layer = root.current;
       if (layer === null) return;
       const origin = layer.getBoundingClientRect();
@@ -642,6 +648,7 @@ function ScanLayer({
         .filter(Boolean)
         .join(" ")}
       ref={root}
+      inert={paused}
     >
       <canvas className="scan-markers" ref={canvas} aria-hidden="true" />
       {/* Keep the same element mounted through its exit animation. */}
