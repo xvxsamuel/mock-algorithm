@@ -42,7 +42,7 @@ const MARKS: Record<RoomMarkAnchor, MarkSpec> = {
   scale: {
     at: [815, 268, -765],
     size: [130, 180],
-    label: "The scales: what the feed is testing on you",
+    label: "The scales: which side the feed thinks you are on",
   },
   door: {
     at: [830, 60, -300],

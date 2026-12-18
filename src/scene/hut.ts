@@ -160,6 +160,10 @@ const SHELF_DEPTH = 94;
 const CANDLE: Vec3 = [-150, SHELF, -D + 50];
 /** The brass scale on the side table right of the TV: its foot. */
 const SCALE_AT: Vec3 = [815, 188, -765];
+/** How far the scale's beam tips at a full lean. Big enough that a small
+    lean shows, small enough that a swing past full keeps the pans clear of
+    the base. */
+const SCALE_TILT_DEG = 16;
 /** The side test's colours: flyers someone paid for, and propaganda. */
 const AD_PAPER: Vec3 = [0.93, 0.88, 0.74];
 const RED_PAPER: Vec3 = [0.86, 0.12, 0.16];
@@ -2642,7 +2646,8 @@ export type PropsState = {
   leaflets: readonly Vec3[];
   /** How far the door has crept open, 0 to 4 steps. */
   doorStep: number;
-  /** The scale on the window desk: -1 left pan down, 1 right, null none. */
+  /** The scale on the side table: -1 left pan down, 1 right, null level.
+      A swing can carry it a little past 1. */
   scale: number | null;
   /** Faint glints beyond the glass late in the session. */
   eyes: boolean;
@@ -3194,7 +3199,7 @@ function buildStoryProps(mesh: Mesh, state: PropsState): void {
     const [sx, sy, sz] = SCALE_AT;
     addBox(mesh, [sx - 22, sy, sz - 16], [sx + 22, sy + 6, sz + 16], WALNUT);
     addBox(mesh, [sx - 4, sy + 6, sz - 4], [sx + 4, sy + 130, sz + 4], metal);
-    const tilt = radians(9) * (state.scale ?? 0);
+    const tilt = radians(SCALE_TILT_DEG) * (state.scale ?? 0);
     withTransform(
       mesh,
       multiply(translation([sx, sy + 130, sz]), rotationZ(-tilt)),

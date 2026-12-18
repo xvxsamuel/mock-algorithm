@@ -13,7 +13,7 @@ import {
   unlockSound,
 } from "./sound";
 import type { Look } from "./useHutScene";
-import type { RoomMarkAnchor, StoryState } from "./useStory";
+import { scaleNotchOf, type RoomMarkAnchor, type StoryState } from "./useStory";
 
 /** What the sounds need to know that the storyboard does not. */
 type Scene = {
@@ -42,6 +42,7 @@ type Snapshot = {
   tvSteps: number;
   locks: number;
   eyes: boolean;
+  /** The scales' notch: they clink when they pass one. */
   scale: number | null;
   redTallies: number;
   cases: boolean;
@@ -181,7 +182,7 @@ export function useStorySound(story: StoryState, scene: Scene): void {
     tvSteps: tvStepsTaken(room.tv),
     locks: room.locks,
     eyes: room.eyes,
-    scale: room.scale,
+    scale: scaleNotchOf(room.scale),
     redTallies: room.tallyRed.filter(Boolean).length,
     cases: room.caseIndex !== null,
   };

@@ -2,6 +2,19 @@ import type { Category } from "../data/categories";
 import type { Impression } from "./impression";
 import { QUICK_SKIP_MS } from "./signals";
 
+/** Each clip's description rates it from calm (0) to heated (1): under
+    this line it counts as calm, else heated. */
+const HEATED_AT = 0.5;
+
+/** How heated the clip itself is. `intensity` is its storyline step, so it
+    stands in only for a clip nobody has described. */
+function heatOf(video: Impression["video"]): number {
+  return video.about?.feel ?? video.intensity;
+}
+
+/** Watch time and plays for one kind of video. */
+type Kind = { ms: number; plays: number };
+
 /** Give leftover whole seconds to the largest fractions. The rounded
  * labels then add up to the displayed total, even for many short plays. */
 export function splitSeconds(times: number[], total: number): number[] {
@@ -47,8 +60,20 @@ export function recapOf(impressions: readonly Impression[]) {
           last: picks.slice(-size).map(matches),
         }
       : null;
+  const kindOf = (keep: (heat: number) => boolean): Kind => {
+    const plays = videos.filter((entry) => keep(heatOf(entry.video)));
+    return {
+      ms: plays.reduce((sum, entry) => sum + entry.watchMs, 0),
+      plays: plays.length,
+    };
+  };
   return {
     videos: videos.length,
+    /** Calm against heated videos, by how heated each clip was rated. */
+    heat: {
+      calm: kindOf((heat) => heat < HEATED_AT),
+      heated: kindOf((heat) => heat >= HEATED_AT),
+    },
     videoMs,
     topics,
     comparison,

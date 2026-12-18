@@ -755,7 +755,7 @@ function createRendererHandle(
       Math.round(p.doorStep * 90),
       Math.round(p.candle * 60),
       Math.round(p.tv * 60),
-      p.scale,
+      p.scale === null ? "level" : Math.round(p.scale * 150),
       p.eyes,
       p.figures,
       p.locks,

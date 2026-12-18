@@ -21,6 +21,16 @@ const ROOM_SOURCES: readonly { name: string; url: string; fact: string }[] = [
     url: "https://pure.uva.nl/ws/files/250001399/For_you_vs._for_everyone.pdf",
     fact: `In this study of 88 people, daily TikTok use averaged ${MINUTES_PER_DAY} minutes with the personalised feed and 47 minutes with a less personalised feed (Table 3).`,
   },
+  {
+    name: "Qin, Du, Deng, Zhang and Sun, 2023",
+    url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC9911650/",
+    fact: "In a survey of 525 young adults in Chinese small towns, people who watched short videos more often trusted them more and had a stronger political identity.",
+  },
+  {
+    name: "NYU Tandon, on a Washington Post analysis, 2024",
+    url: "https://engineering.nyu.edu/news/whats-your-tiktok-feed-elections-near-it-may-depend-gender",
+    fact: "Before the 2024 US election, women's TikTok feeds showed more Harris videos, and men were 12.5% more likely to see Trump videos.",
+  },
 ];
 
 type MirrorEndProps = {
