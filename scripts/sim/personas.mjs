@@ -304,8 +304,38 @@ export const PERSONAS = [
   ),
 ];
 
+/**
+ * Visitors at the edges, to see that nothing breaks and the story still
+ * gets told. They are not in the scored roster: they have no taste to find.
+ *   node scripts/sim/run.mjs --label edges --personas liker,hater
+ */
+export const EDGE_CASES = [
+  P("liker", "Watches everything to the end and likes most of it", {
+    base: 0.85,
+    topics: {},
+    edge: 0.9,
+    drift: 0.9,
+    pace: "slow",
+    like: 0.7,
+    save: 0.2,
+    politics: { lean: null, interest: 0.8, depth: 3 },
+  }),
+  P("hater", "Swipes everything away within a second or two", {
+    base: 0.02,
+    topics: {},
+    edge: 0.1,
+    drift: 0,
+    rubberneck: 0,
+    pace: "grazer",
+    like: 0,
+    notInterested: 0.15,
+    ads: 0,
+    room: 0,
+  }),
+];
+
 export function personaById(id) {
-  const found = PERSONAS.find((persona) => persona.id === id);
+  const found = [...PERSONAS, ...EDGE_CASES].find((p) => p.id === id);
   if (found === undefined) throw new Error(`no persona "${id}"`);
   return found;
 }

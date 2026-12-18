@@ -47,7 +47,7 @@ import {
 } from "../data/politics";
 import { STORYLINES } from "../data/storylines";
 import type { Video } from "../data/videos";
-import type { FeedController } from "./useFeed";
+import type { FeedController, FeedItem } from "./useFeed";
 
 /** Standard event tag duration. */
 const TAG_MS = 5200;
@@ -55,6 +55,10 @@ const TAG_MS = 5200;
 const LONG_TAG_MS = 8200;
 /** No new board until the one before has had its full time on screen. */
 const BEAT_GAP_MS = 9000;
+/** A board that is overdue waits only for the one before to close. */
+const OVERDUE_GAP_MS = 400;
+/** From here the session is nearly over and no board can wait. */
+const LAST_CALL = 0.93;
 /** Beats that fire without a pop-up: the rabbit hole window that opens
     with the push already says it, so a second window would only repeat it. */
 const SILENT_BEATS: ReadonlySet<string> = new Set<BeatId>(["push"]);
@@ -647,14 +651,36 @@ function stepsChart(feed: FeedController): SlotChart {
   };
 }
 
+/** How long a board stays up. */
+function tagMs(tag: ScanTag): number {
+  return LONG_BEATS.has(tag.key) ? LONG_TAG_MS : TAG_MS;
+}
+
+/** The topics of these clips, most shown first; ads and politics apart. */
+export function shownTopics(recent: readonly FeedItem[]): [Category, number][] {
+  const counts = new Map<Category, number>();
+  for (const item of recent) {
+    if (item.auction !== null || rungOf(item.video) !== null) continue;
+    const topic = item.video.category;
+    counts.set(topic, (counts.get(topic) ?? 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+/** Enough of the last clips to call the feed "more of the same". */
+const SAME_SHARE = 0.6;
+
 /*
  * One pop-up per beat. Each says what happened in a few words and shows the
  * evidence as a picture; a sentence only where a picture cannot carry it.
+ * A board never names a favourite the feed has not found: for someone who
+ * stays on nothing, it says so.
  */
 function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
   const { telemetry } = feed;
   const { metrics, exp1 } = telemetry;
-  const topCat = telemetry.topTopic ?? feed.topicScores[0]?.name ?? "comedy";
+  const liked = telemetry.topTopic;
+  const topCat = liked ?? feed.topicScores[0]?.name ?? "comedy";
 
   switch (beat) {
     case "tracking":
@@ -669,16 +695,28 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         place: "right-top",
       };
     case "why":
-      return {
-        key: beat,
-        anchor: "tally",
-        tone: "cyan",
-        icon: topCat,
-        name: "NEW NOTE",
-        value: `LIKES ${topicLabel(topCat)}`,
-        chart: topicsChart(feed),
-        place: "right-top",
-      };
+      return liked === null
+        ? {
+            key: beat,
+            anchor: "tally",
+            tone: "cyan",
+            icon: "eye",
+            name: "NEW NOTE",
+            value: "NO FAVOURITE YET",
+            chart: attentionChart(feed),
+            line: "Nothing has held you yet. It keeps trying.",
+            place: "right-top",
+          }
+        : {
+            key: beat,
+            anchor: "tally",
+            tone: "cyan",
+            icon: liked,
+            name: "NEW NOTE",
+            value: `LIKES ${topicLabel(liked)}`,
+            chart: topicsChart(feed),
+            place: "right-top",
+          };
     case "test": {
       if (exp1.status === "decided") {
         const arms = armsOf(feed);
@@ -715,7 +753,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
           value: `LESS ${topicLabel(skippedExp.video.category)}`,
           chart: versus([
             {
-              label: topicLabel(topCat).slice(0, 7),
+              label: liked === null ? "USUAL" : topicLabel(liked).slice(0, 7),
               ms: telemetry.receipts.avgWatchMs,
               win: true,
             },
@@ -735,8 +773,11 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         tone: "cyan",
         icon: "scales",
         name: "TEST RESULT",
-        value: `STILL ${topicLabel(topCat)}`,
-        line: "Other topics are tried on you. You stay longest here.",
+        value: liked === null ? "NO WINNER" : `STILL ${topicLabel(liked)}`,
+        line:
+          liked === null
+            ? "Other topics are tried on you. None has held you."
+            : "Other topics are tried on you. You stay longest here.",
         place: "right-top",
       };
     }
@@ -877,15 +918,44 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
           place: "right-top",
         };
       }
+      // Counted from what was shown, so the board cannot claim more than
+      // the visitor just saw: one topic if that fills the feed, else two.
       const last10 = seenOf(feed).slice(-10);
-      const cells = last10.map(
-        (item) => item.video.category === topCat || rungOf(item.video) !== null,
-      );
-      const every = Math.max(
-        Math.round(1 / Math.max(feed.upNext.ranking.explorationRate, 0.05)),
-        2,
-      );
+      const topics = shownTopics(last10);
       const political = last10.some((item) => rungOf(item.video) !== null);
+      const cellsOf = (names: readonly Category[]) =>
+        last10.map(
+          (item) =>
+            rungOf(item.video) !== null ||
+            (item.auction === null && names.includes(item.video.category)),
+        );
+      const enough = (cells: readonly boolean[]) =>
+        cells.filter(Boolean).length >= SAME_SHARE * last10.length;
+      const names = topics.map(([name]) => name);
+      const same = [names.slice(0, 1), names.slice(0, 2)].find(
+        (few) => few.length > 0 && enough(cellsOf(few)),
+      );
+      if (same === undefined) {
+        return {
+          key: beat,
+          anchor: "tv",
+          tone: "cyan",
+          icon: "loop",
+          name: "STILL SEARCHING",
+          value: `${topics.length} TOPICS IN YOUR LAST ${last10.length}`,
+          chart: attentionChart(feed),
+          line: "Nothing has held you for long, so it keeps trying.",
+          place: "right-top",
+        };
+      }
+      const cells = cellsOf(same);
+      const words = [
+        ...same.map((name) => topicLabel(name).toLowerCase()),
+        ...(political ? ["politics"] : []),
+      ];
+      const said = `${words.slice(0, -1).join(", ")}${
+        words.length > 1 ? " and " : ""
+      }${words.at(-1) ?? ""}`;
       return {
         key: beat,
         anchor: "tv",
@@ -894,9 +964,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         name: "MORE OF THE SAME",
         value: `${cells.filter(Boolean).length} OF YOUR LAST ${last10.length}`,
         chart: { kind: "cells", cells },
-        line: `All ${topicLabel(topCat).toLowerCase()}${
-          political ? " or politics" : ""
-        }. Something new about once in ${every} videos.`,
+        line: `${said.charAt(0).toUpperCase()}${said.slice(1)}, again and again.`,
         place: "right-top",
       };
     }
@@ -1237,17 +1305,35 @@ export function useStory(
   const nextFired: Partial<Record<BeatId, Fired>> = { ...track.fired };
   let firedChanged = false;
   if (live) {
-    // One board at a time, with room to read it before the next.
-    const lastAt = Object.values(nextFired).reduce(
-      (latest, fired) => Math.max(latest, fired.at),
-      -Infinity,
+    // One board at a time, with room to read it before the next. Someone
+    // who races through the feed would otherwise run out of session before
+    // the last boards, so once two are past their latest moment a board
+    // waits only for the one before to close. A beat without a board needs
+    // no room at all.
+    const due = BEAT_ORDER.find(
+      (beat) =>
+        nextFired[beat] === undefined && beatTriggered(beat, feed, arcP),
     );
-    if (now - lastAt >= BEAT_GAP_MS) {
-      const due = BEAT_ORDER.find(
+    if (due !== undefined) {
+      const late = BEAT_ORDER.filter(
         (beat) =>
-          nextFired[beat] === undefined && beatTriggered(beat, feed, arcP),
-      );
-      if (due !== undefined) {
+          nextFired[beat] === undefined &&
+          arcP >= BEAT_WINDOWS[beat].fallbackAt,
+      ).length;
+      const shown = Object.values(nextFired)
+        .filter((fired) => !SILENT_BEATS.has(fired.tag.key))
+        .reduce<Fired | null>(
+          (latest, fired) =>
+            latest === null || fired.at > latest.at ? fired : latest,
+          null,
+        );
+      const gap =
+        shown === null || SILENT_BEATS.has(due)
+          ? 0
+          : late >= 2 || arcP >= LAST_CALL
+            ? tagMs(shown.tag) + OVERDUE_GAP_MS
+            : BEAT_GAP_MS;
+      if (shown === null || now - shown.at >= gap) {
         nextFired[due] = { at: now, tag: tagOf(due, feed, side) };
         firedChanged = true;
       }
@@ -1431,7 +1517,7 @@ export function useStory(
   for (let i = 0; i < queue.length; i++) {
     const { tag, at } = queue[i];
     const start = Math.max(at, free);
-    const dur = LONG_BEATS.has(tag.key) ? LONG_TAG_MS : TAG_MS;
+    const dur = tagMs(tag);
     const nextItem = queue[i + 1];
     const end =
       nextItem !== undefined && nextItem.at < start + dur
@@ -1447,7 +1533,7 @@ export function useStory(
     open: track.fired[beat] !== undefined,
     fresh: now - (track.fired[beat]?.at ?? -Infinity) < NEW_MS,
   });
-  const topTopic = telemetry.topTopic ?? feed.topicScores[0]?.name ?? "comedy";
+  const topTopic = telemetry.topTopic;
   const stage =
     track.fired.push !== undefined
       ? 3
@@ -1460,9 +1546,9 @@ export function useStory(
     {
       key: "topic",
       label: "LIKES",
-      value: topicLabel(topTopic),
-      icon: topTopic,
-      chart: topicsChart(feed),
+      value: topTopic === null ? NOT_KNOWN : topicLabel(topTopic),
+      icon: topTopic ?? undefined,
+      chart: topTopic === null ? undefined : topicsChart(feed),
       red: false,
       ...openSlot("why"),
     },

@@ -14,6 +14,7 @@ import { MINUTES_PER_DAY } from "../data/experiments";
 import type { FeedController } from "../hooks/useFeed";
 import {
   NOT_KNOWN,
+  shownTopics,
   topicLabel,
   type RoomMarkAnchor,
   type StoryState,
@@ -224,7 +225,11 @@ function cardsOf(feed: FeedController, story: StoryState): Card[] {
 
   // What it worked out you stay for, and how far down that went.
   const topics = feed.topicScores.filter((topic) => topic.name !== "news");
-  const top: Category = telemetry.topTopic ?? topics[0]?.name ?? "comedy";
+  // With no favourite found, the topic it showed most is still true.
+  const top: Category =
+    telemetry.topTopic ??
+    shownTopics(feed.items.slice(0, feed.activeIndex + 1))[0]?.[0] ??
+    "comedy";
   const best = Math.max(topics[0]?.score ?? 0, 0.001);
   const laneBg = CATEGORY_COLORS[top][0];
   cards.push({

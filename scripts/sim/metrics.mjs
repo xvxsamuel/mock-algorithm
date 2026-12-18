@@ -459,7 +459,7 @@ function digest(trace, content) {
 
   const why = trace.beats.why;
   out.whyRight =
-    why === undefined
+    why === undefined || !why.value.startsWith("LIKES ")
       ? null
       : new Set(loved.slice(0, 2).map((t) => labelOf(t))).has(
           why.value.replace(/^LIKES /, ""),
@@ -476,7 +476,7 @@ function digest(trace, content) {
   let flips = 0;
   let lastLikes = null;
   for (const reel of reels) {
-    const likes = reel.hud.topic;
+    const likes = reel.hud.topic === "???" ? null : reel.hud.topic;
     if (likes !== null && lastLikes !== null && likes !== lastLikes) flips += 1;
     if (likes !== null) lastLikes = likes;
   }
@@ -487,6 +487,33 @@ function digest(trace, content) {
       : new Set(lovedTopics(persona, 1).slice(0, 2).map(labelOf)).has(
           lastLikes,
         );
+
+  // C7: "more of the same" against the ten clips that came before it.
+  const deeper = trace.beats.deeper;
+  out.sameTrue = null;
+  if (deeper !== undefined && deeper.name !== "ONE STEP FURTHER") {
+    const lastTen = reels.filter(
+      (r) => r.k <= deeper.reel && r.k > deeper.reel - 10,
+    );
+    const counts = {};
+    for (const r of lastTen) {
+      if (r.kind === "ad" || r.kind === "political") continue;
+      counts[r.topic] = (counts[r.topic] ?? 0) + 1;
+    }
+    const topTwo = Object.values(counts)
+      .sort((a, b) => b - a)
+      .slice(0, 2)
+      .reduce((sum, n) => sum + n, 0);
+    const political = lastTen.filter((r) => r.kind === "political").length;
+    const narrow = (topTwo + political) / Math.max(lastTen.length, 1) >= 0.6;
+    out.sameTrue = (deeper.name === "MORE OF THE SAME") === narrow;
+    if (!out.sameTrue) {
+      note(
+        "sameWrong",
+        `${name} told ${deeper.name}, ${deeper.value}: ${lastTen.map((r) => (r.kind === "ad" || r.kind === "political" ? r.kind : r.topic)).join(" ")}`,
+      );
+    }
+  }
 
   // C8/C9/C10: the storyline it says they went down.
   const lead = trace.end.lead;
@@ -916,6 +943,14 @@ export function scorecard(traces, content) {
       "'LESS …' names a topic they do not care for",
       share(known(ds, "testRight"), Boolean),
       [">=", 0.9],
+      "%",
+    ),
+    metric(
+      "C7",
+      "overlay",
+      "'MORE OF THE SAME' is said only when the last ten were",
+      share(known(ds, "sameTrue"), Boolean),
+      [">=", 0.95],
       "%",
     ),
     metric(
