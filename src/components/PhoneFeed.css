@@ -160,6 +160,11 @@
   height: 70%;
 }
 
+.phone-sheet.is-ad {
+  max-height: 100%;
+  overflow-y: auto;
+}
+
 @keyframes phone-sheet-in {
   from {
     transform: translateY(100%);

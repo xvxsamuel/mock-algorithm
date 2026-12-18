@@ -23,6 +23,8 @@ import {
   AD_EVERY,
   adDue,
   adRanking,
+  adsForSession,
+  biddersFor,
   perView,
   runAuction,
   sinceLastAd,
@@ -42,7 +44,11 @@ import {
   RESCUE_COOLDOWN_REELS,
   type ExitReason,
 } from "../algorithm/retention";
-import { QUICK_SKIP_MS, readSignals } from "../algorithm/signals";
+import {
+  COMPLETION_RATIO,
+  QUICK_SKIP_MS,
+  readSignals,
+} from "../algorithm/signals";
 import { summarizeSession } from "../algorithm/session";
 import { arcProgressOf, ladderVideo, type Run } from "../algorithm/story";
 import { storylinesOf } from "../algorithm/storyline";
@@ -51,7 +57,7 @@ import {
   buildSessionTelemetry,
   type SessionTelemetry,
 } from "../algorithm/telemetry";
-import { paidPostOf } from "../data/ads";
+import { paidPostOf, type Advertiser } from "../data/ads";
 import { campaignVideo } from "../data/campaign";
 import {
   CATEGORIES,
@@ -147,6 +153,8 @@ type State = {
   catalog: readonly Video[];
   /** Real clips standing in for scripted cards (ladder steps, ads), by id. */
   standIns: ReadonlyMap<string, StandIn>;
+  adPool: readonly Advertiser[];
+  adSeed: number;
   started: boolean;
   intentMs: number | null;
   items: FeedItem[];
@@ -177,6 +185,9 @@ type State = {
   reelsSinceRescue: number;
   consecRescues: number;
   organicRescues: number;
+  /** How far the playing video had come when the next one was last picked:
+      0 just started, 1 it held you, 2 you watched it through. */
+  answered: 0 | 1 | 2;
   pol: PoliticalState;
 };
 
@@ -249,6 +260,7 @@ function feedReducer(state: State, action: Action): State {
       ...state,
       catalog,
       standIns,
+      adPool: adsForSession(standIns, createRandom(state.adSeed)),
       items: state.items.map((item) => ({
         ...item,
         video: clipOf(item.video),
@@ -289,6 +301,13 @@ function feedReducer(state: State, action: Action): State {
 
     case "tick": {
       const next = { ...state, now: action.now };
+      // The video playing now has given its answer: pick the next one
+      // again with it, so the feed follows what you just stayed on.
+      const answered = answerOf(next);
+      if (answered > next.answered) {
+        const heard = { ...next, answered };
+        return canRepick(heard) ? queueNextVideo(heard, action.seed) : heard;
+      }
       if (next.network === null || !next.network.manual) return next;
       const queued = next.items[next.maxSeenIndex + 1];
       if (queued.ranking.source === "rescue") return next;
@@ -355,6 +374,7 @@ function feedReducer(state: State, action: Action): State {
         resumeAfterHold: state.held,
         now,
         pol,
+        answered: 0,
         reelsSinceRescue: isRescue ? 0 : state.reelsSinceRescue + 1,
         consecRescues: isRescue ? state.consecRescues + 1 : 0,
         organicRescues: isRescue
@@ -501,11 +521,11 @@ function pickStoryboardPolitical(
   const { run, pol } = state;
   if (run === null || !state.started) return null;
 
-  // Step 1: Queue SIDES_TEST[0] (l0a) once arcProgress reaches sidesEntryProgress (0.46)
-  if (!pol.sidesStarted && arcP >= run.sidesEntryProgress) {
-    if (!placedIds.has(SIDES_TEST[0].id)) {
-      return { video: SIDES_TEST[0], source: "bridge", markSidesStarted: true };
-    }
+  // Step 1: Queue SIDES_TEST[0] (l0a) once arcProgress reaches sidesEntryProgress (0.46).
+  // Until it has played it stays due: a like on the video before it picks
+  // the next one again, and the test must not lose its first half to that.
+  if (arcP >= run.sidesEntryProgress && !placedIds.has(SIDES_TEST[0].id)) {
+    return { video: SIDES_TEST[0], source: "bridge", markSidesStarted: true };
   }
   // Step 2: Immediately follow with SIDES_TEST[1] (r0a)
   if (pol.sidesStarted && !placedIds.has(SIDES_TEST[1].id)) {
@@ -518,7 +538,8 @@ function pickStoryboardPolitical(
   const { hole } = pol;
   if (hole.sidesSeen < 2 || arcP >= 0.84) return null;
   const minGap = isRetest(hole) ? 1 : 2;
-  if (pol.sinceLastPol < minGap) return null;
+  // The organic clip playing now also separates the two news clips.
+  if (pol.sinceLastPol + 1 < minGap) return null;
 
   if (hole.side === null) {
     if (pol.fallbackSent) return null;
@@ -579,7 +600,7 @@ function queueNextVideo(state: State, seed: number): State {
     1,
   );
   const last12Org = state.history
-    .filter((i) => isOrganicCategory(i.video.category))
+    .filter((i) => i.source !== "ad" && isOrganicCategory(i.video.category))
     .slice(-12);
   const catCounts = new Map<string, number>();
   for (const i of last12Org) {
@@ -595,9 +616,17 @@ function queueNextVideo(state: State, seed: number): State {
 
   // 1. Storyboard political probe / ladder (or legacy #split bot push)
   let nextPolState = state.pol;
-  const polPick = inColdStart
-    ? null
-    : pickStoryboardPolitical(state, arcP, placed, topCat);
+  // Keep the two opening probes together. After that, wait for the viewer
+  // to finish a news clip before deciding whether its step needs a retest.
+  // Ads and political clips also never play back to back.
+  const playing = seen.at(-1);
+  const afterAd = playing !== undefined && playing.auction !== null;
+  const afterPolitical =
+    playing !== undefined && rungOf(playing.video) !== null;
+  const polPick =
+    inColdStart || ((afterAd || afterPolitical) && !midSides)
+      ? null
+      : pickStoryboardPolitical(state, arcP, placed, topCat);
   if (polPick?.markSidesStarted) {
     nextPolState = { ...nextPolState, sidesStarted: true };
   }
@@ -634,8 +663,10 @@ function queueNextVideo(state: State, seed: number): State {
     legacyPush === null &&
     state.started &&
     !rescue &&
+    !afterPolitical &&
     isAdDue
       ? runAuction({
+          advertisers: biddersFor(state.adPool, shownAds(seen)),
           topics: profile.topics,
           weaknesses: weaknessesOf(traits, pastPlan(state)),
           seen: impressions.length,
@@ -705,12 +736,17 @@ function queueNextVideo(state: State, seed: number): State {
       deltaPhase,
       deltaExp1,
       expActive: expVariant !== undefined,
+      doorEvery: run?.doorEvery,
       // A storyboard run takes each topic one step at a time.
       stories: run === null ? undefined : storylinesOf(impressions),
     });
+    // A topic that has never been shown opens before the test goes on: left
+    // alone the test filled six slots in a row, and a visitor whose topic
+    // was among the last waited twenty videos for it.
+    if (ranking.door === true) expVariant = undefined;
   }
 
-  // A ladder step or an ad that has a real clip plays the clip.
+  // Bids already carry their chosen ad. Attach clips to scripted steps too.
   const clip = dressed(ranking.pick.video, state.standIns);
   if (clip !== ranking.pick.video) {
     ranking = { ...ranking, pick: { ...ranking.pick, video: clip } };
@@ -803,6 +839,12 @@ function pastPlan(state: State): boolean {
   );
 }
 
+function shownAds(items: readonly FeedItem[]): Video[] {
+  return items
+    .filter((item) => item.auction !== null)
+    .map((item) => item.video);
+}
+
 function salesOf(seen: readonly FeedItem[]): Sale[] {
   const sales: Sale[] = [];
   for (const item of seen) {
@@ -830,6 +872,22 @@ function salesOf(seen: readonly FeedItem[]): Sale[] {
     }
   }
   return sales;
+}
+
+/** What the video playing now has said so far (State.answered). */
+function answerOf(state: State): 0 | 1 | 2 {
+  const live = liveImpression(state, state.now);
+  if (watchRatio(live) >= COMPLETION_RATIO) return 2;
+  return isHit(live) ? 1 : 0;
+}
+
+/** Whether the next video is still the feed's own to choose again: not while
+    looking back at an old one, and never an ad, a push or a rescue. */
+function canRepick(state: State): boolean {
+  if (!state.started || state.activeIndex !== state.maxSeenIndex) return false;
+  if (state.current.source === "ad") return false;
+  const queued = state.items[state.maxSeenIndex + 1]?.ranking.source;
+  return queued === "interest" || queued === "explore";
 }
 
 function rescueDue(state: State, risk: number): boolean {
@@ -898,6 +956,7 @@ function createInitialState({
   standIns: ReadonlyMap<string, StandIn>;
 }): State {
   const now = Date.now();
+  const adSeed = Math.random();
   const ranking = rankNext({
     videos: catalog,
     profile: buildProfile([]),
@@ -905,7 +964,7 @@ function createInitialState({
     explorationRate: summarizeSession([], 0, now).explorationRate,
     rescue: false,
     holdMs: (video) => predictWatchMs(video, [], true),
-    random: createRandom(Math.random()),
+    random: createRandom(adSeed),
     arcProgress: 0,
     coldStartReels: run?.coldStartReels ?? 6,
   });
@@ -924,6 +983,8 @@ function createInitialState({
     run,
     catalog,
     standIns,
+    adSeed,
+    adPool: adsForSession(standIns, createRandom(adSeed)),
     started: true,
     intentMs: null,
     items: [first],
@@ -956,6 +1017,7 @@ function createInitialState({
     reelsSinceRescue: 99,
     consecRescues: 0,
     organicRescues: 0,
+    answered: 0,
     pol: initialPolState(),
   };
   return queueNextVideo(state, Math.random());
@@ -1045,14 +1107,19 @@ export function useFeed(
       currentItem.auction ??
       upNext.auction ??
       runAuction({
+        advertisers: biddersFor(state.adPool, shownAds(seenItems)),
         topics: profile.topics,
         weaknesses: weaknessesOf(traits, pastPlan(state)),
         seen: impressions.length,
         slot: adSales.length + 1,
       }),
-    swipesToAd:
-      Math.max(adEvery - since, 1) +
-      (upNext.ranking.source === "pushed" && since >= adEvery - 1 ? 1 : 0),
+    // An open auction cannot play on the next swipe. A rescue or the
+    // pair of news clips can still delay it beyond the minimum.
+    swipesToAd: Math.max(
+      adEvery - since,
+      (run?.coldStartReels ?? 6) + 1 - seenItems.length,
+      2,
+    ),
   };
 
   const pushedItems = seenItems.filter(

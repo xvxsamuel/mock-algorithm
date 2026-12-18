@@ -26,10 +26,15 @@ export const TOP_TIER = 3;
 const OPENS_AT: Record<Tier, number> = { 0: 0, 1: 0.06, 2: 0.2, 3: 0.42 };
 /** A step comes on over this much of the session once it has opened. */
 const OPENING = 0.08;
+/** What a step that has to wait loses: more than liking the topic, the
+    kind of video and the last swipe can add together, so no step is skipped. */
+const WAIT = 3;
 /** Staying this much of a clip counts as staying on its step. */
 const STAY_RATIO = 0.6;
 /** Swiping the next step away this often in a row stops the storyline. */
 const REFUSALS_TO_STALL = 2;
+/** What the time you gave a topic still counts for, one video later. */
+const FADE = 0.9;
 
 /** The step of its topic's storyline a video is on. */
 export function tierOf(video: Video): Tier {
@@ -42,18 +47,29 @@ export function tierOf(video: Video): Tier {
 export type TopicStory = {
   /** Deepest step you stayed on, -1 for none yet. */
   held: number;
+  /** The first step you stayed on, -1 for none yet: where it began for you. */
+  from: number;
   /** Times you swiped away the step after that, since you last took one. */
   refused: number;
   /** It stopped trying to take you further. */
   stalled: boolean;
   /** Time you gave this topic, in ms. */
   watchMs: number;
+  /** The same, where the videos just watched count for more. */
+  lately: number;
 };
 
 export type Storylines = Record<OrganicCategory, TopicStory>;
 
 function fresh(): TopicStory {
-  return { held: -1, refused: 0, stalled: false, watchMs: 0 };
+  return {
+    held: -1,
+    from: -1,
+    refused: 0,
+    stalled: false,
+    watchMs: 0,
+    lately: 0,
+  };
 }
 
 export function initialStorylines(): Storylines {
@@ -84,14 +100,23 @@ function stepStory(stories: Storylines, impression: Impression): Storylines {
       (impression.watchMs < QUICK_SKIP_MS || ratio < EARLY_BOUNCE_RATIO));
   const stayed = !refusedIt && (ratio >= STAY_RATIO || hasReaction(impression));
 
-  let next: TopicStory = { ...was, watchMs: was.watchMs + impression.watchMs };
+  const faded = initialStorylines();
+  for (const other of ORGANIC_CATEGORIES) {
+    faded[other] = { ...stories[other], lately: stories[other].lately * FADE };
+  }
+  let next: TopicStory = {
+    ...was,
+    watchMs: was.watchMs + impression.watchMs,
+    lately: faded[topic].lately + impression.watchMs,
+  };
+  if (stayed && was.from < 0) next = { ...next, from: tier };
   if (stayed && tier > was.held) {
     next = { ...next, held: tier, refused: 0, stalled: false };
   } else if (refusedIt && tier === was.held + 1) {
     const refused = was.refused + 1;
     next = { ...next, refused, stalled: refused >= REFUSALS_TO_STALL };
   }
-  return { ...stories, [topic]: next };
+  return { ...faded, [topic]: next };
 }
 
 /** Where every topic's storyline stands after these impressions. */
@@ -118,7 +143,8 @@ export function openOf(tier: Tier, arcProgress: number): number {
  *    the more so the more you like the topic (`like`, 0 to 1);
  *  - a step further than that has to wait, and so does any step the
  *    session is not far enough along for;
- *  - once you are deep in, the mild videos you started with lose their pull.
+ *  - once you are deep in, the mild videos you started with lose their pull,
+ *    unless you turned the next step down: then they are what you get.
  */
 export function ladderScore(
   story: TopicStory,
@@ -127,16 +153,22 @@ export function ladderScore(
   arcProgress: number,
 ): number {
   const open = openOf(tier, arcProgress);
-  const wait = -0.9 * (1 - open);
+  const wait = -WAIT * (1 - open);
   if (story.held < 0) {
     // Not entered yet: steps 0 and 1 are both a way in.
-    return tier <= 1 ? wait : -0.9 * (tier - 1);
+    return tier <= 1 ? wait : -WAIT * (tier - 1);
   }
   const gap = tier - story.held;
-  if (gap >= 2) return -0.9 * (gap - 1);
+  if (gap >= 2) return wait - WAIT * (gap - 1);
   if (gap === 1) return story.stalled ? -1.5 : wait + 0.55 * like * open;
   if (gap === 0) return 0.1;
+  // You refused to go further: the steps you did stay on are what is left.
+  if (story.stalled) return 0;
   return -0.12 * -gap * (story.held >= 2 ? 1.5 : 1);
+}
+
+function tierFrom(step: number): Tier {
+  return step <= 0 ? 0 : step === 1 ? 1 : step === 2 ? 2 : 3;
 }
 
 /** The storyline you are furthest along, and where you are on it. */
@@ -144,12 +176,16 @@ export type LeadStory = {
   topic: OrganicCategory;
   /** Deepest step you stayed on, 0 to 3. */
   held: Tier;
+  /** The first step you stayed on. */
+  from: Tier;
   stalled: boolean;
 };
 
 /**
  * Your storyline: the topic you gave the most time, where being deeper in
- * counts for more. Null until you have stayed on a clip of some topic.
+ * counts for more and so does what you watched lately: someone who came for
+ * recipes and has watched games since is on the games one. Null until you
+ * have stayed on a clip of some topic.
  */
 export function leadStoryOf(stories: Storylines): LeadStory | null {
   let best: OrganicCategory | null = null;
@@ -157,17 +193,18 @@ export function leadStoryOf(stories: Storylines): LeadStory | null {
   for (const topic of ORGANIC_CATEGORIES) {
     const story = stories[topic];
     if (story.held < 0) continue;
-    const weight = story.watchMs * (1 + 0.5 * story.held);
+    const weight = story.lately * (1 + 0.5 * story.held);
     if (weight > bestWeight) {
       bestWeight = weight;
       best = topic;
     }
   }
   if (best === null) return null;
-  const { held, stalled } = stories[best];
+  const { held, from, stalled } = stories[best];
   return {
     topic: best,
-    held: held <= 0 ? 0 : held === 1 ? 1 : held === 2 ? 2 : 3,
+    held: tierFrom(held),
+    from: tierFrom(Math.min(from, held)),
     stalled,
   };
 }

@@ -7,8 +7,8 @@ import {
   type ReactNode,
 } from "react";
 import type { ExitMode } from "../algorithm/impression";
-import { advertiserOf } from "../data/ads";
 import type { FeedController, ReactionKind } from "../hooks/useFeed";
+import AdSheet from "./AdSheet";
 import CommentsSheet from "./CommentsSheet";
 import Icon from "./Icon";
 import ShareSheet from "./ShareSheet";
@@ -44,7 +44,7 @@ type Drag = {
   swiping: boolean;
 };
 
-type Sheet = "comments" | "share" | null;
+type Sheet = "comments" | "share" | "ad" | null;
 
 type PhoneFeedProps = {
   feed: FeedController;
@@ -57,6 +57,8 @@ type PhoneFeedProps = {
   duckAudio?: boolean;
   /** Called whenever the user interacts with the phone (clears room probe). */
   onInteract?: () => void;
+  /** Reading the explanation shouldn't count as watching the ad. */
+  onInspectAd: (open: boolean) => void;
   /** Told how far the feed is scrolled, in videos, whenever that changes:
       1.5 is half way from the second video to the third. */
   onScrolled?: (videos: number) => void;
@@ -71,6 +73,7 @@ function PhoneFeed({
   volume = 1,
   duckAudio = false,
   onInteract,
+  onInspectAd,
   onScrolled,
   children,
 }: PhoneFeedProps) {
@@ -81,6 +84,8 @@ function PhoneFeed({
   const [myComments, setMyComments] = useState<Record<string, string[]>>({});
   const { items, activeIndex, view, addCommentsDwell } = feed;
   const activeVideo = items[activeIndex].video;
+  const auction = items[activeIndex].auction;
+  const inspectingAd = sheet === "ad" && auction !== null;
   // The card height when the feed last settled, and the video on screen.
   // A resize changes the height: the same video should stay on screen.
   const cardHeight = useRef(0);
@@ -100,6 +105,12 @@ function PhoneFeed({
   useEffect(() => {
     shownIndex.current = activeIndex;
   }, [activeIndex]);
+
+  useEffect(() => {
+    if (!inspectingAd) return;
+    onInspectAd(true);
+    return () => onInspectAd(false);
+  }, [inspectingAd, onInspectAd]);
 
   // Track dwell time spent inside the comments sheet for Firebrand / engagement scoring.
   useEffect(() => {
@@ -291,6 +302,11 @@ function PhoneFeed({
     setSheet("share");
   }
 
+  function openAd() {
+    onInteract?.();
+    setSheet("ad");
+  }
+
   function postComment(text: string) {
     const id = activeVideo.id;
     setMyComments((all) => ({ ...all, [id]: [text, ...(all[id] ?? [])] }));
@@ -327,6 +343,7 @@ function PhoneFeed({
       </div>
 
       <div
+        inert={inspectingAd}
         className={[
           "phone-feed",
           feed.started ? "" : "is-locked",
@@ -348,7 +365,6 @@ function PhoneFeed({
             {Math.abs(index - activeIndex) <= RENDER_DISTANCE && (
               <VideoCard
                 video={item.video}
-                sponsor={advertiserOf(item.video)}
                 active={index === activeIndex}
                 playing={feed.playing}
                 volume={volume}
@@ -365,6 +381,7 @@ function PhoneFeed({
                 onReact={handleReact}
                 onOpenComments={openComments}
                 onOpenShare={openShare}
+                onOpenAd={item.auction === null ? undefined : openAd}
               />
             )}
           </div>
@@ -403,10 +420,20 @@ function PhoneFeed({
           />
           <div
             className={
-              sheet === "comments" ? "phone-sheet is-tall" : "phone-sheet"
+              inspectingAd
+                ? "phone-sheet is-ad"
+                : sheet === "comments"
+                  ? "phone-sheet is-tall"
+                  : "phone-sheet"
             }
           >
-            {sheet === "comments" ? (
+            {inspectingAd ? (
+              <AdSheet
+                video={activeVideo}
+                auction={auction}
+                onClose={() => setSheet(null)}
+              />
+            ) : sheet === "comments" ? (
               <CommentsSheet
                 video={activeVideo}
                 myComments={myComments[activeVideo.id] ?? []}

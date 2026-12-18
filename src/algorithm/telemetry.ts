@@ -209,7 +209,7 @@ export function buildSessionTelemetry({
   );
 
   const last12Org = finished
-    .filter((i) => isOrganicCategory(i.video.category))
+    .filter((i) => i.source !== "ad" && isOrganicCategory(i.video.category))
     .slice(-12);
   const counts: Record<OrganicCategory, number> = {
     comedy: 0,
