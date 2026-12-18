@@ -1411,7 +1411,9 @@ void main() {
     if (edge > 0.0) discard;
     // Seen from across the couch the phone is a luminous solid.
     if (edge < -uPhoneSize.w) {
-      outColor = uTitle ? vec4(uGlow + 0.45,1.0) : vec4(0.0);
+      // No white floor while the phone is off in the opening shot.
+      float white = 0.21 * max(uGlow.r, max(uGlow.g, uGlow.b));
+      outColor = uTitle ? vec4(uGlow + white, 1.0) : vec4(0.0);
       return;
     }
   }
