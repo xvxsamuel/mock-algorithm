@@ -165,6 +165,7 @@ export function buildBody(
   skin: Paint,
   persona: PersonaId | null = null,
   turned = 0,
+  phone = restingPhone(),
 ): void {
   const palette = blendedBodyVisuals(persona, turned);
   const hand = blendedHandVisuals(persona, turned);
@@ -239,7 +240,7 @@ export function buildBody(
   addLeg(mesh, mid + 42, 1, trousers, sock, shoe);
 
   const rightShoulder: Vec3 = [mid + 63, 373, 358];
-  const elbow = transformPoint(restingPhone(), ELBOW);
+  const elbow = transformPoint(phone, ELBOW);
   addEllipsoid(mesh, rightShoulder, [23, 22, 23], knit, 28, 7);
   addBodySurface(
     mesh,

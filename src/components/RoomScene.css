@@ -19,6 +19,21 @@
   touch-action: none;
 }
 
+.room-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 53%,
+    rgb(0 0 0 / 0.36) 100%
+  );
+}
+.room.is-loading .room-phone {
+  visibility: hidden;
+}
 .room.is-dragging .room-stage {
   cursor: grabbing;
 }

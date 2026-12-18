@@ -68,6 +68,7 @@ import {
   SHAFT_STEPS,
 } from "./shaders";
 import { daylightAt } from "./time";
+import { addTitleHead, TITLE_FACE, TITLE_PHONE, titleShot } from "./title";
 import {
   createTvScreen,
   TV_HEIGHT,
@@ -151,6 +152,8 @@ export function hutPixel(width: number, height: number, coarser = 0): number {
 }
 
 export type HutFrame = {
+  /** The existing portrait on the seated player for the reverse shot. */
+  titleHead: ArrayBuffer | null;
   /** The size of the picture on the page, in CSS pixels. */
   width: number;
   height: number;
@@ -768,6 +771,10 @@ function createRendererHandle(
       buildProps(props.mesh, frame.props, flights);
       refresh(gl, props);
     }
+    const title = frame.titleHead
+      ? titleShot(frame.width, frame.height, frame.time)
+      : null;
+    const phone = title ? TITLE_PHONE : frame.phone;
     const { turned, persona, press, tip } = frame.hand;
     const nextHand = `${persona ?? "none"} ${Math.round(turned * 400)} ${Math.round(press * 100)} ${Math.round(tip[0] * 4)} ${Math.round(tip[1] * 4)}`;
     if (nextHand !== handKey) {
@@ -776,11 +783,21 @@ function createRendererHandle(
       buildHand(hand.mesh, frame.hand);
       refresh(gl, hand);
     }
-    const nextBody = `${persona ?? "none"} ${Math.round(turned * 200)}`;
+    const nextBody = title
+      ? "title"
+      : `${persona ?? "none"} ${Math.round(turned * 200)}`;
     if (nextBody !== bodyKey) {
       bodyKey = nextBody;
       clearMesh(body.mesh);
-      buildBody(body.mesh, handSkinPaint(persona, turned), persona, turned);
+      const skin = handSkinPaint(persona, turned);
+      buildBody(
+        body.mesh,
+        skin,
+        persona,
+        turned,
+        title ? TITLE_PHONE : undefined,
+      );
+      if (frame.titleHead) addTitleHead(body.mesh, frame.titleHead, skin);
       refresh(gl, body);
     }
 
@@ -845,7 +862,7 @@ function createRendererHandle(
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
 
-    const light = daylightAt(frame.dayHour);
+    const light = daylightAt(title ? 23.2 : frame.dayHour);
     const painting = landscape && paintLandscape(frame.sunset);
     if (painting) {
       gl.activeTexture(gl.TEXTURE2);
@@ -902,15 +919,15 @@ function createRendererHandle(
     const fitX = pageWidth / (width * cell);
     const fitY = pageHeight / (height * cell);
     const camera = [
-      translation([2 * frame.shift, 0, 0]),
+      translation([2 * (title?.shift ?? frame.shift), title?.lift ?? 0, 0]),
       translation([fitX - 1, fitY - 1, 0]),
       scaling(fitX, fitY, 1),
-      perspective(FOCAL, pageWidth / pageHeight, NEAR, FAR),
-      frame.view,
+      perspective(title?.focal ?? FOCAL, pageWidth / pageHeight, NEAR, FAR),
+      title?.view ?? frame.view,
     ].reduce(multiply);
     const tvAt = tvLightAt(tvPose);
     const tvFace = tvFacing(tvPose);
-    const tvLight = currentTvLight;
+    const tvLight = title ? scale(currentTvLight, 0.12) : currentTvLight;
     // With no light coming through the window there is none in the air
     // either, and no steps are taken through it.
     const beamLit = beam.some((part) => part > 0);
@@ -919,13 +936,13 @@ function createRendererHandle(
       (WINDOW.y0 + WINDOW.y1) / 2,
       -HALF_DEPTH,
     ];
-    const phoneAt = transformPoint(frame.phone, [0, 0, 0]);
-    const phoneFacing = normalize(transformDirection(frame.phone, [0, 0, 1]));
-    const glow = scale(frame.glow, GLOW);
+    const phoneAt = transformPoint(phone, [0, 0, 0]);
+    const phoneFacing = normalize(transformDirection(phone, [0, 0, 1]));
+    const glow = title ? scale(title.tint, 1.65) : scale(frame.glow, GLOW);
     const gloom = smoothstep(0.2, 1, decay) * (0.35 + 0.65 * light.night);
     // The fire burns down as the hut goes. Its light only breathes, slowly:
     // no flicker across the walls.
-    const flame = clamp(frame.fire, 0, 1);
+    const flame = title ? 0.06 : clamp(frame.fire, 0, 1);
     const flicker = 1 + 0.02 * Math.sin(frame.time * 1.3);
     const fire = scale(FIRE, flame * flicker);
     // More dust hangs in the air as the hut goes. Moonlight shows less of it.
@@ -945,10 +962,12 @@ function createRendererHandle(
       gl.uniform4fv(painter.casterFootAt, casterFoot);
       inputs.int("uCasters", SHADOW_BOXES);
       inputs.int("uNoiseLayers", NOISE_LAYERS);
-      inputs.int("uShaftSteps", beamLit ? SHAFT_STEPS : 0);
+      inputs.int("uShaftSteps", beamLit && !title ? SHAFT_STEPS : 0);
       inputs.vector("uTvLight", tvLight);
       inputs.matrix("uCamera", camera);
-      inputs.vector("uEye", EYE);
+      inputs.vector("uEye", title?.eye ?? EYE);
+      inputs.int("uTitle", title ? 1 : 0);
+      inputs.vector("uFace", TITLE_FACE);
       inputs.number("uDecay", decay);
       inputs.vector("uAmbient", light.ambient);
       inputs.vector("uSkyLight", light.skyLight);
@@ -996,7 +1015,7 @@ function createRendererHandle(
       drawOne(tv);
       inputs.matrix("uModel", tableModel);
       drawOne(table);
-      inputs.matrix("uModel", frame.phone);
+      inputs.matrix("uModel", phone);
       inputs.pair("uSnap", 0, 0);
       inputs.number("uHeld", 1);
       drawOne(hand);
@@ -1067,18 +1086,18 @@ function createRendererHandle(
     // Dots only near the edge between two steps at first, so that little
     // of the pattern slides over the hut as you look around. A ruined hut
     // is dotted all over, like a bad signal.
-    inkInputs.number("uSpread", lerp(0.4, 1, gone));
+    inkInputs.number("uSpread", title ? 0.8 : lerp(0.4, 1, gone));
     inkInputs.number("uMono", mono);
     inkInputs.vector("uInk", INK);
     inkInputs.vector("uPaper", PAPER);
-    inkInputs.number("uVignette", lerp(0.22, 0.56, gone));
+    inkInputs.number("uVignette", title ? 0.92 : lerp(0.44, 0.65, gone));
     inkInputs.number("uGrime", gone);
     // The dots keep their neat pattern while the hut is cosy. Later they
     // are knocked out of it, for a dirtier picture. They never move: dots
     // that jumped about made the dark walls flicker.
     inkInputs.number("uGrain", 0.3 * smoothstep(0.25, 1, decay));
     inkInputs.number("uLift", lerp(2, 1.35, smoothstep(0.3, 0.9, decay)));
-    inkInputs.number("uBloom", lerp(0.48, 0.42, gone));
+    inkInputs.number("uBloom", title ? 0.8 : lerp(0.48, 0.42, gone));
     inkInputs.number("uSeverity", currentSeverity);
     inkInputs.number("uNight", light.night);
     gl.bindVertexArray(nothing);
@@ -1305,7 +1324,7 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
         // Smooth surfaces share vertices and need about six indices per
         // vertex. Leave room for both buffers, including all persona details.
         hand = createLayer(gl, createMesh(18000), true);
-        body = createLayer(gl, createMesh(28000), true);
+        body = createLayer(gl, createMesh(40000), true);
         if (
           glass === null ||
           props === null ||

@@ -1,14 +1,8 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { DEMO } from "../algorithm/story";
+import { useEffect, useRef, useState } from "react";
+import RoomSettings, { type RoomSettingsProps } from "./RoomSettings";
 import "./RoomMenu.css";
 
-type RoomMenuProps = {
-  /** From 0 to 1, as the slider shows it. */
-  volume: number;
-  onVolume: (volume: number) => void;
-  /** Whether the shorter demo run is selected. */
-  demo: boolean;
-  onDemo: (demo: boolean) => void;
+type RoomMenuProps = Omit<RoomSettingsProps, "onBack" | "inGame"> & {
   /** Leave the room for the title screen; the session starts over. */
   onTitle: () => void;
   /** Told when the menu opens and closes, so the room can wait meanwhile. */
@@ -32,7 +26,6 @@ function RoomMenu({
   const [view, setView] = useState<View>("closed");
   const toggle = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const volumeId = useId();
   const open = view !== "closed";
 
   function show(next: View) {
@@ -115,53 +108,17 @@ function RoomMenu({
               </li>
             </ul>
           ) : (
-            <div className="room-menu-settings">
-              <div className="room-menu-row">
-                <label htmlFor={volumeId}>VOLUME</label>
-                <output htmlFor={volumeId}>{Math.round(volume * 100)}%</output>
-                <input
-                  id={volumeId}
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  value={Math.round(volume * 100)}
-                  onChange={(event) =>
-                    onVolume(Number(event.currentTarget.value) / 100)
-                  }
-                  style={{ ["--fill" as string]: `${volume * 100}%` }}
-                />
-              </div>
-              <div className="room-menu-row">
-                <span id={`${volumeId}-demo`}>
-                  DEMO MODE <small>{DEMO.targetMs / 60_000} MIN</small>
-                </span>
-                <button
-                  type="button"
-                  role="switch"
-                  className="room-menu-switch"
-                  aria-checked={demo}
-                  aria-labelledby={`${volumeId}-demo`}
-                  aria-describedby={`${volumeId}-demo-note`}
-                  onClick={() => {
-                    show("closed");
-                    onDemo(!demo);
-                  }}
-                >
-                  {demo ? "ON" : "OFF"}
-                </button>
-                <small className="room-menu-note" id={`${volumeId}-demo-note`}>
-                  Switching starts over from the title.
-                </small>
-              </div>
-              <button
-                type="button"
-                className="room-menu-back"
-                onClick={() => show("main")}
-              >
-                BACK
-              </button>
-            </div>
+            <RoomSettings
+              volume={volume}
+              onVolume={onVolume}
+              demo={demo}
+              onDemo={(enabled) => {
+                show("closed");
+                onDemo(enabled);
+              }}
+              onBack={() => show("main")}
+              inGame
+            />
           )}
         </div>
       )}

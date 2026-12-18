@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
+import expert from "../assets/expert.bin?url";
 import {
   ARM,
   EYE,
@@ -117,8 +118,8 @@ type HutInput = {
   aside: boolean;
   /** Whether the loading screen's logo has decoded and is ready to paint. */
   logoReady: boolean;
-  /** Where the sun was when the visitor picked up the phone. */
-  initialSunset: number;
+  /** Use the view from across the couch until Play is pressed. */
+  title: boolean;
   /** Real startup progress, from 0 to 1. */
   onProgress: (progress: number) => void;
   /** Called once, when the hut has been drawn (or can't be). */
@@ -217,6 +218,16 @@ export function useHutScene(
     // Wait for the loading screen's logo and pixel fonts to paint before
     // running WebGL setup, then advance setup one real stage per frame so the
     // loading bar reflects actual work.
+    const headRequest = new AbortController();
+    let head: ArrayBuffer | null = null;
+    fetch(expert, { signal: headRequest.signal })
+      .then((response) => (response.ok ? response.arrayBuffer() : null))
+      .then((model) => {
+        if (model && model.byteLength % 48 === 0) head = model;
+      })
+      .catch(() => {
+        /* Keep Play available offline. */
+      });
     let loader: HutLoader | null = null;
     let renderer: HutRenderer | null = null;
     let setupDone = false;
@@ -398,7 +409,7 @@ export function useHutScene(
       const target = room.ended ? 1 : room.arcProgress;
       // Only a new run resets progress. Don't play a sunrise on restart.
       progress = target < progress ? target : lerp(progress, target, driftEase);
-      const sunset = lerp(want.initialSunset, 1, smoothstep(0, 1, progress));
+      const sunset = smoothstep(0, 1, progress);
       door +=
         (room.doorStep - door) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.35));
       // Slow on purpose: the TV creeps in over a few seconds, never jumps.
@@ -530,6 +541,7 @@ export function useHutScene(
       const extraW = room.eyes ? foreshadow.extraWatchers : 0;
 
       const picture: HutFrame = {
+        titleHead: want.title ? head : null,
         width,
         height,
         view,
@@ -563,6 +575,9 @@ export function useHutScene(
         push: want.push,
         coarser,
       };
+      // Never expose the bright first-person shot behind the dark menu
+      // while the head is still on its way from the server.
+      canvasElement.style.visibility = want.title && !head ? "hidden" : "";
       renderer?.draw(picture);
       portrait.current?.draw(beat, dayHour, fire);
 
@@ -609,6 +624,7 @@ export function useHutScene(
 
     return () => {
       cancelAnimationFrame(request);
+      headRequest.abort();
       window.clearTimeout(fontTimer);
       observer.disconnect();
       phoneElement.removeEventListener("click", onTap, true);
