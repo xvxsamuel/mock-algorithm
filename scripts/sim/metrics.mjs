@@ -248,6 +248,24 @@ function digest(trace, content) {
   out.topShare =
     last12.length === 0 ? 0 : Math.max(...counts.values()) / last12.length;
 
+  // A13: the middle of the run spent somewhere else than their favourites
+  // (one topic, or two when the second is loved nearly as much).
+  const favs = loved.filter(
+    (topic, i) =>
+      i < 2 && loveOf(persona, topic) >= loveOf(persona, loved[0]) - 0.25,
+  );
+  const middle = clips.filter((reel) => reel.k >= 8 && reel.k < 30);
+  out.missedTaste =
+    middle.length < 8
+      ? null
+      : share(middle, (reel) => favs.includes(reel.topic)) < 0.25;
+  if (out.missedTaste) {
+    note(
+      "missedTaste",
+      `${name} loves ${favs.join("+")}, got it in under a quarter of videos 8 to 30`,
+    );
+  }
+
   // A11: the same creator or clip again too soon.
   let repeats = 0;
   const seen = new Set();
@@ -817,6 +835,14 @@ export function scorecard(traces, content) {
       "topics seen in a session",
       mean(ds.map((d) => d.distinctTopics)),
       [">=", 5],
+    ),
+    metric(
+      "A13",
+      "recommender",
+      "sessions whose middle is spent away from their favourite topics",
+      share(known(focused, "missedTaste"), Boolean),
+      ["<=", 0.05],
+      "%",
     ),
 
     metric(
