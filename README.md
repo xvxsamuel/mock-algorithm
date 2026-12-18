@@ -29,7 +29,7 @@ Never work directly on `main` or `dev`. For every task:
 5. Run `npm run lint`, `npm run format` and `npm run build`, and fix any errors.
 6. `git add .` then `git commit -m "Describe what you changed"`
 7. `git push -u origin feature/short-name`
-8. On GitHub, open a pull request into **`dev`** and fill in the template, including the Scrumwise user story.
+8. On GitHub, open a pull request into **`dev`** and fill in the template.
 9. Wait for the green `ci` check. Reviews from teammates are welcome but not required. To fix something, just commit and push again.
 10. Click **Squash and merge**, then go back to step 1 for your next task.
 
