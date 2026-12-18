@@ -6,97 +6,10 @@
   font-family: var(--font-pixel);
 }
 
-@keyframes mirror-flip {
-  from {
-    transform: translateY(24px) scaleX(0.92);
-    opacity: 0;
-  }
-}
-
-.mirror-material {
-  position: absolute;
-  left: 50%;
-  bottom: 64px;
-  z-index: 24;
-  translate: -50% 0;
-  display: grid;
-  gap: 5px;
-  width: min(468px, calc(100vw - 32px));
-  padding: 9px 14px;
-  background: rgb(8 14 18 / 0.88);
-  border: 1px solid rgb(120 220 235 / 0.35);
-  color: #bdeff6;
-  animation: mirror-flip 420ms steps(5) both;
-}
-
-.mirror-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 22px;
-  margin: 0;
-}
-
-.mirror-summary dt {
-  font-size: 9px;
-  letter-spacing: 0.14em;
-  opacity: 0.72;
-}
-
-.mirror-summary dd {
-  margin: 2px 0 0;
-  font-size: 20px;
-  line-height: 1.1;
-}
-
-.mirror-summary dd.mirror-lever {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.35;
-  color: #f4e6cf;
-  max-width: 390px;
-}
-
-.mirror-summary small {
-  margin-left: 3px;
-  font-size: 10px;
-  opacity: 0.75;
-}
-
-.mirror-actions {
-  position: absolute;
-  left: 50%;
-  bottom: 18px;
-  z-index: 36;
-  translate: -50% 0;
-  display: flex;
-  gap: 12px;
-  pointer-events: auto;
-  animation: mirror-flip 420ms steps(5) 600ms both;
-}
-
-.mirror-actions button {
-  font: inherit;
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  color: #f4c992;
-  background: rgb(25 16 15 / 0.9);
-  border: 2px solid #a58255;
-  padding: 8px 14px;
-  cursor: pointer;
-  box-shadow: 4px 4px 0 rgb(0 0 0 / 0.55);
-}
-
-.mirror-actions button:hover,
-.mirror-actions button:focus-visible {
-  background: #4f2d1c;
-  outline: none;
-}
-
 .mirror-sources {
   position: absolute;
   left: 50%;
-  bottom: 66px;
+  bottom: 24px;
   z-index: 38;
   translate: -50% 0;
   width: min(560px, calc(100vw - 32px));
@@ -115,6 +28,31 @@
   line-height: 1.5;
   pointer-events: auto;
   list-style: none;
+}
+
+.mirror-sources ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mirror-sources button {
+  float: right;
+  margin: 0 0 8px 12px;
+  padding: 6px 10px 5px;
+  border: 2px solid #a58255;
+  background: rgb(25 16 15 / 0.9);
+  color: #f4c992;
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+}
+
+.mirror-sources button:hover,
+.mirror-sources button:focus-visible {
+  background: #4f2d1c;
+  outline: none;
 }
 
 .mirror-sources li {
@@ -144,11 +82,4 @@
 .mirror-sources span small {
   margin-left: 8px;
   opacity: 0.72;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mirror-material,
-  .mirror-actions {
-    animation: none;
-  }
 }

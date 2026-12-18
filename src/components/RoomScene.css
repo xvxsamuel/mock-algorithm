@@ -60,6 +60,11 @@
   filter: none;
 }
 
+/* Only there to switch the feed off at the end: it takes up no room. */
+.room-phone-feed {
+  display: contents;
+}
+
 /* The pattern of dots that goes with it. The hut sets how big one is. */
 .room-phone-dots {
   position: absolute;

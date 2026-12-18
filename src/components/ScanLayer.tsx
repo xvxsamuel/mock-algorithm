@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  ROOM_MARK_ANCHORS,
-  type Anchor,
-  type ProbeData,
-  type ScanTag as ScanTagData,
+import type {
+  Anchor,
+  ProbeData,
+  RoomMarkAnchor,
+  ScanTag as ScanTagData,
 } from "../hooks/useStory";
 import {
   drawGoop,
@@ -16,7 +16,11 @@ import {
   type GoopTone,
 } from "../scene/goop";
 import ObjectProbe from "./ObjectProbe";
+import PixelIcon from "./PixelIcon";
 import ScanTag from "./ScanTag";
+
+type Rect = GoopBox;
+type Point = readonly [number, number];
 
 const EDGE = 16;
 const GAP = 28;
@@ -41,6 +45,26 @@ const SETTLE_MS = 270;
 const STAY = 900;
 /** How quickly a board follows its object when you look around (0 to 1). */
 const FOLLOW = 0.22;
+/** The goop shows on the things you can point at one after another, this
+    far apart, and each swells for this long as it does. */
+const WAKE_GAP_MS = 260;
+const WAKE_MS = 700;
+/** Where on each thing its goop sits, as a share of the way across and
+    down the part of it you can point at: on the thing, off its face. */
+const BUD: Record<RoomMarkAnchor, Point> = {
+  clock: [0.86, 0.16],
+  tally: [0.56, 0.76],
+  tv: [0.92, 0.97],
+  scale: [0.84, 0.14],
+  window: [0.9, 0.22],
+  fire: [0.88, 0.1],
+  door: [0.12, 0.2],
+  body: [0.5, 0.2],
+};
+/** The hand that leads you to a thing is this big, and its fingertip is
+    this far from its own left edge. */
+const HAND = 36;
+const HAND_TIP = 10;
 
 /** A board that stays: `anchor` is the object in the room it hangs from. */
 export type DockItem = {
@@ -50,8 +74,6 @@ export type DockItem = {
   tone?: "cyan" | "red";
 };
 
-type Rect = GoopBox;
-type Point = readonly [number, number];
 type Spot = { x: number; y: number; pick: number };
 /** How far along a board is: `grow` out of its object (0 to 1), `show` of
     the goop round it (0 to 1), and `held` milliseconds since it arrived. */
@@ -283,6 +305,8 @@ function roamSpot(
   return { x: places[pick].x, y: places[pick].y, pick };
 }
 
+const NO_ANCHORS: readonly RoomMarkAnchor[] = [];
+
 function seedOf(key: string): number {
   let seed = 7;
   for (let i = 0; i < key.length; i++) {
@@ -291,11 +315,24 @@ function seedOf(key: string): number {
   return seed / 97;
 }
 
+/** A thing in the room that what is on the phone is about. */
+export type RoomLink = { anchor: RoomMarkAnchor; tone: GoopTone };
+
 type ScanLayerProps = {
   tags: readonly ScanTagData[];
   /** Live hover/focus metric probe over a 3D room object, or null. */
   probe?: ProbeData | null;
-  booting?: boolean;
+  /** The one thing a hand leads you to point at, before you have found out
+      that you can. */
+  lead?: RoomMarkAnchor | null;
+  /** The things that show they can be pointed at: a little goop on each. */
+  awake?: readonly RoomMarkAnchor[];
+  /** The things that changed just now: their goop swells. */
+  stirring?: readonly RoomMarkAnchor[];
+  /** The goop reaches from this thing to the phone. */
+  link?: RoomLink | null;
+  /** The goop has hold of the phone itself. */
+  holdsPhone?: boolean;
   stagger?: number;
   /** How far the session has gone, 0 to 1: the goop thickens with it. */
   depth?: number;
@@ -319,7 +356,11 @@ type Leaving = { tag: ScanTagData; batch: number };
 function ScanLayer({
   tags,
   probe = null,
-  booting = false,
+  lead = null,
+  awake = NO_ANCHORS,
+  stirring = NO_ANCHORS,
+  link = null,
+  holdsPhone = false,
   stagger = 0,
   depth = 0,
   topLeft = [],
@@ -336,6 +377,7 @@ function ScanLayer({
   const docks = useRef(new Map<string, HTMLDivElement>());
   const slots = useRef(new Map<string, HTMLDivElement>());
   const probeBox = useRef<HTMLDivElement>(null);
+  const leadHand = useRef<HTMLSpanElement>(null);
 
   const [seen, setSeen] = useState<{
     tags: readonly ScanTagData[];
@@ -384,8 +426,12 @@ function ScanLayer({
   const latest = useRef({
     tags,
     leaving: seen.leaving,
-    booting,
     probe,
+    lead,
+    awake,
+    stirring,
+    link,
+    holdsPhone,
     depth,
     stagger,
     tethered,
@@ -394,8 +440,12 @@ function ScanLayer({
     latest.current = {
       tags,
       leaving: seen.leaving,
-      booting,
       probe,
+      lead,
+      awake,
+      stirring,
+      link,
+      holdsPhone,
       depth,
       stagger,
       tethered,
@@ -410,6 +460,11 @@ function ScanLayer({
     const born = new Map<string, number>();
     const left = new Map<string, number>();
     const spots = new Map<string, Spot>();
+    /** When the goop first showed on each thing you can point at. */
+    const woke = new Map<RoomMarkAnchor, number>();
+    /** The thing the goop reaches to the phone from, and the one before. */
+    let linked: RoomLink | null = null;
+    let unlinked: RoomLink | null = null;
 
     const frame = () => {
       request = requestAnimationFrame(frame);
@@ -526,6 +581,8 @@ function ScanLayer({
         tone: GoopTone,
         weight: number,
         phase: Phase,
+        // Only the tendril: the goop round the board is drawn elsewhere.
+        bare = false,
       ): Hold | null => {
         const target = rectOf(anchor);
         const from = rootOf(anchor, target, box, origin.width, origin.height);
@@ -537,6 +594,7 @@ function ScanLayer({
           from[1] < box.bottom + 8
         ) {
           // The thing is right behind the board: it holds it from there.
+          if (bare) return null;
           boards.push({
             box,
             show: Math.max(phase.grow * 0.999, phase.show),
@@ -558,7 +616,9 @@ function ScanLayer({
         tendrils.push(tendril);
         // The goop only creeps round the board once the tendril has set it
         // down.
-        boards.push({ box, show: phase.show, grip, tone, seed: seed + 1 });
+        if (!bare) {
+          boards.push({ box, show: phase.show, grip, tone, seed: seed + 1 });
+        }
         if (
           target !== null &&
           anchor !== "phone" &&
@@ -752,18 +812,104 @@ function ScanLayer({
         );
       }
 
-      // When it starts watching, it shows in everything at once.
-      if (now.booting) {
-        for (const anchor of ROOM_MARK_ANCHORS) {
-          const target = rectOf(anchor);
-          if (target === null) continue;
-          // Perched on its corner, where it does not cover it.
-          roots.push({
-            at: [target.right - 3, target.top + 3],
-            size: 0.8,
-            tone: "cyan",
-            seed: seedOf(anchor),
+      // At the end the goop has hold of the phone, and reaches to it from
+      // the thing that what is on its screen is about.
+      if (phone && !probing) {
+        if (now.holdsPhone) {
+          boards.push({
+            box: phone,
+            show: comeOf("holds phone").show,
+            grip: null,
+            tone: "plain",
+            seed: 5,
           });
+        }
+        const next = now.link;
+        if (next?.anchor !== linked?.anchor) {
+          unlinked = linked;
+          linked = next;
+        }
+        if (linked !== null) {
+          const key = `link ${linked.anchor}`;
+          tether(
+            key,
+            linked.anchor,
+            phone,
+            linked.tone,
+            0.9,
+            comeOf(key),
+            true,
+          );
+        }
+        if (unlinked !== null) {
+          const key = `link ${unlinked.anchor}`;
+          const phase = goOf(key);
+          if (phase.grow <= 0 || unlinked.anchor === linked?.anchor) {
+            unlinked = null;
+          } else {
+            tether(
+              key,
+              unlinked.anchor,
+              phone,
+              unlinked.tone,
+              0.9,
+              phase,
+              true,
+            );
+          }
+        }
+      }
+
+      // The things you can point at: a little goop sits on each, where it
+      // does not cover it. It shows on them one after another, and swells on
+      // one that has just changed.
+      const budOf = (anchor: RoomMarkAnchor, target: Rect): Point => [
+        target.left + (target.right - target.left) * BUD[anchor][0],
+        target.top + (target.bottom - target.top) * BUD[anchor][1],
+      ];
+      const inSight = (anchor: RoomMarkAnchor): Rect | null => {
+        const target = rectOf(anchor);
+        return outOfSight(target, origin.width, origin.height) ? null : target;
+      };
+      now.awake
+        .filter((anchor) => !woke.has(anchor))
+        .forEach((anchor, i) => woke.set(anchor, nowMs + i * WAKE_GAP_MS));
+      for (const anchor of woke.keys()) {
+        if (!now.awake.includes(anchor)) woke.delete(anchor);
+      }
+      const budded = new Set<RoomMarkAnchor>([...now.awake, ...now.stirring]);
+      for (const anchor of probing ? [] : budded) {
+        if (anchor === now.lead) continue;
+        const target = inSight(anchor);
+        if (target === null) continue;
+        const age = nowMs - (woke.get(anchor) ?? nowMs);
+        if (age < 0) continue;
+        const stirs = now.stirring.includes(anchor);
+        const waking = !still && woke.has(anchor) && age < WAKE_MS;
+        roots.push({
+          at: budOf(anchor, target),
+          size: stirs || waking ? 1 : 0.5,
+          tone: stirs ? "red" : waking ? "cyan" : "plain",
+          seed: seedOf(anchor),
+        });
+      }
+
+      // And a hand that leads you to the first of them.
+      const hand = leadHand.current;
+      const leadTo = now.lead === null || probing ? null : inSight(now.lead);
+      if (hand) {
+        if (leadTo === null || now.lead === null) {
+          delete hand.dataset.on;
+        } else {
+          const [x, y] = budOf(now.lead, leadTo);
+          roots.push({
+            at: [x, y],
+            size: still || Math.floor(nowMs / 450) % 2 === 0 ? 1 : 0.7,
+            tone: "cyan",
+            seed: seedOf(now.lead),
+          });
+          hand.dataset.on = "";
+          hand.style.transform = `translate(${Math.round(x - HAND_TIP)}px, ${Math.round(y + 8)}px)`;
         }
       }
 
@@ -854,6 +1000,9 @@ function ScanLayer({
         />
       ))}
       {probe && <ObjectProbe ref={probeBox} probe={probe} />}
+      <span className="scan-lead" ref={leadHand} aria-hidden="true">
+        <PixelIcon name="point" size={HAND} />
+      </span>
       {(
         [
           ["topLeft", topLeft],

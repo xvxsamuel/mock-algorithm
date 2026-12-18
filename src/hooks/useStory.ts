@@ -63,7 +63,6 @@ const LONG_BEATS: ReadonlySet<string> = new Set<BeatId>([
   "you",
   "steer",
 ]);
-const BOOT_MS = 1800;
 const CASE_MS = 6000;
 const BRIDGE_MS = 5000;
 const NEW_MS = 6000;
@@ -254,6 +253,8 @@ export type RoomState = {
   figures: number;
   locks: number;
   candle: number;
+  /** How high the stove burns, 1 to 0: it follows your attention span. */
+  fire: number;
   /** How far down its storyline the video on screen is, 0 to 1. */
   heat: number;
   /** Which of this run's case files is on the TV (0 is the first), if any. */
@@ -745,7 +746,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
       const high = risk >= 0.48 || telemetry.skipStreak >= 3;
       return {
         key: beat,
-        anchor: "door",
+        anchor: "phone",
         tone: high ? "red" : "cyan",
         icon: "exit",
         name: high ? "EXIT WARNING" : "EXIT CHECK",
@@ -934,6 +935,40 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
 /* 8 Interactive Room Object Probes                                    */
 /* ------------------------------------------------------------------ */
 
+/** How long you stayed on a video for the stove to burn at its highest. */
+const FULL_FIRE_MS = 8000;
+
+/** How high the stove burns for the attention span it has measured. */
+function fireOf(telemetry: SessionTelemetry): number {
+  if (telemetry.attentionStep === "FRAGMENTED") return 0.15;
+  return Math.min(
+    Math.max(telemetry.receipts.avgWatchMs / FULL_FIRE_MS, 0.25),
+    1,
+  );
+}
+
+/** Each flyer under the door pushes it this many steps further open. */
+const DOOR_PER_FLYER = 0.5;
+
+/** Which way the scales tip, -1 to 1: to the side you stayed on in the side
+    test, and before that half way to the winner of calm against intense. */
+function scaleOf(feed: FeedController, sidesDone: boolean): number | null {
+  const side = feed.polSide;
+  if (sidesDone && side !== null) return side === "right" ? 1 : -1;
+  const { exp1 } = feed.telemetry;
+  if (exp1.status !== "decided") return null;
+  return exp1.decision === "kept_B"
+    ? 0.5
+    : exp1.decision === "kept_A"
+      ? -0.5
+      : 0;
+}
+
+/*
+ * One idea for each thing in the room, and the thing changes with that
+ * idea's number: the board says what you can see happening to it first,
+ * then one fact from the real world.
+ */
 function buildProbes(
   feed: FeedController,
   room: RoomState,
@@ -942,7 +977,7 @@ function buildProbes(
   report: NewsReport,
 ): Record<RoomMarkAnchor, ProbeData> {
   const { telemetry } = feed;
-  const { metrics } = telemetry;
+  const { metrics, exp1 } = telemetry;
   const dayHour = 15 + 8.92 * room.darkness;
   const hh = Math.floor(dayHour) % 24;
   const mm = Math.floor((dayHour % 1) * 60);
@@ -950,6 +985,10 @@ function buildProbes(
   const redTallies = room.tallyRed.filter(Boolean).length;
   const adSales = feed.market.sales.filter((s) => s.kind === "ad");
   const hole = telemetry.rabbitHole;
+  const arms = armsOf(feed);
+  const pull = hole.sidesPull;
+  const sideMs = (s: Side) =>
+    pull[s] * LADDERS[s].rungs[0].videos[0].durationSec * 1000;
 
   return {
     clock: {
@@ -965,8 +1004,8 @@ function buildProbes(
       title: "THE STOVE",
       value: `ATTENTION SPAN: ${ATTENTION_LABEL[telemetry.attentionStep]}`,
       chart: attentionChart(feed),
-      fact: "The fire burns down as you scroll. Each bar is how long you stayed on one of your last videos.",
-      hot: telemetry.attentionStep === "FRAGMENTED" || room.candle <= 0.25,
+      fact: "The fire burns as high as your attention span. Each bar is how long you stayed on one of your last videos: skip faster and it dies down.",
+      hot: telemetry.attentionStep === "FRAGMENTED" || room.fire <= 0.3,
     },
     tally: {
       anchor: "tally",
@@ -1012,39 +1051,85 @@ function buildProbes(
                 : "With every step the news gets more extreme and the TV moves closer to you.",
           hot: metrics.p_held >= 1,
         },
-    scale: {
-      anchor: "scale",
-      title: "THE SCALES",
-      value: `€${feed.market.earned.toFixed(3)} EARNED FROM YOU`,
-      chart:
-        adSales.length > 0
-          ? { kind: "coins", sold: adSales.length, held: metrics.adHeldCount }
-          : undefined,
-      fact: "Advertisers bid for every ad you see, about €4 to €9 per 1,000 views on TikTok. What the app knows about you raises the price.",
-      hot: adSales.length >= 2 || metrics.adHeldCount >= 1,
-    },
+    scale:
+      side !== null
+        ? {
+            anchor: "scale",
+            title: "THE SCALES",
+            value: `YOU LEAN: ${LADDERS[side].rungs[0].label}`,
+            chart: versus([
+              {
+                label: SIDE_SHORT.left,
+                ms: sideMs("left"),
+                win: side === "left",
+              },
+              {
+                label: SIDE_SHORT.right,
+                ms: sideMs("right"),
+                win: side === "right",
+              },
+            ]),
+            fact: "The scales tip to whatever kept you longer. You got one video from each side, and stayed longer on this one.",
+            hot: true,
+          }
+        : exp1.status === "decided"
+          ? {
+              anchor: "scale",
+              title: "THE SCALES",
+              value:
+                exp1.decision === "kept_B"
+                  ? "INTENSE KEEPS YOU LONGER"
+                  : exp1.decision === "kept_A"
+                    ? "CALM KEEPS YOU LONGER"
+                    : "CALM OR INTENSE: A DRAW",
+              chart: versus([
+                {
+                  label: "CALM",
+                  ms: arms.a,
+                  win: exp1.decision === "kept_A",
+                },
+                {
+                  label: "INTENSE",
+                  ms: arms.b,
+                  win: exp1.decision === "kept_B",
+                },
+              ]),
+              fact: "The scales tip to whatever kept you longer. The feed tried calm videos against intense ones on you, and now shows you more of the winner.",
+              hot: exp1.decision === "kept_B",
+            }
+          : {
+              anchor: "scale",
+              title: "THE SCALES",
+              value: "WEIGHING YOU",
+              fact: "The feed tries two kinds of video on you to see which keeps you longer. The scales tip when it knows.",
+              hot: false,
+            },
     window: {
       anchor: "window",
       title: "THE WINDOW",
       value: `THE FEED KNOWS YOU ${percent(telemetry.profileConfidence)}`,
       meter: telemetry.profileConfidence,
-      fact: "Other websites also send TikTok what you do on them, even if you have no account.",
+      fact: "The camera outside turned to you on your first videos. Other websites also send TikTok what you do on them, even if you have no account.",
       hot: room.eyes || telemetry.persuadability >= 0.55,
     },
     door: {
       anchor: "door",
       title: "THE DOOR",
-      value: `${percent(telemetry.exitRisk)} CHANCE YOU LEAVE`,
-      meter: telemetry.exitRisk,
-      fact: "When you look ready to leave, the feed plays a video you are almost sure to watch.",
-      hot: telemetry.exitRisk >= 0.5 || room.locks > 0,
+      value: `€${feed.market.earned.toFixed(3)} EARNED FROM YOU`,
+      chart:
+        adSales.length > 0
+          ? { kind: "coins", sold: adSales.length, held: metrics.adHeldCount }
+          : undefined,
+      fact: "A flyer is pushed in under the door for every ad, and the door opens a little further. Advertisers pay about €4 to €9 per 1,000 ad views on TikTok; what the app knows about you raises the price.",
+      hot: adSales.length >= 2 || metrics.adHeldCount >= 1,
     },
     body: {
       anchor: "body",
       title: "YOUR HANDS",
-      value: `${telemetry.receipts.co2Grams.toFixed(1)} G OF CO2`,
-      fact: "Scrolling causes about 1 gram of CO2 a minute. Most of it comes from making the phone and from the network.",
-      hot: false,
+      value: `${percent(telemetry.exitRisk)} CHANCE YOU PUT IT DOWN`,
+      meter: telemetry.exitRisk,
+      fact: "When you look ready to put the phone down, the feed plays a video you are almost sure to watch.",
+      hot: telemetry.exitRisk >= 0.5,
     },
   };
 }
@@ -1208,16 +1293,13 @@ export function useStory(
       ? Math.floor(Math.max(now - casesSince, 0) / CASE_MS) % caseCount
       : null;
 
-  const doorT = Math.min(Math.max((arcP - 0.36) / 0.64, 0), 1);
   const steerRamp = steering
     ? Math.min(7, 2 + Math.floor(Math.max((arcP - 0.84) / 0.03, 0)))
     : 0;
   const scaleVal =
-    nextFired.sides === undefined || side === null
+    nextFired.test === undefined
       ? null
-      : side === "right"
-        ? 1
-        : -1;
+      : scaleOf(feed, nextFired.sides !== undefined);
   const hole = telemetry.rabbitHole;
   const tvStep = tvShareOf(pushHeld);
   const tvVal = tvShareOf(pushHeld, leanOf(hole), storyHeld);
@@ -1299,7 +1381,7 @@ export function useStory(
     arcProgress: arcP,
     persona: ended ? telemetry.persona.id : track.livePersona,
     tv: tvVal,
-    doorStep: ended ? 4 : 4 * doorT * doorT,
+    doorStep: ended ? 4 : Math.min(flyers.length * DOOR_PER_FLYER, 3.5),
     flyers,
     tallyRed,
     scale: scaleVal,
@@ -1307,6 +1389,7 @@ export function useStory(
     figures: steerRamp,
     locks: steerRamp,
     candle: candleOf(arcP, ended),
+    fire: ended ? 0 : fireOf(telemetry),
     heat: heatOf(feed.current.video, feed.current.source === "ad"),
     caseIndex,
     caseFile: caseIndex === null ? null : cases[caseIndex],
@@ -1336,9 +1419,6 @@ export function useStory(
     free = end;
     if (now >= start && now < end) showing = [tag];
   }
-
-  const bootAt = track.fired.tracking?.at;
-  const booting = bootAt !== undefined && now - bootAt < BOOT_MS;
 
   // Profile panel state (100% honest numbers)
   const openSlot = (beat: BeatId) => ({
@@ -1497,11 +1577,12 @@ export function useStory(
   // Climax scroll resistance on final 2 reels before black-glass death
   const scrollResistance = arcP >= 0.96 ? 0.5 : arcP >= 0.92 ? 0.72 : 1.0;
 
-  // The three tags around the room at the ending.
-  const adSales = feed.market.sales.filter((sale) => sale.kind === "ad");
+  // The rabbit hole you went down, or did not, for the ending: of the
+  // political one and your storyline's, the one you went furthest down.
   const ladder = LADDERS[side ?? "right"];
-  const finals: ScanTag[] = [
-    pushHeld >= 0
+  const storyDeeper = lead !== null && lead.held >= 2 && lead.held > pushHeld;
+  const descent: ScanTag =
+    pushHeld >= 0 && !storyDeeper
       ? {
           key: "end-push",
           anchor: "tv",
@@ -1546,42 +1627,7 @@ export function useStory(
                 : "No political videos were tried on you.",
             place: "near",
             offset: [40, -340],
-          },
-    {
-      key: "end-window",
-      anchor: "window",
-      tone: telemetry.persuadability >= 0.45 ? "red" : "cyan",
-      icon: "target",
-      name: "EASY TO PUSH",
-      value: percent(telemetry.persuadability),
-      chart: {
-        kind: "scale",
-        value: telemetry.persuadability,
-        from: "STUBBORN",
-        to: "EASY",
-      },
-      place: "near",
-      offset: [-320, -100],
-    },
-    {
-      key: "end-sold",
-      anchor: "door",
-      tone: "red",
-      icon: "coin",
-      name: "SOLD",
-      value: `€${feed.market.earned.toFixed(3)}`,
-      chart:
-        adSales.length > 0
-          ? { kind: "coins", sold: adSales.length, held: metrics.adHeldCount }
-          : undefined,
-      line:
-        adSales.length > 0
-          ? `What advertisers paid for ${countOf(adSales.length, "the one ad", "ads")} in your feed.`
-          : "No ad was shown in your session.",
-      place: "near",
-      offset: [-80, 12],
-    },
-  ];
+          };
 
   const report = reportFor(feed.history.length, profile.push, lead);
   const probes = buildProbes(feed, room, side, feed.sessionMs, report);
@@ -1602,17 +1648,15 @@ export function useStory(
     profile,
     rail,
     showing,
-    booting,
     tagsFired: queue.length,
     room,
     report,
     cases,
     bulletins: storyBulletins(lead),
-    finals,
+    descent,
     probes,
     pings: track.pings,
     scrollResistance,
-    co2: telemetry.receipts.co2Grams,
     fired: track.fired,
     resetStory,
   };

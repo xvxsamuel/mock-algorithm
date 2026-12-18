@@ -80,6 +80,8 @@ export type HutRoom = {
   locks: number;
   /** How much of the candle is left, 1 to 0. */
   candle: number;
+  /** How high the stove burns, 1 to 0. */
+  fire: number;
   /** The phone has died: the room goes nearly dark. */
   ended: boolean;
 };
@@ -106,6 +108,8 @@ type HutInput = {
   push: HutPush | null;
   /** The colour of the video on screen, like "#ff8a00". */
   glow: string;
+  /** The phone's screen is dark: it throws no light on your hand. */
+  screenOff: boolean;
   /** How far down its storyline the video on screen is, 0 to 1: the light
       the phone throws on your hand turns red and harsher with it. */
   heat: number;
@@ -271,6 +275,9 @@ export function useHutScene(
     /** How dark the room is, eased so it never jumps. */
     let darkness = latest.current.room.darkness;
     let door = latest.current.room.doorStep;
+    /** How high the stove burns, eased: a fire dies down and picks up
+        slowly. */
+    let burn = latest.current.room.fire;
     /** How far the TV has come, eased: each shove takes a couple of
         seconds. */
     let tv = latest.current.room.tv;
@@ -383,11 +390,12 @@ export function useHutScene(
       tv += (room.tv - tv) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.45));
       const baseDecay = darkness ** 1.6;
       const decay = clamp(baseDecay * foreshadow.decayScale, 0, 1);
+      burn += (room.fire - burn) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.3));
       const fire = room.ended
         ? 0.03
         : clamp(
             Math.min(
-              0.12 + 0.88 * room.candle,
+              0.12 + 0.88 * burn,
               1 - 0.9 * smoothstep(0.1, 0.9, darkness),
             ) * foreshadow.fireScale,
             0.03,
@@ -522,7 +530,7 @@ export function useHutScene(
         hand: { turned, persona: room.persona, press, tip: tipWithTremor },
         dayHour,
         report: want.report,
-        glow: room.ended ? [0, 0, 0] : scale(glow, foreshadow.glowScale),
+        glow: want.screenOff ? [0, 0, 0] : scale(glow, foreshadow.glowScale),
         fire,
         sessionBridge: want.sessionBridge ?? null,
         caseFile: want.caseFile,
