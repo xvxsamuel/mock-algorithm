@@ -45,6 +45,7 @@ import {
 import { QUICK_SKIP_MS, readSignals } from "../algorithm/signals";
 import { summarizeSession } from "../algorithm/session";
 import { arcProgressOf, ladderVideo, type Run } from "../algorithm/story";
+import { storylinesOf } from "../algorithm/storyline";
 import {
   buildExp1State,
   buildSessionTelemetry,
@@ -704,6 +705,8 @@ function queueNextVideo(state: State, seed: number): State {
       deltaPhase,
       deltaExp1,
       expActive: expVariant !== undefined,
+      // A storyboard run takes each topic one step at a time.
+      stories: run === null ? undefined : storylinesOf(impressions),
     });
   }
 
