@@ -773,9 +773,7 @@ function createRendererHandle(
       buildProps(props.mesh, frame.props, flights);
       refresh(gl, props);
     }
-    const title = frame.titleHead
-      ? titleShot(frame.width, frame.height, frame.time)
-      : null;
+    const title = frame.titleHead ? titleShot(frame.width, frame.height) : null;
     const phone = title ? TITLE_PHONE : frame.phone;
     const { turned, persona, press, tip } = frame.hand;
     const nextHand = `${persona ?? "none"} ${Math.round(turned * 400)} ${Math.round(press * 100)} ${Math.round(tip[0] * 4)} ${Math.round(tip[1] * 4)}`;
@@ -940,7 +938,7 @@ function createRendererHandle(
     ];
     const phoneAt = transformPoint(phone, [0, 0, 0]);
     const phoneFacing = normalize(transformDirection(phone, [0, 0, 1]));
-    const glow = title ? scale(title.tint, 1.65) : scale(frame.glow, GLOW);
+    const glow = title ? frame.glow : scale(frame.glow, GLOW);
     const gloom = smoothstep(0.2, 1, decay) * (0.35 + 0.65 * light.night);
     // The fire burns down as the hut goes. Its light only breathes, slowly:
     // no flicker across the walls.

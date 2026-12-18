@@ -41,6 +41,7 @@ import { buildLabel } from "../scene/anchors";
 import { leafletColor } from "../scene/hut";
 import { blendedHandVisuals, cabinForeshadowOf } from "../scene/personaStyle";
 import { localClockSeconds, stoveLight } from "../scene/time";
+import { TITLE_STILL, titleOpening } from "../scene/title";
 import type { PortraitRenderer } from "../scene/portrait";
 import type { PersonaId } from "../algorithm/reflection";
 import type { TvSessionBridge } from "../scene/tvScreen";
@@ -123,7 +124,7 @@ type HutInput = {
   title: boolean;
   /** Real startup progress, from 0 to 1. */
   onProgress: (progress: number) => void;
-  /** Called once, when the hut has been drawn (or can't be). */
+  /** Show the menu once the phone has lit the face (or WebGL is unavailable). */
   onReady: () => void;
 };
 
@@ -221,6 +222,8 @@ export function useHutScene(
     // loading bar reflects actual work.
     const headRequest = new AbortController();
     let head: ArrayBuffer | null = null;
+    let headPending = true;
+    const headDeadline = performance.now() + 4000;
     fetch(expert, { signal: headRequest.signal })
       .then((response) => (response.ok ? response.arrayBuffer() : null))
       .then((model) => {
@@ -228,11 +231,16 @@ export function useHutScene(
       })
       .catch(() => {
         /* Keep Play available offline. */
+      })
+      .finally(() => {
+        headPending = false;
       });
     let loader: HutLoader | null = null;
     let renderer: HutRenderer | null = null;
     let setupDone = false;
     let drawn = 0;
+    let titleSince: number | null = null;
+    let menuReady = false;
     let logoPaintFrames = 0;
     let settling = false;
     /** How many steps coarser than usual the hut is drawn (see
@@ -377,11 +385,15 @@ export function useHutScene(
         renderer = loader.renderer();
         if (renderer === null) {
           // No WebGL: there is nothing to wait for.
+          menuReady = true;
           reportProgress(1);
           latest.current.onReady();
         }
         return;
       }
+      // Give a slow portrait download a chance to finish before the
+      // reveal, but never block the menu indefinitely on a failed request.
+      if (renderer && headPending && now < headDeadline) return;
       const interval = (now - before) / 1000;
       const elapsed = Math.min(interval, 0.1);
       before = now;
@@ -541,6 +553,34 @@ export function useHutScene(
       ];
       const extraW = room.eyes ? foreshadow.extraWatchers : 0;
 
+      // Only count time after GPU warmup. On returning from gameplay
+      // start already illuminated, without replaying the opening.
+      if (!want.title) titleSince = null;
+      else if (drawn >= READY_AFTER && titleSince === null) {
+        titleSince =
+          now - (menuReady || calm || !head ? TITLE_STILL * 1000 : 0);
+      }
+
+      let screenGlow: Vec3;
+      if (want.title) {
+        const age = titleSince === null ? 0 : (now - titleSince) / 1000;
+        const opening = titleOpening(calm ? TITLE_STILL : age);
+        screenGlow = opening.glow;
+        if (!menuReady) {
+          canvasElement.style.opacity = opening.showMenu
+            ? ""
+            : String(opening.opacity);
+          if (opening.showMenu && drawn >= READY_AFTER) {
+            menuReady = true;
+            want.onReady();
+          }
+        }
+      } else {
+        screenGlow = want.screenOff
+          ? [0, 0, 0]
+          : scale(glow, foreshadow.glowScale);
+      }
+
       const picture: HutFrame = {
         gamma: want.gamma,
         titleHead: want.title ? head : null,
@@ -566,7 +606,7 @@ export function useHutScene(
         dayHour,
         sunset,
         report: want.report,
-        glow: want.screenOff ? [0, 0, 0] : scale(glow, foreshadow.glowScale),
+        glow: screenGlow,
         phoneMode: want.screenOff ? "glass" : room.ended ? "recap" : "feed",
         fire,
         sessionBridge: want.sessionBridge ?? null,
@@ -618,7 +658,6 @@ export function useHutScene(
             );
           }
           sizeDots();
-          latest.current.onReady();
         }
       }
     };

@@ -31,6 +31,9 @@
     rgb(0 0 0 / 0.36) 100%
   );
 }
+.room.is-loading {
+  background: black;
+}
 .room.is-loading .room-phone {
   visibility: hidden;
 }
