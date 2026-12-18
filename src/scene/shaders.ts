@@ -1782,6 +1782,8 @@ uniform float uGlitch;
 uniform float uSeverity;
 uniform float uNight;
 uniform float uTime;
+// How dark the room has got, from 0 (the sunny start) to 1 (the end).
+uniform float uDark;
 
 out vec4 outColor;
 ${SCREEN_SHARED}
@@ -1940,7 +1942,7 @@ bool solidAt(ivec2 at, ivec2 size) {
 // at the rim and thinning out towards the middle of the screen. Locked to
 // the hut's pixels, so it is drawn the way the rest of the room is.
 vec4 edgeShade(ivec2 cell, ivec2 size) {
-  float dark = clamp(max(uGrime, uNight * 0.85), 0.0, 1.0);
+  float dark = clamp(uDark, 0.0, 1.0);
   float reach = mix(SHADE_DAY, SHADE_NIGHT, dark);
   float rim = 0.0;
   for (int i = 0; i < RINGS; i++) {

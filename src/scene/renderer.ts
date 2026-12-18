@@ -1051,6 +1051,8 @@ function createRendererHandle(
     screenInputs.number("uGlitch", glitch);
     screenInputs.number("uSeverity", currentSeverity);
     screenInputs.number("uNight", light.night);
+    // The room's darkness itself (decay grows as its 1.6th power).
+    screenInputs.number("uDark", decay ** (1 / 1.6));
     screenInputs.number("uTime", frame.time);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);
