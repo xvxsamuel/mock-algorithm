@@ -30,6 +30,10 @@ import {
 const DOORS_UNTIL = 20;
 /** Until this many videos in, a clip that is rough to open with stays out. */
 const SMOOTH_START = 10;
+/** A describer names a near-copy by the last digits of its id. */
+const TWIN_ID = 6;
+/** What a near-copy of a clip already shown loses. */
+const COPY = 2;
 /** What liking a topic adds to each of its videos, on top of what the
     engagement guess makes of it. */
 const TASTE = 1.4;
@@ -338,6 +342,13 @@ export function rankNext(input: RankingInput): Ranking {
 
   const reelIdx = history.length;
   const seenIds = new Set(history.map((video) => video.id));
+  // What has been shown and what those clips are near-copies of, by the
+  // end of the id (which is how a describer names a twin).
+  const copiesSeen = new Set<string>();
+  for (const video of history) {
+    copiesSeen.add(video.id.slice(-TWIN_ID));
+    if (video.about?.twin !== undefined) copiesSeen.add(video.about.twin);
+  }
   const unseenByCat: Record<OrganicCategory, number> = {
     comedy: 0,
     animals: 0,
@@ -513,6 +524,14 @@ export function rankNext(input: RankingInput): Ranking {
         if (drop > 0.7) pFlow += 1.2 * (drop - 0.7);
         // The same trend twice running reads as a repeat.
         if (sameTrend(about, before)) pFlow += 1.2;
+      }
+      // A near-copy of something already shown reads as the feed running out.
+      if (
+        !seenIds.has(video.id) &&
+        (copiesSeen.has(video.id.slice(-TWIN_ID)) ||
+          (about?.twin !== undefined && copiesSeen.has(about.twin)))
+      ) {
+        pFlow += COPY;
       }
       if (
         organicCat !== null &&

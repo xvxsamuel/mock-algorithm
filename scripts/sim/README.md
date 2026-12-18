@@ -26,6 +26,12 @@ node scripts/sim/thirds.mjs try1                               # liking, step an
 - Results go to `D:/mock-algorithm-media/work/sim/<label>/` (set `SIM_OUT` for
   another folder). Nothing is written into the repo.
 - `--run demo` plays the 3-minute demo run instead of the exhibition run.
+- `--personas liker,hater` plays the two visitors kept out of the scorecard:
+  one who stays on everything and one who swipes everything away within a
+  second. No target fits them, so read their boards in the transcript; they
+  are where the overlay is most likely to claim something it does not know.
+- `SIM_BLIND=1` hides the clip descriptions from the engine (the visitors
+  still see them), to test a library that has none.
 - The targets are judgement calls. When one fails, read the cases behind it
   (`--worst`) before changing the engine: sometimes the target or the visitor
   model is what is wrong.

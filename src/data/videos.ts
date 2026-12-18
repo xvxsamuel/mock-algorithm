@@ -62,6 +62,8 @@ export type VideoAbout = {
   /** Not one to open a session with: small text, a poor picture, another
       language, a touchy subject. */
   rough: boolean;
+  /** The clip this is nearly a copy of (the end of its id), if it has one. */
+  twin?: string;
 };
 
 const BASE_VIDEOS: readonly Video[] = [

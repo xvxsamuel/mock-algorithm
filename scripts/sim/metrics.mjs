@@ -304,6 +304,21 @@ function digest(trace, content) {
       note("dupes", `${at(b)} same trend as the clip before`);
     }
   }
+  // A near-copy of a clip shown earlier in the session, however far back.
+  let copies = 0;
+  const shown = [];
+  for (const reel of clips) {
+    const cr = c(reel);
+    if (!cr) continue;
+    const twinOf = (x, y) =>
+      x.flags.some((f) => f === `duplicate-of:${y.id.slice(-6)}`);
+    if (shown.some((s) => s.id !== cr.id && (twinOf(cr, s) || twinOf(s, cr)))) {
+      copies += 1;
+      note("copies", `${at(reel)} near-copy of an earlier clip: ${cr.what}`);
+    }
+    shown.push(cr);
+  }
+  out.copies = copies;
   for (let i = 2; i < clips.length; i++) {
     const [x, y, z] = [clips[i - 2], clips[i - 1], clips[i]].map(c);
     if (
@@ -877,6 +892,13 @@ export function scorecard(traces, content) {
       "same trend twice in a row (per session)",
       mean(ds.map((d) => d.dupes)),
       ["<=", 0.02],
+    ),
+    metric(
+      "B9b",
+      "flow",
+      "near-copy of a clip shown earlier (per session)",
+      mean(ds.map((d) => d.copies)),
+      ["<=", 0.1],
     ),
     metric(
       "B10",

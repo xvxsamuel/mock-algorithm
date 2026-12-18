@@ -206,6 +206,9 @@ function aboutOf(row: Row): VideoAbout | undefined {
   const foreign = lang !== "en" && lang !== "none";
   const feel = clamp01(numberOf(content, "intensity") ?? 0.3);
   const mood = MOOD_TONE[textOf(content, "mood") ?? ""] ?? 0.3;
+  const twin = flags
+    .map((flag) => /^duplicate-of:(\w+)$/.exec(String(flag))?.[1])
+    .find((id) => id !== undefined);
   return {
     kind: kind.toLowerCase(),
     themes: [...themes],
@@ -216,6 +219,7 @@ function aboutOf(row: Row): VideoAbout | undefined {
     hook: clamp01(numberOf(content, "hook") ?? 0.6),
     fit: clamp01(numberOf(content, "stepFit") ?? 0.75),
     rough: foreign || flags.some((flag) => ROUGH_FLAGS.has(String(flag))),
+    ...(twin === undefined ? {} : { twin }),
   };
 }
 
