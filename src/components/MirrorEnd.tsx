@@ -85,6 +85,7 @@ function MirrorEnd({
     key: "became",
     anchor: "phone",
     tone: persona.id === "skeptic" ? "cyan" : "red",
+    icon: "user",
     name: "YOU BECAME",
     value: persona.name,
     line: persona.line,
@@ -101,6 +102,7 @@ function MirrorEnd({
       <ScanLayer
         tags={exploring ? [] : [became, ...tags].slice(0, shown)}
         probe={probe}
+        depth={1}
       />
 
       {!exploring && shown > total && (

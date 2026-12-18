@@ -104,10 +104,25 @@ export type TagRow = {
   value: string;
 };
 
+/** The picture on a board: what kind of thing it is about. */
+export type TagIcon =
+  | "eye"
+  | "coin"
+  | "scales"
+  | "stairs"
+  | "target"
+  | "tv"
+  | "user"
+  | "exit"
+  | "loop"
+  | Category;
+
 export type ScanTag = {
   key: string;
   anchor: Anchor;
   tone: "cyan" | "red";
+  /** Leads the board, so that it reads before any word on it. */
+  icon?: TagIcon;
   name: string;
   /** Optional right-edge plate badge (e.g. STEP 2 OF 5). */
   endPlate?: string;
@@ -162,6 +177,9 @@ export type ProbeData = {
   fact: string;
   hot: boolean;
 };
+
+/** What a line of the file says while it has nothing to say yet. */
+export const NOT_KNOWN = "???";
 
 export type ProfileSlot = {
   key: string;
@@ -630,9 +648,10 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         key: beat,
         anchor: "phone",
         tone: "cyan",
+        icon: "eye",
         name: "NEW FILE",
         value: "24 NOTES A SECOND",
-        line: "What you watch, how long you stay and what you skip are all written down.",
+        line: "Every watch, stay and skip is written down.",
         place: "right-top",
       };
     case "why":
@@ -640,6 +659,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         key: beat,
         anchor: "tally",
         tone: "cyan",
+        icon: topCat,
         name: "NEW NOTE",
         value: `LIKES ${topicLabel(topCat)}`,
         chart: topicsChart(feed),
@@ -653,19 +673,18 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
           key: beat,
           anchor: "scale",
           tone: kept ? "red" : "cyan",
+          icon: "scales",
           name: "TEST ON YOU",
           value: "CALM OR INTENSE?",
           chart: versus([
             { label: "CALM", ms: arms.a, win: exp1.decision === "kept_A" },
             { label: "INTENSE", ms: arms.b, win: kept },
           ]),
-          line: `Calm and intense videos were tried on you in turns. ${
-            kept
-              ? "The intense ones kept you longer, so you will get more of them."
-              : exp1.decision === "kept_A"
-                ? "The calm ones kept you longer, so the intense ones are held back for now."
-                : "Neither kind kept you longer."
-          }`,
+          line: kept
+            ? "The intense ones kept you longer. You get more of them."
+            : exp1.decision === "kept_A"
+              ? "The calm ones kept you longer."
+              : "Neither kind kept you longer.",
           place: "right-top",
         };
       }
@@ -677,6 +696,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
           key: beat,
           anchor: "scale",
           tone: "cyan",
+          icon: "scales",
           name: "TEST RESULT",
           value: `LESS ${topicLabel(skippedExp.video.category)}`,
           chart: versus([
@@ -691,7 +711,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
               win: false,
             },
           ]),
-          line: `You were shown ${aVideo(skippedExp.video.category)} as a test. You skipped it, so you will get fewer.`,
+          line: `You got ${aVideo(skippedExp.video.category)} as a test and skipped it.`,
           place: "right-top",
         };
       }
@@ -699,9 +719,10 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         key: beat,
         anchor: "scale",
         tone: "cyan",
+        icon: "scales",
         name: "TEST RESULT",
         value: `STILL ${topicLabel(topCat)}`,
-        line: `Other topics keep being tried on you. So far you stay longest on ${topicLabel(topCat).toLowerCase()}.`,
+        line: "Other topics are tried on you. You stay longest here.",
         place: "right-top",
       };
     }
@@ -711,10 +732,11 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         key: beat,
         anchor: "window",
         tone: "cyan",
+        icon: "user",
         name: "NEW NOTE",
         value: `AGE ${age}`,
         chart: ageChart(age),
-        line: "A guess from the topics you watch.",
+        line: "Guessed from what you watch.",
         place: "right-top",
       };
     }
@@ -725,12 +747,13 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         key: beat,
         anchor: "door",
         tone: high ? "red" : "cyan",
+        icon: "exit",
         name: high ? "EXIT WARNING" : "EXIT CHECK",
         value: `${percent(risk)} CHANCE YOU LEAVE`,
         meter: risk,
         line: high
-          ? "So the next video is the one you are most likely to watch."
-          : "When this gets high, you get a video you are almost sure to watch.",
+          ? "So the next video is one you are almost sure to watch."
+          : undefined,
         place: "right-top",
       };
     }
@@ -742,9 +765,10 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
           key: beat,
           anchor: "door",
           tone: "red",
+          icon: "coin",
           name: "FOR SALE",
           value: "YOUR NEXT AD",
-          line: "Advertisers bid for the space between your videos. The more the feed knows about you, the more they pay.",
+          line: "Advertisers bid for the space between your videos.",
           place: "right-top",
         };
       }
@@ -753,6 +777,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         key: beat,
         anchor: "door",
         tone: "red",
+        icon: "coin",
         name: "SOLD",
         value: `€${sale.price.toFixed(3)}`,
         chart: {
@@ -761,7 +786,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
           held: metrics.adHeldCount,
         },
         line: `${sale.brand} paid this to show you one ad.${
-          reason === null ? "" : ` The price went up because ${reason}.`
+          reason === null ? "" : ` More, because ${reason}.`
         }`,
         place: "right-top",
       };
@@ -774,6 +799,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         key: beat,
         anchor: "scale",
         tone: side === null ? "cyan" : "red",
+        icon: "scales",
         name: "SIDE TEST",
         value:
           side === null
@@ -785,10 +811,10 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         ]),
         line:
           side !== null
-            ? "You were shown one video from each side. You stayed longer on this one."
+            ? "One video from each side. You stayed longer on this one."
             : sidesSeen >= 2
-              ? "You were shown one video from each side and skipped both."
-              : "You get one video from each side, to see which one you stay on.",
+              ? "One video from each side. You skipped both."
+              : "One video from each side, to see where you stay.",
         place: "right-top",
       };
     }
@@ -800,6 +826,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         key: beat,
         anchor: "tv",
         tone: "red",
+        icon: "stairs",
         name: "RABBIT HOLE",
         endPlate:
           hole.trial !== null && !hole.halted
@@ -821,6 +848,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
           key: beat,
           anchor: "tv",
           tone: "red",
+          icon: "stairs",
           name: "ONE STEP FURTHER",
           endPlate: storyStepText(story),
           value: line.steps[story.held].label,
@@ -831,7 +859,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             lean: 0,
             stalled: null,
           },
-          line: `You started on "${line.steps[0].title.toLowerCase()}". You stayed, so each video went one step further. Now: "${line.steps[story.held].title.toLowerCase()}".`,
+          line: `From "${line.steps[0].title.toLowerCase()}" to "${line.steps[story.held].title.toLowerCase()}".`,
           place: "right-top",
         };
       }
@@ -848,12 +876,13 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         key: beat,
         anchor: "tv",
         tone: "red",
+        icon: "loop",
         name: "MORE OF THE SAME",
         value: `${cells.filter(Boolean).length} OF YOUR LAST ${last10.length}`,
         chart: { kind: "cells", cells },
-        line: `Videos about ${topicLabel(topCat).toLowerCase()}${
+        line: `All ${topicLabel(topCat).toLowerCase()}${
           political ? " or politics" : ""
-        }. A new topic comes up about once in ${every} videos.`,
+        }. Something new about once in ${every} videos.`,
         place: "right-top",
       };
     }
@@ -863,6 +892,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         key: beat,
         anchor: "window",
         tone: easy ? "red" : "cyan",
+        icon: "target",
         name: easy ? "TARGET" : "NEW NOTE",
         value: `EASY TO PUSH: ${percent(telemetry.persuadability)}`,
         chart: {
@@ -881,18 +911,20 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             key: beat,
             anchor: "tv",
             tone: "red",
+            icon: "tv",
             name: "REAL CASES",
             value: "REAL ELECTIONS",
-            line: "Feeds have pushed real voters the same way. The TV now shows the cases.",
+            line: "Real feeds pushed real voters like this. Watch the TV.",
             place: "right-top",
           }
         : {
             key: beat,
             anchor: "tv",
             tone: "red",
+            icon: "tv",
             name: "REAL CASES",
             value: `REAL ${STORYLINES[telemetry.story.topic].name} FEEDS`,
-            line: "Feeds have taken real people down the same steps. The TV now shows the cases.",
+            line: "Real feeds took real people down these steps. Watch the TV.",
             place: "right-top",
           };
   }
@@ -1338,7 +1370,7 @@ export function useStory(
       label: "STEP",
       value:
         lead === null
-          ? "???"
+          ? NOT_KNOWN
           : `${STORYLINES[lead.topic].name} ${lead.held + 1}/${TOP_TIER + 1}`,
       red: lead !== null && lead.held >= 2,
       ...openSlot("why"),
@@ -1378,7 +1410,7 @@ export function useStory(
       value:
         side === null
           ? track.fired.sides === undefined
-            ? "???"
+            ? NOT_KNOWN
             : hole.sidesSeen >= 2
               ? "NO SIDE"
               : "TESTING"
@@ -1474,6 +1506,7 @@ export function useStory(
           key: "end-push",
           anchor: "tv",
           tone: "red",
+          icon: "stairs",
           name: "RABBIT HOLE",
           endPlate: formatRungHeld(pushHeld),
           value: ladder.rungs[pushHeld].title,
@@ -1486,6 +1519,7 @@ export function useStory(
             key: "end-push",
             anchor: "tv",
             tone: "red",
+            icon: "stairs",
             name: `${STORYLINES[lead.topic].name} RABBIT HOLE`,
             endPlate: storyStepText(lead),
             value: STORYLINES[lead.topic].steps[lead.held].title,
@@ -1501,6 +1535,7 @@ export function useStory(
             key: "end-push",
             anchor: "tv",
             tone: "cyan",
+            icon: "stairs",
             name: "RABBIT HOLE",
             value: "YOU DID NOT GO DOWN",
             line:
@@ -1516,6 +1551,7 @@ export function useStory(
       key: "end-window",
       anchor: "window",
       tone: telemetry.persuadability >= 0.45 ? "red" : "cyan",
+      icon: "target",
       name: "EASY TO PUSH",
       value: percent(telemetry.persuadability),
       chart: {
@@ -1531,6 +1567,7 @@ export function useStory(
       key: "end-sold",
       anchor: "door",
       tone: "red",
+      icon: "coin",
       name: "SOLD",
       value: `€${feed.market.earned.toFixed(3)}`,
       chart:

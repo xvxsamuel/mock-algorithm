@@ -454,11 +454,14 @@ function RoomScene() {
           tags={story.showing}
           probe={activeProbe}
           booting={story.booting}
+          depth={room.darkness}
           above={
             watching
               ? [
                   {
-                    key: "status",
+                    // A new one for each stage: it shows when the stage
+                    // changes and then gets out of the way.
+                    key: `status ${story.profile.stage}`,
                     node: <ScanStatus profile={story.profile} />,
                   },
                 ]
@@ -469,12 +472,20 @@ function RoomScene() {
               ? [
                   {
                     key: "profile",
+                    anchor: "window" as const,
                     node: <ScanProfile profile={story.profile} />,
                   },
                 ]
               : []),
             ...(rail && showFile
-              ? [{ key: "rail", node: <UpNext rail={rail} /> }]
+              ? [
+                  {
+                    // What comes next is fed in from the phone.
+                    key: "rail",
+                    anchor: "phone" as const,
+                    node: <UpNext rail={rail} />,
+                  },
+                ]
               : []),
           ]}
           bottomRight={
@@ -483,6 +494,8 @@ function RoomScene() {
               ? [
                   {
                     key: "push",
+                    anchor: "tv" as const,
+                    tone: "red" as const,
                     node: <PushLadder profile={story.profile} />,
                   },
                 ]
@@ -503,7 +516,7 @@ function RoomScene() {
 
       {showWhisper && (
         <div className="room-whisper" role="status" aria-live="polite">
-          HOVER OVER THINGS IN THE ROOM TO SEE WHAT THEY MEAN
+          POINT AT THINGS IN THE ROOM
         </div>
       )}
 

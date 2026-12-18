@@ -1,27 +1,46 @@
-import type { ProfileState } from "../hooks/useStory";
+import { NOT_KNOWN, type ProfileState } from "../hooks/useStory";
 import HudWindow from "./HudWindow";
 import { Meter } from "./ScanTag";
 import ScanSlotValue from "./ScanSlotValue";
 
-/** A pixel bust: the person it is building out of you. */
-function Portrait() {
+/** The pixel bust, 12 by 13. */
+const BUST = [
+  [4, 2, 4, 4],
+  [3, 3, 6, 2],
+  [5, 6, 2, 1],
+  [2, 7, 8, 6],
+  [1, 9, 10, 4],
+] as const;
+
+/**
+ * The person it is building out of you: an outline at first, filled in
+ * from the feet up the better it knows you.
+ */
+function Portrait({ known }: { known: number }) {
+  const rects = BUST.map(([x, y, width, height]) => (
+    <rect key={`${x} ${y}`} x={x} y={y} width={width} height={height} />
+  ));
   return (
     <span className="hud-portrait" aria-hidden="true">
       <svg viewBox="0 0 12 13" shapeRendering="crispEdges">
-        <rect x="4" y="2" width="4" height="4" />
-        <rect x="3" y="3" width="6" height="2" />
-        <rect x="5" y="6" width="2" height="1" />
-        <rect x="2" y="7" width="8" height="6" />
-        <rect x="1" y="9" width="10" height="4" />
+        {rects}
+      </svg>
+      <svg
+        className="is-known"
+        viewBox="0 0 12 13"
+        shapeRendering="crispEdges"
+        style={{ clipPath: `inset(${Math.round((1 - known) * 100)}% 0 0 0)` }}
+      >
+        {rects}
       </svg>
     </span>
   );
 }
 
 /**
- * Top left: your file, as a character sheet it is filling in. Plain facts
- * in cream, the one number it acts on in red, how well it knows you in
- * cyan. Each line stays empty until a pop-up has announced it.
+ * Your file. Folded, it is the figure it is building out of you and what it
+ * has worked out so far, with no labels: a new fact lights up as it lands.
+ * Point at it and it opens into the full sheet.
  */
 function ScanProfile({ profile }: { profile: ProfileState }) {
   const slot = (key: string) => profile.slots.find((s) => s.key === key);
@@ -34,15 +53,32 @@ function ScanProfile({ profile }: { profile: ProfileState }) {
   ] as const;
   const easy = slot("persuadable");
   const sure = Math.round(profile.confidence * 100);
+  // Folded, it only shows what it has actually worked out.
+  const known = rows.flatMap(([label, line]) =>
+    line?.open && line.value !== NOT_KNOWN ? [{ label, line }] : [],
+  );
   return (
     <HudWindow
       name="YOUR FILE"
-      end={`${profile.signals.toLocaleString("en-US")} NOTES`}
+      end={`${sure}% KNOWN`}
+      expands
       label="Your file: who the feed thinks you are"
       className="hud-file"
     >
       <div className="hud-file-top">
-        <Portrait />
+        <Portrait known={profile.confidence} />
+        <ul className="hud-chips">
+          {known.map(({ label, line }) => (
+            <li
+              key={label}
+              className={line.fresh ? "is-fresh" : undefined}
+              title={label}
+            >
+              <ScanSlotValue slot={line} />
+            </li>
+          ))}
+          {known.length === 0 && <li className="is-empty">NOTHING YET</li>}
+        </ul>
         <dl className="hud-rows">
           {rows.map(([label, line]) =>
             line ? (
@@ -56,17 +92,20 @@ function ScanProfile({ profile }: { profile: ProfileState }) {
           )}
         </dl>
       </div>
-      {easy?.open && (
-        <div className="hud-stat">
-          <span>EASY TO PUSH</span>
-          <strong>{easy.value}</strong>
+      <div className="hud-more">
+        {easy?.open && (
+          <div className="hud-stat">
+            <span>EASY TO PUSH</span>
+            <strong>{easy.value}</strong>
+          </div>
+        )}
+        <div className="hud-know">
+          <span className="hud-k">
+            {profile.signals.toLocaleString("en-US")} NOTES ON YOU
+          </span>
         </div>
-      )}
-      <div className="hud-know">
-        <span className="hud-k">HOW WELL YOU ARE KNOWN</span>
-        <b>{sure}%</b>
+        <Meter value={profile.confidence} blocks={20} />
       </div>
-      <Meter value={profile.confidence} blocks={20} />
     </HudWindow>
   );
 }

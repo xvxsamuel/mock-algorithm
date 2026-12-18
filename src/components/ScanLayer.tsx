@@ -5,22 +5,59 @@ import {
   type ProbeData,
   type ScanTag as ScanTagData,
 } from "../hooks/useStory";
+import {
+  drawGoop,
+  GOOP_PIXEL,
+  tendrilTip,
+  type GoopBoard,
+  type GoopBox,
+  type GoopRoot,
+  type GoopTendril,
+  type GoopTone,
+} from "../scene/goop";
 import ObjectProbe from "./ObjectProbe";
 import ScanTag from "./ScanTag";
-
-/** All 9 room anchors (phone + 8 hoverable room objects) for the boot sweep. */
-const ALL_ANCHORS: readonly Anchor[] = ["phone", ...ROOM_MARK_ANCHORS];
 
 const EDGE = 16;
 const GAP = 28;
 const NEAR = 10;
 const PLATE = 14;
 const CORNER = 34;
-const LEAVE_MS = 360;
+/** How far a board hangs from the object it grew out of. */
+const BOARD_GAP = 58;
+/** A tendril takes this long to carry its board out of the object, the goop
+    this long to creep round the board, and both this long to go back. */
+const GROW_MS = 520;
+const HALO_MS = 420;
+const LEAVE_MS = 460;
+/** The carrying happens in this many jumps. */
+const RIDE_STEPS = 8;
+/** A board swings on its tendril as it stops: degrees, one after another. */
+const SETTLE = [-2.2, 1.4, -0.6];
+const SETTLE_MS = 270;
+/** A board stays where it was put unless another place is better by this
+    much: enough not to hop about while you look around, not so much that
+    it is left in a corner when the place beside its object is free again. */
+const STAY = 900;
+/** How quickly a board follows its object when you look around (0 to 1). */
+const FOLLOW = 0.22;
 
-export type DockItem = { key: string; node: ReactNode };
+/** A board that stays: `anchor` is the object in the room it hangs from. */
+export type DockItem = {
+  key: string;
+  node: ReactNode;
+  anchor?: Anchor;
+  tone?: "cyan" | "red";
+};
 
-type Rect = { left: number; top: number; right: number; bottom: number };
+type Rect = GoopBox;
+type Point = readonly [number, number];
+type Spot = { x: number; y: number; pick: number };
+/** How far along a board is: `grow` out of its object (0 to 1), `show` of
+    the goop round it (0 to 1), and `held` milliseconds since it arrived. */
+type Phase = { grow: number; show: number; held: number };
+/** Where a tendril has hold of a board, and where its end is right now. */
+type Hold = { grip: Point; tip: Point };
 
 function anchorRect(anchor: Anchor, origin: DOMRect): Rect | null {
   const element =
@@ -31,6 +68,10 @@ function anchorRect(anchor: Anchor, origin: DOMRect): Rect | null {
   if (element.style.visibility === "hidden") return null;
   const rect = element.getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) return null;
+  return localRect(rect, origin);
+}
+
+function localRect(rect: DOMRect, origin: DOMRect): Rect {
   return {
     left: rect.left - origin.left,
     top: rect.top - origin.top,
@@ -39,30 +80,215 @@ function anchorRect(anchor: Anchor, origin: DOMRect): Rect | null {
   };
 }
 
-function bracketsOf(r: Rect): string {
-  const l = Math.min(14, (r.right - r.left) / 3, (r.bottom - r.top) / 3);
-  return [
-    `M${r.left} ${r.top + l}V${r.top}H${r.left + l}`,
-    `M${r.right - l} ${r.top}H${r.right}V${r.top + l}`,
-    `M${r.right} ${r.bottom - l}V${r.bottom}H${r.right - l}`,
-    `M${r.left + l} ${r.bottom}H${r.left}V${r.bottom - l}`,
-  ].join("");
+function clamp(value: number, low: number, high: number): number {
+  return Math.min(Math.max(value, low), Math.max(low, high));
 }
 
-function leaderOf(box: Rect, target: Rect): string {
-  const targetMiddle = (target.left + target.right) / 2;
-  const boxMiddle = (box.left + box.right) / 2;
-  const fromRight = targetMiddle > boxMiddle;
-  const qx = fromRight ? box.right : box.left;
-  const qy = box.top + 12;
-  const px = Math.min(Math.max(qx, target.left), target.right);
-  const py = Math.min(Math.max(qy, target.top), target.bottom);
-  const dx = qx - px;
-  const dy = qy - py;
-  const d = Math.min(Math.abs(dx), Math.abs(dy));
-  const ex = px + Math.sign(dx) * d;
-  const ey = py + Math.sign(dy) * d;
-  return `M${px} ${py}L${ex} ${ey}L${qx} ${qy}`;
+/** How much of `a` lies on `b`, with some room kept round `b`. */
+function overlap(a: Rect, b: Rect, pad: number): number {
+  const w = Math.min(a.right, b.right + pad) - Math.max(a.left, b.left - pad);
+  const h = Math.min(a.bottom, b.bottom + pad) - Math.max(a.top, b.top - pad);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+/** Where on a board's edge a tendril coming from `from` takes hold. */
+function gripOf(box: Rect, from: Point): Point {
+  const cx = (box.left + box.right) / 2;
+  const cy = (box.top + box.bottom) / 2;
+  const dx = from[0] - cx;
+  const dy = from[1] - cy;
+  const halfW = (box.right - box.left) / 2;
+  const halfH = (box.bottom - box.top) / 2;
+  if (Math.abs(dx) * halfH > Math.abs(dy) * halfW) {
+    return [
+      dx > 0 ? box.right : box.left,
+      clamp(from[1], box.top + 12, box.bottom - 12),
+    ];
+  }
+  return [
+    clamp(from[0], box.left + 16, box.right - 16),
+    dy > 0 ? box.bottom : box.top,
+  ];
+}
+
+/** Whether a thing is out of the picture: behind you, or past its edge. */
+function outOfSight(
+  target: Rect | null,
+  width: number,
+  height: number,
+): boolean {
+  if (target === null) return true;
+  const x = (target.left + target.right) / 2;
+  const y = (target.top + target.bottom) / 2;
+  return x < 0 || x > width || y < 0 || y > height;
+}
+
+/** Whether a thing that is out of the picture is off to the left of it. */
+function offLeft(target: Rect | null, width: number): boolean {
+  return target !== null && (target.left + target.right) / 2 < width / 2;
+}
+
+/** Where a tendril to `box` leaves the thing it grows from. */
+function rootOf(
+  anchor: Anchor,
+  target: Rect | null,
+  box: Rect,
+  width: number,
+  height: number,
+): Point {
+  const boardX = (box.left + box.right) / 2;
+  const boardY = (box.top + box.bottom) / 2;
+  if (target !== null && anchor === "phone") {
+    const right = boardX > (target.left + target.right) / 2;
+    return [
+      right ? target.right - 4 : target.left + 4,
+      clamp(boardY, target.top + 50, target.bottom - 50),
+    ];
+  }
+  if (target === null) {
+    // Behind you: it comes in over the nearer edge of the picture.
+    return [boardX < width / 2 ? -40 : width + 40, box.top - 70];
+  }
+  if (outOfSight(target, width, height)) {
+    // Past the edge of the picture: it comes in from where the thing is.
+    return [
+      offLeft(target, width) ? -40 : width + 40,
+      clamp((target.top + target.bottom) / 2, 0, height),
+    ];
+  }
+  // Just past the edge of the thing that faces the board, so the goop comes
+  // out from behind it and does not cover it. Further out on the TV, which
+  // has a frame round its picture.
+  const edgeX = clamp(boardX, target.left, target.right);
+  const edgeY = clamp(boardY, target.top, target.bottom);
+  const far = Math.hypot(boardX - edgeX, boardY - edgeY);
+  const out = Math.min(anchor === "tv" ? 18 : 6, far);
+  return far === 0
+    ? [edgeX, edgeY]
+    : [
+        edgeX + ((boardX - edgeX) / far) * out,
+        edgeY + ((boardY - edgeY) / far) * out,
+      ];
+}
+
+/**
+ * Where a board goes: beside the object it is about, on the side away from
+ * the phone if there is room, never over the phone or another board, and
+ * not over the TV (`screen`) unless the board is about the TV.
+ * `held` is where it was put last time: it stays there unless somewhere
+ * else is clearly better.
+ */
+function roamSpot(
+  anchor: Anchor,
+  target: Rect | null,
+  phone: Rect | null,
+  keepClear: readonly Rect[],
+  screen: Rect | null,
+  w: number,
+  h: number,
+  width: number,
+  height: number,
+  held: number,
+): Spot {
+  const clampX = (x: number) => clamp(x, EDGE, width - w - EDGE);
+  const clampY = (y: number) => clamp(y, EDGE, height - h - EDGE);
+  const phoneMiddle = phone ? (phone.left + phone.right) / 2 : width / 2;
+  const gone = outOfSight(target, width, height);
+  /** Each place it could go, and how much it is liked before anything is
+      in the way (less is better; never, if it cannot go there now). */
+  const options: [x: number, y: number, liked: number][] = [];
+  if (anchor === "phone" && phone) {
+    options.push(
+      [phone.right + BOARD_GAP, phone.top + 64, 0],
+      [phone.left - w - BOARD_GAP, phone.top + 64, 400],
+    );
+  } else if (target === null || gone) {
+    for (let i = 0; i < 4; i++) options.push([0, 0, Infinity]);
+    // Past the edge of the picture: at that edge, level with it.
+    options.push(
+      target === null
+        ? [0, 0, Infinity]
+        : [
+            offLeft(target, width) ? EDGE : width - w - EDGE,
+            (target.top + target.bottom) / 2 - h / 2,
+            1400,
+          ],
+    );
+  } else {
+    const middle = (target.left + target.right) / 2;
+    const level = (target.top + target.bottom) / 2 - h * 0.3;
+    const out = middle >= phoneMiddle ? 1 : -1;
+    const beside = (side: number) =>
+      side > 0 ? target.right + BOARD_GAP : target.left - w - BOARD_GAP;
+    options.push(
+      [beside(out), level, 0],
+      [middle - w / 2 + out * 60, target.bottom + BOARD_GAP, 400],
+      [middle - w / 2 + out * 60, target.top - h - BOARD_GAP, 800],
+      [beside(-out), level, 1200],
+      [0, 0, Infinity],
+    );
+  }
+  // Somewhere to go when the thing is behind you or every place by it is
+  // taken.
+  options.push(
+    [width - w - EDGE, EDGE + 44, 1600],
+    [EDGE, height - h - EDGE - 70, 2000],
+  );
+
+  const places = options.map(([ox, oy, liked]) => {
+    const x = clampX(ox);
+    let y = clampY(oy);
+    let cost = liked;
+    // A board that stays is in the way: hang just under it or sit just on
+    // top of it instead, whichever is nearer and fits. Under it, the
+    // tendril comes out from behind that board.
+    const blocked = keepClear.filter(
+      (other) =>
+        overlap({ left: x, top: y, right: x + w, bottom: y + h }, other, 8) > 0,
+    );
+    if (blocked.length > 0) {
+      const under = Math.max(...blocked.map((other) => other.bottom)) + 10;
+      const over = Math.min(...blocked.map((other) => other.top)) - h - 10;
+      const fits = [under, over].filter(
+        (to) => to >= EDGE && to + h <= height - EDGE,
+      );
+      if (fits.length > 0) {
+        y = fits.reduce((a, b) => (Math.abs(a - y) <= Math.abs(b - y) ? a : b));
+        cost += 150;
+      }
+    }
+    const rect = { left: x, top: y, right: x + w, bottom: y + h };
+    // Being pushed along the wall by the top or bottom of the picture costs
+    // little; being pushed off its side of the object costs a lot.
+    cost += Math.abs(x - ox) * 60 + Math.abs(y - oy) * 10;
+    if (phone) cost += overlap(rect, phone, 18) * 12;
+    for (const other of keepClear) cost += overlap(rect, other, 8) * 5;
+    if (screen && anchor !== "tv") cost += overlap(rect, screen, 6) * 4;
+    if (target && !gone && anchor !== "phone") {
+      cost += overlap(rect, target, 4) * 2;
+    }
+    return { x, y, cost };
+  });
+  let pick = 0;
+  for (let i = 1; i < places.length; i++) {
+    if (places[i].cost < places[pick].cost) pick = i;
+  }
+  if (
+    held >= 0 &&
+    held < places.length &&
+    places[held].cost <= places[pick].cost + STAY
+  ) {
+    pick = held;
+  }
+  return { x: places[pick].x, y: places[pick].y, pick };
+}
+
+function seedOf(key: string): number {
+  let seed = 7;
+  for (let i = 0; i < key.length; i++) {
+    seed = (seed * 31 + key.charCodeAt(i)) % 9973;
+  }
+  return seed / 97;
 }
 
 type ScanLayerProps = {
@@ -71,6 +297,8 @@ type ScanLayerProps = {
   probe?: ProbeData | null;
   booting?: boolean;
   stagger?: number;
+  /** How far the session has gone, 0 to 1: the goop thickens with it. */
+  depth?: number;
   topLeft?: readonly DockItem[];
   topRight?: readonly DockItem[];
   bottomLeft?: readonly DockItem[];
@@ -80,21 +308,20 @@ type ScanLayerProps = {
   className?: string;
 };
 
-type Dock = "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
-
 type Leaving = { tag: ScanTagData; batch: number };
 
-function dockOf(tag: ScanTagData): Dock | null {
-  if (tag.place === "right-top") return "topRight";
-  if (tag.place === "left-low") return "bottomLeft";
-  return null;
-}
-
+/**
+ * Everything the feed tells you, laid over the room. Each board hangs from
+ * the object it is about, on a tendril that grows out of that object and
+ * pulls the board back in when it has been read. Boards that stay (your
+ * file, the rabbit hole) sit in the corners round the phone.
+ */
 function ScanLayer({
   tags,
   probe = null,
   booting = false,
   stagger = 0,
+  depth = 0,
   topLeft = [],
   topRight = [],
   bottomLeft = [],
@@ -104,13 +331,11 @@ function ScanLayer({
   className,
 }: ScanLayerProps) {
   const root = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
   const boxes = useRef(new Map<string, HTMLDivElement>());
-  const lines = useRef(new Map<string, SVGPathElement>());
-  const marks = useRef(new Map<string, SVGPathElement>());
   const docks = useRef(new Map<string, HTMLDivElement>());
+  const slots = useRef(new Map<string, HTMLDivElement>());
   const probeBox = useRef<HTMLDivElement>(null);
-  const probeLine = useRef<SVGPathElement>(null);
-  const latest = useRef({ tags, booting, probe });
 
   const [seen, setSeen] = useState<{
     tags: readonly ScanTagData[];
@@ -122,7 +347,7 @@ function ScanLayer({
     const keys = new Set(tags.map((tag) => tag.key));
     const batch = seen.batch + 1;
     const gone = seen.tags
-      .filter((tag) => !keys.has(tag.key) && dockOf(tag) !== null)
+      .filter((tag) => !keys.has(tag.key))
       .map((tag) => ({ tag, batch }));
     setSeen({
       tags,
@@ -148,158 +373,59 @@ function ScanLayer({
     return () => window.clearTimeout(timer);
   }, [batch]);
 
+  const tethered = [
+    ...topLeft,
+    ...topRight,
+    ...bottomLeft,
+    ...bottomRight,
+    ...above,
+    ...below,
+  ].filter((item) => item.anchor !== undefined);
+  const latest = useRef({
+    tags,
+    leaving: seen.leaving,
+    booting,
+    probe,
+    depth,
+    stagger,
+    tethered,
+  });
   useEffect(() => {
-    latest.current = { tags, booting, probe };
+    latest.current = {
+      tags,
+      leaving: seen.leaving,
+      booting,
+      probe,
+      depth,
+      stagger,
+      tethered,
+    };
   });
 
   useEffect(() => {
     let request = 0;
+    let drawn = "";
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    /** When each tendril started to grow, and when it started to let go. */
+    const born = new Map<string, number>();
+    const left = new Map<string, number>();
+    const spots = new Map<string, Spot>();
+
     const frame = () => {
       request = requestAnimationFrame(frame);
       const layer = root.current;
       if (layer === null) return;
       const origin = layer.getBoundingClientRect();
-      const { tags: now, booting: sweep, probe: activeProbe } = latest.current;
+      const nowMs = performance.now();
+      const now = latest.current;
       const rects = new Map<Anchor, Rect | null>();
       const rectOf = (anchor: Anchor) => {
         if (!rects.has(anchor)) rects.set(anchor, anchorRect(anchor, origin));
         return rects.get(anchor) ?? null;
       };
-
-      for (const tag of now) {
-        const box = boxes.current.get(tag.key);
-        const line = lines.current.get(tag.key);
-        const target = rectOf(tag.anchor);
-        if (!box || !line) continue;
-        if (tag.place === "near") {
-          box.style.visibility = target === null ? "hidden" : "";
-        }
-        if (tag.place === "near" && target !== null) {
-          const [ox, oy] = tag.offset ?? [40, 40];
-          const cx = (target.left + target.right) / 2 + ox;
-          const cy = (target.top + target.bottom) / 2 + oy;
-          const w = box.offsetWidth;
-          const h = box.offsetHeight;
-          const x = Math.min(Math.max(cx, EDGE), origin.width - w - EDGE);
-          const y = Math.min(
-            Math.max(cy, EDGE + PLATE),
-            origin.height - h - EDGE,
-          );
-          box.style.left = `${x.toFixed(0)}px`;
-          box.style.top = `${y.toFixed(0)}px`;
-        }
-        if (target === null) {
-          line.setAttribute("d", "");
-          continue;
-        }
-        const r = box.getBoundingClientRect();
-        line.setAttribute(
-          "d",
-          leaderOf(
-            {
-              left: r.left - origin.left,
-              top: r.top - origin.top,
-              right: r.right - origin.left,
-              bottom: r.bottom - origin.top,
-            },
-            target,
-          ),
-        );
-      }
-
       const phone = rectOf("phone");
 
-      // Position hovered ObjectProbe cleanly beside its target without overlapping the phone
-      const pBox = probeBox.current;
-      const pLine = probeLine.current;
-      if (activeProbe && pBox && pLine) {
-        const target = rectOf(activeProbe.anchor);
-        if (target === null) {
-          pBox.style.visibility = "hidden";
-          pLine.setAttribute("d", "");
-        } else {
-          pBox.style.visibility = "visible";
-          const w = pBox.offsetWidth || 312;
-          const h = pBox.offsetHeight || 220;
-          const clampX = (vx: number) =>
-            Math.min(Math.max(vx, EDGE), origin.width - w - EDGE);
-          const clampY = (vy: number) =>
-            Math.min(Math.max(vy, EDGE + PLATE), origin.height - h - EDGE);
-          const overlaps = (a: Rect, b: Rect, pad = 10) =>
-            a.left < b.right + pad &&
-            a.right > b.left - pad &&
-            a.top < b.bottom + pad &&
-            a.bottom > b.top - pad;
-
-          const targetMidX = (target.left + target.right) / 2;
-          const phoneMidX = phone
-            ? (phone.left + phone.right) / 2
-            : origin.width / 2;
-          const rightOfPhone = targetMidX >= phoneMidX;
-
-          const candidates: readonly [number, number][] = rightOfPhone
-            ? [
-                [target.right + 18, target.top - 8],
-                [origin.width - w - EDGE, target.bottom + 18],
-                [origin.width - w - EDGE, target.top - h - 18],
-                [target.left - w - 18, target.top - 8],
-              ]
-            : [
-                [target.left - w - 18, target.top - 8],
-                [EDGE, target.bottom + 18],
-                [EDGE, target.top - h - 18],
-                [target.right + 18, target.top - 8],
-              ];
-
-          let chosenX = clampX(rightOfPhone ? origin.width - w - EDGE : EDGE);
-          let chosenY = clampY(target.top - 8);
-          for (const [cx, cy] of candidates) {
-            const x = clampX(cx);
-            const y = clampY(cy);
-            const boxRect: Rect = {
-              left: x,
-              top: y,
-              right: x + w,
-              bottom: y + h,
-            };
-            const hitsPhone = phone !== null && overlaps(boxRect, phone, 14);
-            const hitsTarget = overlaps(boxRect, target, 6);
-            if (!hitsPhone && !hitsTarget) {
-              chosenX = x;
-              chosenY = y;
-              break;
-            }
-          }
-
-          pBox.style.left = `${chosenX.toFixed(0)}px`;
-          pBox.style.top = `${chosenY.toFixed(0)}px`;
-          pLine.setAttribute(
-            "d",
-            leaderOf(
-              {
-                left: chosenX,
-                top: chosenY,
-                right: chosenX + w,
-                bottom: chosenY + h,
-              },
-              target,
-            ),
-          );
-        }
-      } else if (pLine) {
-        pLine.setAttribute("d", "");
-      }
-
-      const wanted = new Set<Anchor>(now.map((tag) => tag.anchor));
-      if (activeProbe) wanted.add(activeProbe.anchor);
-      if (sweep) for (const anchor of ALL_ANCHORS) wanted.add(anchor);
-      for (const [anchor, path] of marks.current) {
-        const target = wanted.has(anchor as Anchor)
-          ? rectOf(anchor as Anchor)
-          : null;
-        path.setAttribute("d", target === null ? "" : bracketsOf(target));
-      }
-
+      // The boards that stay, in their corners round the phone.
       if (phone) {
         const place = (name: string, x: number, y: number) => {
           const element = docks.current.get(name);
@@ -343,42 +469,365 @@ function ScanLayer({
           Math.min(phone.bottom + NEAR, origin.height - down.h - EDGE),
         );
       }
+
+      const keepClear: Rect[] = [];
+      for (const element of docks.current.values()) {
+        if (element.childElementCount === 0) continue;
+        const rect = element.getBoundingClientRect();
+        if (rect.width < 4 || rect.height < 4) continue;
+        keepClear.push(localRect(rect, origin));
+      }
+
+      const tendrils: GoopTendril[] = [];
+      const boards: GoopBoard[] = [];
+      const roots: GoopRoot[] = [];
+      const alive = new Set<string>();
+      const jumps = (grow: number) =>
+        Math.round(grow * RIDE_STEPS) / RIDE_STEPS;
+      const comeOf = (key: string, delay = 0): Phase => {
+        alive.add(key);
+        left.delete(key);
+        if (still) return { grow: 1, show: 1, held: SETTLE_MS };
+        let at = born.get(key);
+        if (at === undefined) {
+          at = nowMs + delay;
+          born.set(key, at);
+        }
+        const age = nowMs - at;
+        // It lunges out, and slows as it gets to you.
+        const t = clamp(age / GROW_MS, 0, 1);
+        return {
+          grow: jumps(1 - (1 - t) ** 3),
+          show: clamp((age - GROW_MS) / HALO_MS, 0, 1),
+          held: age - GROW_MS,
+        };
+      };
+      const goOf = (key: string): Phase => {
+        alive.add(key);
+        if (still) return { grow: 0, show: 0, held: SETTLE_MS };
+        let at = left.get(key);
+        if (at === undefined) {
+          at = nowMs;
+          left.set(key, at);
+        }
+        // The goop lets go of the edges first, then it is snatched back.
+        const t = clamp((nowMs - at) / LEAVE_MS, 0, 1);
+        const back = clamp((t - 0.3) / 0.7, 0, 1);
+        return {
+          grow: jumps(1 - back * back),
+          show: 1 - clamp(t / 0.3, 0, 1),
+          held: SETTLE_MS,
+        };
+      };
+      const tether = (
+        key: string,
+        anchor: Anchor,
+        box: Rect,
+        tone: GoopTone,
+        weight: number,
+        phase: Phase,
+      ): Hold | null => {
+        const target = rectOf(anchor);
+        const from = rootOf(anchor, target, box, origin.width, origin.height);
+        const seed = seedOf(key);
+        if (
+          from[0] > box.left - 8 &&
+          from[0] < box.right + 8 &&
+          from[1] > box.top - 8 &&
+          from[1] < box.bottom + 8
+        ) {
+          // The thing is right behind the board: it holds it from there.
+          boards.push({
+            box,
+            show: Math.max(phase.grow * 0.999, phase.show),
+            grip: null,
+            tone,
+            seed: seed + 1,
+          });
+          return null;
+        }
+        const grip = gripOf(box, from);
+        const tendril = {
+          from,
+          to: grip,
+          grow: phase.grow,
+          tone,
+          weight,
+          seed,
+        };
+        tendrils.push(tendril);
+        // The goop only creeps round the board once the tendril has set it
+        // down.
+        boards.push({ box, show: phase.show, grip, tone, seed: seed + 1 });
+        if (
+          target !== null &&
+          anchor !== "phone" &&
+          !outOfSight(target, origin.width, origin.height)
+        ) {
+          // Smaller on small things, so they can still be seen.
+          const small = Math.min(
+            target.right - target.left,
+            target.bottom - target.top,
+          );
+          roots.push({
+            at: from,
+            size: Math.min(phase.grow * 3, 1) * clamp(small / 110, 0.5, 1),
+            tone,
+            seed,
+          });
+        }
+        return { grip, tip: tendrilTip(tendril, nowMs / 1000, still) };
+      };
+      /** Puts a board where its tendril has carried it so far. */
+      const ride = (
+        element: HTMLElement,
+        x: number,
+        y: number,
+        hold: Hold | null,
+        phase: Phase,
+      ) => {
+        element.style.left = `${x}px`;
+        element.style.top = `${y}px`;
+        if (phase.grow <= 0) {
+          delete element.dataset.out;
+          unseen.add(element);
+          return;
+        }
+        element.dataset.out = "";
+        if (hold === null) {
+          element.style.transform = "";
+          return;
+        }
+        element.style.transformOrigin = `${Math.round(hold.grip[0] - x)}px ${Math.round(hold.grip[1] - y)}px`;
+        if (phase.grow < 1) {
+          const dx = Math.round(hold.tip[0] - hold.grip[0]);
+          const dy = Math.round(hold.tip[1] - hold.grip[1]);
+          const scale = 0.22 + 0.78 * phase.grow;
+          element.style.transform = `translate(${dx}px, ${dy}px) scale(${scale.toFixed(3)})`;
+          return;
+        }
+        const swing =
+          phase.held >= 0 && phase.held < SETTLE_MS
+            ? SETTLE[Math.floor((phase.held / SETTLE_MS) * SETTLE.length)]
+            : 0;
+        element.style.transform = swing === 0 ? "" : `rotate(${swing}deg)`;
+      };
+      /** Boards that are still inside their object. */
+      const unseen = new Set<Element>();
+      /** Looking at one object: only its goop shows. */
+      const probing = now.probe !== null;
+
+      // Boards that come and go: beside the object they are about.
+      const coming = now.tags.map((tag, i) => ({ tag, gone: false, i }));
+      const going = now.leaving.map(({ tag }) => ({ tag, gone: true, i: 0 }));
+      for (const { tag, gone, i } of [...coming, ...going]) {
+        const box = boxes.current.get(tag.key);
+        if (!box) continue;
+        const target = rectOf(tag.anchor);
+        const w = box.offsetWidth;
+        const h = box.offsetHeight;
+        let spot = spots.get(tag.key);
+        if (!gone) {
+          let want: Spot;
+          if (tag.place === "near") {
+            if (target === null) {
+              box.style.visibility = "hidden";
+              continue;
+            }
+            const [ox, oy] = tag.offset ?? [40, 40];
+            want = {
+              x: clamp(
+                (target.left + target.right) / 2 + ox,
+                EDGE,
+                origin.width - w - EDGE,
+              ),
+              y: clamp(
+                (target.top + target.bottom) / 2 + oy,
+                EDGE + PLATE,
+                origin.height - h - EDGE,
+              ),
+              pick: 0,
+            };
+          } else {
+            want = roamSpot(
+              tag.anchor,
+              target,
+              phone,
+              keepClear,
+              rectOf("tv"),
+              w,
+              h,
+              origin.width,
+              origin.height,
+              spot?.pick ?? -1,
+            );
+          }
+          box.style.visibility = "";
+          if (spot === undefined || still) {
+            spot = want;
+          } else {
+            spot = {
+              x: spot.x + (want.x - spot.x) * FOLLOW,
+              y: spot.y + (want.y - spot.y) * FOLLOW,
+              pick: want.pick,
+            };
+          }
+          spots.set(tag.key, spot);
+        }
+        if (spot === undefined) continue;
+        const x = Math.round(spot.x);
+        const y = Math.round(spot.y);
+        const phase = gone ? goOf(tag.key) : comeOf(tag.key, i * now.stagger);
+        if (probing) {
+          ride(box, x, y, null, phase);
+          continue;
+        }
+        const hold = tether(
+          tag.key,
+          tag.anchor,
+          { left: x, top: y, right: x + w, bottom: y + h },
+          tag.tone,
+          1,
+          phase,
+        );
+        ride(box, x, y, hold, phase);
+      }
+      for (const key of spots.keys()) if (!alive.has(key)) spots.delete(key);
+
+      // The board for the object under the pointer: beside it, clear of the
+      // phone.
+      const pBox = probeBox.current;
+      if (now.probe && pBox) {
+        const target = rectOf(now.probe.anchor);
+        if (target === null) {
+          pBox.style.visibility = "hidden";
+        } else {
+          pBox.style.visibility = "visible";
+          const w = pBox.offsetWidth || 312;
+          const h = pBox.offsetHeight || 220;
+          const spot = roamSpot(
+            now.probe.anchor,
+            target,
+            phone,
+            [],
+            rectOf("tv"),
+            w,
+            h,
+            origin.width,
+            origin.height,
+            -1,
+          );
+          const x = Math.round(spot.x);
+          const y = Math.round(spot.y);
+          const key = `probe ${now.probe.anchor}`;
+          const phase = comeOf(key);
+          const hold = tether(
+            key,
+            now.probe.anchor,
+            { left: x, top: y, right: x + w, bottom: y + h },
+            now.probe.hot ? "red" : "cyan",
+            0.9,
+            phase,
+          );
+          ride(pBox, x, y, hold, phase);
+        }
+      }
+
+      // The boards that stay hang from their object as well.
+      for (const item of probing ? [] : now.tethered) {
+        const board = slots.current.get(item.key)?.querySelector(".hud-win");
+        if (!(board instanceof HTMLElement) || item.anchor === undefined) {
+          continue;
+        }
+        const rect = board.getBoundingClientRect();
+        if (rect.width < 4 || rect.height < 4) continue;
+        const key = `dock ${item.key}`;
+        tether(
+          key,
+          item.anchor,
+          localRect(rect, origin),
+          item.tone ?? "plain",
+          0.8,
+          comeOf(key),
+        );
+      }
+
+      // When it starts watching, it shows in everything at once.
+      if (now.booting) {
+        for (const anchor of ROOM_MARK_ANCHORS) {
+          const target = rectOf(anchor);
+          if (target === null) continue;
+          // Perched on its corner, where it does not cover it.
+          roots.push({
+            at: [target.right - 3, target.top + 3],
+            size: 0.8,
+            tone: "cyan",
+            seed: seedOf(anchor),
+          });
+        }
+      }
+
+      for (const key of born.keys()) if (!alive.has(key)) born.delete(key);
+      for (const key of left.keys()) if (!alive.has(key)) left.delete(key);
+
+      // Every board there is: tendrils pass behind them.
+      const solids: Rect[] = [];
+      const shown = probing
+        ? layer.querySelectorAll(".object-probe .hud-win")
+        : layer.querySelectorAll(".hud-win");
+      for (const element of shown) {
+        if (unseen.has(element)) continue;
+        if (element.parentElement && unseen.has(element.parentElement))
+          continue;
+        const rect = element.getBoundingClientRect();
+        if (rect.width < 4 || rect.height < 4) continue;
+        solids.push(localRect(rect, origin));
+      }
+
+      const surface = canvas.current;
+      const ctx = surface?.getContext("2d");
+      if (!surface || !ctx) return;
+      const cw = Math.ceil(origin.width / GOOP_PIXEL);
+      const ch = Math.ceil(origin.height / GOOP_PIXEL);
+      // Only when something moved or it is time for its next step.
+      const state = [
+        cw,
+        ch,
+        still ? 0 : Math.floor(nowMs / 100),
+        ...tendrils.flatMap((t) => [...t.from, ...t.to, t.grow * 50]),
+        ...roots.flatMap((r) => [...r.at, r.size * 20]),
+        ...boards.flatMap((b) => [
+          b.box.left,
+          b.box.top,
+          b.box.right,
+          b.show * 30,
+        ]),
+        ...solids.flatMap((b) => [b.left, b.top, b.right, b.bottom]),
+      ]
+        .map((n) => Math.round(n))
+        .join(",");
+      if (state === drawn) return;
+      drawn = state;
+      if (surface.width !== cw || surface.height !== ch) {
+        surface.width = cw;
+        surface.height = ch;
+        surface.style.width = `${cw * GOOP_PIXEL}px`;
+        surface.style.height = `${ch * GOOP_PIXEL}px`;
+      }
+      drawGoop(ctx, cw, ch, {
+        time: nowMs / 1000,
+        tendrils,
+        boards,
+        roots,
+        keepOut: phone,
+        solids,
+        depth: now.depth,
+        still,
+      });
     };
     request = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(request);
   }, []);
-
-  const docked = (side: Dock) => [
-    ...tags
-      .filter((tag) => dockOf(tag) === side)
-      .map((tag) => (
-        <div key={tag.key} className="scan-slot">
-          <div>
-            <ScanTag
-              tag={tag}
-              ref={(element) => {
-                if (element) boxes.current.set(tag.key, element);
-                else boxes.current.delete(tag.key);
-              }}
-            />
-          </div>
-        </div>
-      )),
-    ...seen.leaving
-      .filter((item) => dockOf(item.tag) === side)
-      .map((item) => (
-        <div key={`gone-${item.tag.key}`} className="scan-slot is-leaving">
-          <div>
-            <ScanTag tag={item.tag} />
-          </div>
-        </div>
-      )),
-  ];
-
-  const red = new Set<Anchor>(
-    tags.filter((t) => t.tone === "red").map((t) => t.anchor),
-  );
-  if (probe?.hot) red.add(probe.anchor);
 
   return (
     <div
@@ -387,58 +836,34 @@ function ScanLayer({
         .join(" ")}
       ref={root}
     >
-      <svg className="scan-lines" aria-hidden="true">
-        {ALL_ANCHORS.map((anchor) => (
-          <path
-            key={anchor}
-            className={red.has(anchor) ? "scan-mark is-red" : "scan-mark"}
-            ref={(element) => {
-              if (element) marks.current.set(anchor, element);
-              else marks.current.delete(anchor);
-            }}
-          />
-        ))}
-        {tags.map((tag, i) => (
-          <path
-            key={tag.key}
-            className={tag.tone === "red" ? "scan-line is-red" : "scan-line"}
-            style={{ animationDelay: `${i * stagger}ms` }}
-            ref={(element) => {
-              if (element) lines.current.set(tag.key, element);
-              else lines.current.delete(tag.key);
-            }}
-          />
-        ))}
-        <path
-          className={probe?.hot ? "scan-line is-red" : "scan-line"}
-          ref={probeLine}
+      <canvas className="scan-goop" ref={canvas} aria-hidden="true" />
+      {/* One list, so a board that is let go is the same one that hung
+          there, and only folds away. */}
+      {[
+        ...tags.map((tag) => ({ tag, gone: false })),
+        ...seen.leaving.map(({ tag }) => ({ tag, gone: true })),
+      ].map(({ tag, gone }) => (
+        <ScanTag
+          key={tag.key}
+          tag={tag}
+          className={gone ? `is-${tag.place} is-leaving` : `is-${tag.place}`}
+          ref={(element) => {
+            if (element) boxes.current.set(tag.key, element);
+            else boxes.current.delete(tag.key);
+          }}
         />
-      </svg>
-      {tags.map((tag, i) =>
-        dockOf(tag) === null ? (
-          <ScanTag
-            key={tag.key}
-            tag={tag}
-            className={`is-${tag.place}`}
-            style={{ animationDelay: `${i * stagger}ms` }}
-            ref={(element) => {
-              if (element) boxes.current.set(tag.key, element);
-              else boxes.current.delete(tag.key);
-            }}
-          />
-        ) : null,
-      )}
+      ))}
       {probe && <ObjectProbe ref={probeBox} probe={probe} />}
       {(
         [
-          ["topLeft", null, topLeft],
-          ["bottomLeft", "bottomLeft", bottomLeft],
-          ["topRight", "topRight", topRight],
-          ["bottomRight", null, bottomRight],
-          ["above", null, above],
-          ["below", null, below],
+          ["topLeft", topLeft],
+          ["bottomLeft", bottomLeft],
+          ["topRight", topRight],
+          ["bottomRight", bottomRight],
+          ["above", above],
+          ["below", below],
         ] as const
-      ).map(([name, tagsHere, items]) => (
+      ).map(([name, items]) => (
         <div
           key={name}
           className={`scan-dock is-${name}`}
@@ -447,9 +872,15 @@ function ScanLayer({
             else docks.current.delete(name);
           }}
         >
-          {tagsHere && docked(tagsHere)}
           {items.map((item) => (
-            <div key={item.key} className="scan-slot">
+            <div
+              key={item.key}
+              className="scan-slot"
+              ref={(element) => {
+                if (element) slots.current.set(item.key, element);
+                else slots.current.delete(item.key);
+              }}
+            >
               <div>{item.node}</div>
             </div>
           ))}
