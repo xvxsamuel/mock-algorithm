@@ -46,7 +46,6 @@ const ScanTag = forwardRef<HTMLDivElement, ScanTagProps>(function ScanTag(
       role="status"
       aria-label={`${tag.name}: ${tag.value}`}
     >
-      <i className="hud-nails" aria-hidden="true" />
       <div className="scan-head">
         {tag.icon && (
           <span className="scan-icon">

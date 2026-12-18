@@ -10,6 +10,7 @@ import {
   buildTv,
   type PropsState,
 } from "./hut";
+import { createLandscape, sunsetTint } from "./landscape";
 import {
   EAVE,
   EYE,
@@ -100,6 +101,7 @@ const FAR = 6000;
 /** The way to the sun: up and far to the left, out through the window. Its
     light crosses the hut in front of the couch and lands on the rug. */
 const BEAM_FROM = normalize([-0.82, 0.72, -0.58]);
+const LOW_BEAM = normalize([-0.74, 0.29, -0.58]);
 /** How strong the screen's light is. By day you do not notice it. */
 const GLOW = 0.55;
 /** The fire in the stove: where its light comes from, and its colour. */
@@ -161,12 +163,15 @@ export type HutFrame = {
   phone: Mat4;
   props: PropsState;
   hand: HandState;
-  /** Smoothly eased hour driving daylight & sky, separate from crisp per-reel clock hands. */
+  /** Smoothly eased hour driving daylight & sky, independent of local time. */
   dayHour: number;
+  /** The sun's descent from the title through the end of the session. */
+  sunset: number;
   /** The broadcast on the CRT TV. */
   report: NewsReport;
   /** The colour of the light from the phone's screen. */
   glow: Vec3;
+  phoneMode: "feed" | "glass" | "recap";
   /** How the fire burns: 1 normal, 0 out. */
   fire: number;
   /** Opening bridge card on MirrorEnd ("YOUR SESSION USED N OF 4 TACTICS"). */
@@ -284,7 +289,7 @@ type PendingProgram = {
  * Starts compiling and linking a program without querying status, so drivers
  * with KHR_parallel_shader_compile can do the heavy work off the main thread.
  */
-function startProgram(
+export function startProgram(
   gl: WebGL2RenderingContext,
   vertexSource: string,
   fragmentSource: string,
@@ -317,7 +322,7 @@ function deletePendingProgram(
   gl.deleteProgram(pending.program);
 }
 
-function finishProgram(
+export function finishProgram(
   gl: WebGL2RenderingContext,
   pending: PendingProgram,
 ): WebGLProgram | null {
@@ -636,6 +641,28 @@ function createRendererHandle(
     tvTexture,
     tvQuad: tvLocalQuad,
   } = resources;
+  // Reuse the title's sky, mountains and lake through the window.
+  const landscape = gl.createTexture();
+  const paintLandscape = createLandscape();
+  let painted = false;
+  if (landscape) {
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, landscape);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.RGBA,
+      1,
+      1,
+      0,
+      gl.RGBA,
+      gl.UNSIGNED_BYTE,
+      null,
+    );
+    gl.activeTexture(gl.TEXTURE0);
+  }
   const depthInputs = inputsOf(gl, depthProgram);
   const painters = hutPrograms.map((program) => ({
     program,
@@ -702,7 +729,7 @@ function createRendererHandle(
       if (target === null) return;
     }
 
-    const { decay, hour, tally, leaflets } = frame.props;
+    const { decay, clockSeconds, tally, leaflets } = frame.props;
     // New leaflets fly in one after another; the ones there when the hut
     // first opens, and all of them while it holds still, are already down.
     if (leafletsSeen < 0 || frame.time === 0) {
@@ -723,7 +750,7 @@ function createRendererHandle(
     const p = frame.props;
     const nextProps = [
       tally.map((red) => (red ? 1 : 0)).join(""),
-      Math.floor(hour * 60),
+      clockSeconds,
       Math.round(decay * 250),
       Math.round(p.doorStep * 90),
       Math.round(p.candle * 60),
@@ -818,8 +845,33 @@ function createRendererHandle(
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
 
-    const day = daylightAt(frame.dayHour);
-    const light = day;
+    const light = daylightAt(frame.dayHour);
+    const painting = landscape && paintLandscape(frame.sunset);
+    if (painting) {
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, landscape);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        painting,
+      );
+      painted = true;
+    }
+    const belowRidge = smoothstep(0.42, 0.77, frame.sunset);
+    const beamFrom = normalize(
+      mix(BEAM_FROM, LOW_BEAM, smoothstep(0, 0.72, frame.sunset)),
+    );
+    // The amber shaft turns peach with the sky. Leave moonlight alone.
+    const coral =
+      sunsetTint(frame.sunset) * (1 - belowRidge) * (1 - light.night);
+    const [red, green, blue] = light.beam;
+    const beam = scale(
+      [red, green * (1 - 0.32 * coral), blue * (1 + 0.12 * coral)],
+      1 - 0.8 * belowRidge * (1 - light.night),
+    );
     const dt =
       lastFrameTime < 0 ? 0 : clamp(frame.time - lastFrameTime, 0, 0.1);
     lastFrameTime = frame.time;
@@ -861,7 +913,7 @@ function createRendererHandle(
     const tvLight = currentTvLight;
     // With no light coming through the window there is none in the air
     // either, and no steps are taken through it.
-    const beamLit = light.beam.some((part) => part > 0);
+    const beamLit = beam.some((part) => part > 0);
     const windowAt: Vec3 = [
       (WINDOW.x0 + WINDOW.x1) / 2,
       (WINDOW.y0 + WINDOW.y1) / 2,
@@ -884,6 +936,8 @@ function createRendererHandle(
     const describe = (painter: (typeof painters)[number]): void => {
       const { inputs } = painter;
       inputs.int("uTvScreen", 1);
+      inputs.int("uLandscape", 2);
+      inputs.int("uPainted", painted ? 1 : 0);
       inputs.vector("uTvAt", tvAt);
       inputs.vector("uTvFacing", tvFace);
       gl.uniform3fv(painter.casterMinAt, casterMin);
@@ -898,8 +952,8 @@ function createRendererHandle(
       inputs.number("uDecay", decay);
       inputs.vector("uAmbient", light.ambient);
       inputs.vector("uSkyLight", light.skyLight);
-      inputs.vector("uBeam", light.beam);
-      inputs.vector("uBeamFrom", BEAM_FROM);
+      inputs.vector("uBeam", beam);
+      inputs.vector("uBeamFrom", beamFrom);
       inputs.four("uWindow", WINDOW.x0, WINDOW.y0, WINDOW.x1, WINDOW.y1);
       inputs.vector("uWindowAt", windowAt);
       inputs.vector("uSkyTop", light.skyTop);
@@ -1002,7 +1056,9 @@ function createRendererHandle(
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, target.texture);
     const gone = smoothstep(0.15, 1, decay);
-    const mono = smoothstep(0.3, 1, decay) * 0.34;
+    const mono =
+      smoothstep(0.08, 1, frame.sunset) * 0.21 +
+      smoothstep(0.3, 1, decay) * 0.34;
     const tick = Math.floor(frame.time * 5) % 1000;
     inkInputs.int("uScene", 0);
     // Enough shades that light and shadow fall off in small steps, not in
@@ -1048,6 +1104,10 @@ function createRendererHandle(
     screenInputs.number("uGrime", gone);
     screenInputs.number("uTick", tick);
     screenInputs.number("uScan", 0.09);
+    screenInputs.int(
+      "uPhoneMode",
+      { feed: 0, glass: 1, recap: 2 }[frame.phoneMode],
+    );
     screenInputs.number("uGlitch", glitch);
     screenInputs.number("uSeverity", currentSeverity);
     screenInputs.number("uNight", light.night);
@@ -1074,6 +1134,8 @@ function createRendererHandle(
       deleteLayer(gl, layer);
     }
     gl.deleteVertexArray(nothing);
+
+    gl.deleteTexture(landscape);
     gl.deleteTexture(tvTexture);
     if (target !== null) deleteTarget(gl, target);
     gl.deleteProgram(depthProgram);

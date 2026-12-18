@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 import {
   ARM,
   EYE,
@@ -39,7 +39,8 @@ import {
 import { buildLabel } from "../scene/anchors";
 import { leafletColor } from "../scene/hut";
 import { blendedHandVisuals, cabinForeshadowOf } from "../scene/personaStyle";
-import { clockAtDayHour } from "../scene/time";
+import { localClockSeconds, stoveLight } from "../scene/time";
+import type { PortraitRenderer } from "../scene/portrait";
 import type { PersonaId } from "../algorithm/reflection";
 import type { TvSessionBridge } from "../scene/tvScreen";
 import type { CaseFile } from "../data/politics";
@@ -82,7 +83,6 @@ export type HutRoom = {
   candle: number;
   /** How high the stove burns, 1 to 0. */
   fire: number;
-  /** The phone has died: the room goes nearly dark. */
   ended: boolean;
 };
 
@@ -117,6 +117,8 @@ type HutInput = {
   aside: boolean;
   /** Whether the loading screen's logo has decoded and is ready to paint. */
   logoReady: boolean;
+  /** Where the sun was when the visitor picked up the phone. */
+  initialSunset: number;
   /** Real startup progress, from 0 to 1. */
   onProgress: (progress: number) => void;
   /** Called once, when the hut has been drawn (or can't be). */
@@ -187,8 +189,9 @@ export function useHutScene(
   scrolled: RefObject<number>,
   input: HutInput,
   anchors?: RefObject<HTMLElement | null>,
-): void {
+) {
   const latest = useRef(input);
+  const portrait = useRef<PortraitRenderer | null>(null);
   useEffect(() => {
     latest.current = input;
   });
@@ -274,6 +277,7 @@ export function useHutScene(
     let shift: number | null = null;
     /** How dark the room is, eased so it never jumps. */
     let darkness = latest.current.room.darkness;
+    let progress = latest.current.room.arcProgress;
     let door = latest.current.room.doorStep;
     /** How high the stove burns, eased: a fire dies down and picks up
         slowly. */
@@ -357,7 +361,8 @@ export function useHutScene(
         }
         return;
       }
-      const elapsed = Math.min((now - before) / 1000, 0.1);
+      const interval = (now - before) / 1000;
+      const elapsed = Math.min(interval, 0.1);
       before = now;
       const want = latest.current;
       const calm = still.matches;
@@ -373,17 +378,18 @@ export function useHutScene(
           ? wantShift
           : shift + (wantShift - shift) * (1 - Math.exp(-elapsed * EASE));
 
-      // Progression is strictly driven by reel pulls, never wall-clock time.
-      // Clock hands and wall notches step per reel, while daylight and room
-      // withering glide imperceptibly slowly toward the reel count so there
-      // is never a visible pop or flash as you scroll—and stopping freezes all.
+      // Only the wall clock runs in real time. Daylight follows the session.
       const room = want.room;
       const foreshadow = cabinForeshadowOf(room.persona);
-      const wantDark = room.ended ? 1 : room.darkness;
       const driftEase = calm
         ? 1
-        : 1 - Math.exp(-elapsed * (room.ended ? 1.6 : 0.25));
-      darkness += (wantDark - darkness) * driftEase;
+        : 1 - Math.exp(-(room.ended ? interval * 1.6 : elapsed * 0.25));
+      darkness += (room.darkness - darkness) * driftEase;
+      // The sun follows time and pulls, even when the outcome gets gentler.
+      const target = room.ended ? 1 : room.arcProgress;
+      // Only a new run resets progress. Don't play a sunrise on restart.
+      progress = target < progress ? target : lerp(progress, target, driftEase);
+      const sunset = lerp(want.initialSunset, 1, smoothstep(0, 1, progress));
       door +=
         (room.doorStep - door) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.35));
       // Slow on purpose: the TV creeps in over a few seconds, never jumps.
@@ -391,17 +397,10 @@ export function useHutScene(
       const baseDecay = darkness ** 1.6;
       const decay = clamp(baseDecay * foreshadow.decayScale, 0, 1);
       burn += (room.fire - burn) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.3));
-      const fire = room.ended
-        ? 0.03
-        : clamp(
-            Math.min(
-              0.12 + 0.88 * burn,
-              1 - 0.9 * smoothstep(0.1, 0.9, darkness),
-            ) * foreshadow.fireScale,
-            0.03,
-            1,
-          );
-      const turned = room.ended ? 1 : smoothstep(0.3, 0.95, room.arcProgress);
+      const fire = stoveLight(burn, darkness, foreshadow.fireScale);
+      const turned =
+        smoothstep(0.3, 0.95, room.arcProgress) *
+        smoothstep(0.24, 0.82, darkness);
       const handVis = blendedHandVisuals(room.persona, turned);
       const dayHour = lerp(15, 23.92, darkness);
 
@@ -516,7 +515,7 @@ export function useHutScene(
         phone: held,
         props: {
           decay,
-          hour: clockAtDayHour(dayHour),
+          clockSeconds: localClockSeconds(new Date()),
           tally: room.tallyRed,
           leaflets: room.flyers.map(leafletColor),
           doorStep: door,
@@ -529,8 +528,10 @@ export function useHutScene(
         },
         hand: { turned, persona: room.persona, press, tip: tipWithTremor },
         dayHour,
+        sunset,
         report: want.report,
         glow: want.screenOff ? [0, 0, 0] : scale(glow, foreshadow.glowScale),
+        phoneMode: want.screenOff ? "glass" : room.ended ? "recap" : "feed",
         fire,
         sessionBridge: want.sessionBridge ?? null,
         caseFile: want.caseFile,
@@ -541,6 +542,7 @@ export function useHutScene(
         coarser,
       };
       renderer?.draw(picture);
+      portrait.current?.draw(beat, dayHour, fire);
 
       // The scan tags' marks on things in the room: put where the
       // hut has them, at the size they are at that distance.
@@ -594,6 +596,9 @@ export function useHutScene(
       renderer?.dispose();
     };
   }, [stage, canvas, phone, panel, scrolled, anchors]);
+  return useCallback((renderer: PortraitRenderer | null) => {
+    portrait.current = renderer;
+  }, []);
 }
 
 /** `by` of the way from one point on the glass to another. */

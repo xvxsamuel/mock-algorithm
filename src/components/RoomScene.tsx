@@ -16,10 +16,12 @@ import {
 } from "../algorithm/story";
 import { CATEGORY_COLORS } from "../data/categories";
 import { LADDERS } from "../data/politics";
+import { PORTRAITS } from "../data/portraits";
 import { gainOf, getVolume, setVolume, unlockSound } from "../hooks/sound";
 import { useFeed } from "../hooks/useFeed";
 import { useHutScene, type Look } from "../hooks/useHutScene";
 import { useMediaLibrary } from "../hooks/useMediaLibrary";
+import { usePortraitPreview } from "../hooks/usePortrait";
 import {
   ROOM_MARK_ANCHORS,
   useStory,
@@ -57,7 +59,7 @@ const KIOSK_RESET_MS = 90_000;
     again once you have pointed at something yourself. */
 const LEAD_MS = 14_000;
 const MAX_LEADS = 3;
-/** The goop on a thing swells for this long when the thing has changed. */
+/** How long the marker highlights a change in the room. */
 const STIR_MS = 1600;
 /** When your file, then the signal ticks, join the HUD after tracking starts. */
 const HUD_FILE_MS = 2000;
@@ -156,12 +158,14 @@ function RoomScene() {
   const realMedia = library.attached > 0;
   const shades = realMedia ? REAL_SHADES : SHADES;
   const feed = useFeed(run, library);
+  const preview = usePortraitPreview();
 
   // Two-stage entry: WebGL compiles first, then PICK UP PHONE unlocks audio & starts feed.
   const [logoReady, setLogoReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(0);
   const [sceneLoaded, setSceneLoaded] = useState(false);
   const [entered, setEntered] = useState(false);
+  const [initialSunset, setInitialSunset] = useState(0);
   const [sessionId, setSessionId] = useState(0);
 
   // Hover/focus inspection of the 8 3D hut objects + 20 s anti-deadlock pause cap.
@@ -214,7 +218,10 @@ function RoomScene() {
     look,
     focus: hoveredAnchor,
   });
-  const { room } = story;
+  const room =
+    feed.ended && preview
+      ? { ...story.room, ...preview, arcProgress: 1 }
+      : story.room;
   // The phone has died and shows your face: dark glass until you swipe.
   const glass = feed.ended && (shown === null || shown.index === 0);
   const pulls = feed.history.length;
@@ -230,10 +237,12 @@ function RoomScene() {
   // Where the feed itself stood when it was last scrolled.
   const feedAt = useRef(0);
 
-  const handleStart = useCallback(() => {
+  function handleStart(sunset: number) {
+    setInitialSunset(sunset);
     unlockSound();
     setEntered(true);
-  }, []);
+    if (preview) feed.end();
+  }
 
   const handleInspect = useCallback((anchor: RoomMarkAnchor | null) => {
     setHoveredAnchor(anchor);
@@ -251,6 +260,7 @@ function RoomScene() {
   const handleRestart = useCallback(() => {
     resetFeed();
     resetStory();
+    setInitialSunset(0);
     scrolled.current = 0;
     feedAt.current = 0;
     setCue(NO_CUE);
@@ -315,7 +325,7 @@ function RoomScene() {
   const caseNumber = room.caseIndex === null ? 0 : room.caseIndex + 1;
   const { report } = story;
 
-  useHutScene(
+  const setPortraitRenderer = useHutScene(
     stage,
     canvas,
     phone,
@@ -341,6 +351,7 @@ function RoomScene() {
       heat: feed.ended ? 0 : room.heat,
       aside: false,
       logoReady,
+      initialSunset,
       onProgress: setLoadProgress,
       onReady: () => {
         setLoadProgress(1);
@@ -403,7 +414,13 @@ function RoomScene() {
     sleepiness: feed.telemetry.tranceIndex,
     persuadability: feed.telemetry.persuadability,
     bubble: feed.telemetry.topTopic,
-    persona: feed.telemetry.persona,
+    persona: preview
+      ? {
+          ...feed.telemetry.persona,
+          id: preview.persona,
+          name: PORTRAITS[preview.persona].name,
+        }
+      : feed.telemetry.persona,
   };
   // Nothing on screen until it starts watching you; the profile comes
   // first, and how it picks the next video once it has learned something.
@@ -425,9 +442,7 @@ function RoomScene() {
   const showFile = sinceTracking >= HUD_FILE_MS;
   const showTicks = sinceTracking >= HUD_TICKS_MS;
 
-  // Nothing says the room can be pointed at. When the first board has gone
-  // back into the thing it came from, a hand leads you to that one thing.
-  // Point at anything once and the rest show that they answer too.
+  // After the first reading, point out that the room can be inspected.
   const boardOn = feed.ended ? null : (story.showing.at(0)?.anchor ?? null);
   if (cue.last !== boardOn) {
     const left = cue.last;
@@ -459,6 +474,7 @@ function RoomScene() {
   const classes = ["room"];
   if (!entered) classes.push("is-loading");
   if (dragging) classes.push("is-dragging");
+  if (menuOpen) classes.push("is-in-menu");
   if (feed.ended) classes.push("is-ended");
 
   return (
@@ -473,6 +489,7 @@ function RoomScene() {
           : `${feed.telemetry.story.topic} ${feed.telemetry.story.held}`
       }
       style={{
+        ["--scan-eye" as string]: `url("${import.meta.env.BASE_URL}eye.svg")`,
         ["--room-light" as string]: (1 - room.darkness * 0.72).toFixed(3),
       }}
     >
@@ -502,10 +519,14 @@ function RoomScene() {
           <section
             className={[
               "room-phone-body",
-              // Where the filter is slow, the screen is only toned.
-              SLOW_FILTERS ? "is-plain" : realMedia ? "is-real" : "",
-              // Dark glass with your face in it is glass, not a screen.
-              glass ? "is-glass" : "",
+              // The ending uses the portrait and cabin shaders directly.
+              feed.ended
+                ? "is-ending"
+                : SLOW_FILTERS
+                  ? "is-plain"
+                  : realMedia
+                    ? "is-real"
+                    : "",
             ]
               .filter(Boolean)
               .join(" ")}
@@ -536,18 +557,24 @@ function RoomScene() {
                 colour up by less than one shade, and the filter below then
                 rounds it down to a whole one. Not in Safari (see
                 SLOW_FILTERS), and not on the dark glass. */}
-            {!SLOW_FILTERS && !glass && (
+            {!SLOW_FILTERS && !feed.ended && (
               <div
                 className="room-phone-dots"
                 style={{ backgroundImage: DOTS, opacity: 1 / shades }}
               />
             )}
-            {feed.ended && <ReflectionFace state={reflection} />}
+            {feed.ended && (
+              <ReflectionFace
+                state={reflection}
+                onRenderer={setPortraitRenderer}
+              />
+            )}
             {feed.ended && (
               <PhoneRecap
                 feed={feed}
-                story={story}
-                paused={hoveredAnchor !== null || sources}
+                persona={reflection.persona.id}
+                preview={preview !== null}
+                paused={preview !== null || hoveredAnchor !== null || sources}
                 onShown={setShown}
                 onScrolled={(cards) => {
                   // The thumb swipes these as it swiped the videos.
@@ -609,7 +636,6 @@ function RoomScene() {
           lead={lead}
           awake={hasInspectedOnce ? ROOM_MARK_ANCHORS : NOTHING}
           stirring={stirring}
-          depth={room.darkness}
           above={
             watching
               ? [
@@ -622,12 +648,11 @@ function RoomScene() {
                 ]
               : []
           }
-          topLeft={[
+          bottomLeft={[
             ...(showFile
               ? [
                   {
                     key: "profile",
-                    anchor: "window" as const,
                     node: <ScanProfile profile={story.profile} />,
                   },
                 ]
@@ -635,9 +660,7 @@ function RoomScene() {
             ...(rail && showFile
               ? [
                   {
-                    // What comes next is fed in from the phone.
                     key: "rail",
-                    anchor: "phone" as const,
                     node: <UpNext rail={rail} />,
                   },
                 ]
@@ -649,8 +672,6 @@ function RoomScene() {
               ? [
                   {
                     key: "push",
-                    anchor: "tv" as const,
-                    tone: "red" as const,
                     node: <PushLadder profile={story.profile} />,
                   },
                 ]
@@ -679,11 +700,6 @@ function RoomScene() {
       {feed.ended && (
         <MirrorEnd
           probe={activeProbe}
-          link={
-            shown === null || shown.anchor === null
-              ? null
-              : { anchor: shown.anchor, tone: shown.tone }
-          }
           cases={story.cases}
           bulletins={story.bulletins}
           sources={sources}

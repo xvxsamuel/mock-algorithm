@@ -227,6 +227,8 @@ uniform vec4 uWindow;
 uniform vec3 uWindowAt;
 uniform vec3 uSkyTop;
 uniform vec3 uSkyLow;
+uniform sampler2D uLandscape;
+uniform bool uPainted;
 uniform float uNight;
 uniform float uLand;
 // The phone's screen: where it is, which way it faces, the light it gives.
@@ -913,45 +915,21 @@ float webAt(vec2 uv, vec3 meta) {
   return max(max(spoke * 0.95, ring * 0.8), hubDust * 0.62);
 }
 
-// What you see through the window. Nothing in it moves: it is only lit
-// differently as the day goes.
+// The same lake seen from inside the cabin. The sky and water keep the
+// sunset palette at dusk and lose their warm light as the room goes dark.
 vec3 skyColor(vec2 uv) {
-  float up = clamp((uv.y - 0.22) / 0.78, 0.0, 1.0);
-  vec3 color = mix(uSkyLow, uSkyTop, pow(up, 0.6));
-
-  float cloud = smoothstep(0.5, 0.78, fbm(vec2(uv.x * 2.6, uv.y * 8.0) + 4.0)) *
-    smoothstep(0.3, 0.5, uv.y);
-  vec3 cloudColor = mix(uSkyLow * 1.1 + 0.05, vec3(1.0), (1.0 - uNight) * uLand * 0.85);
-  color = mix(color, cloudColor, cloud * 0.8);
-
-  vec2 grid = uv * 46.0;
-  vec2 cell = floor(grid);
-  vec2 inCell = fract(grid) - 0.5 - (vec2(hash12(cell + 7.0), hash12(cell + 19.0)) - 0.5) * 0.6;
-  float star = step(0.9, hash12(cell)) * (1.0 - smoothstep(0.05, 0.16, length(inCell)));
-  color += star * uNight * (1.0 - cloud) * up;
-  float moon = 1.0 - smoothstep(0.036, 0.042, length(uv - vec2(0.6, 0.74)));
-  color = mix(color, vec3(0.93, 0.94, 0.86), moon * uNight);
-
-  // Two rows of hills, the near one with pines on it.
-  float far = 0.285 + 0.03 * sin(uv.x * 7.0 + 1.0) + 0.02 * noise(vec2(uv.x * 9.0, 2.0));
-  vec3 farColor = mix(vec3(0.4, 0.6, 0.42), uSkyLow, 0.4) * uLand;
-  color = mix(color, farColor, 1.0 - smoothstep(far - 0.003, far + 0.003, uv.y));
-  float trunk = uv.x * 30.0;
-  float pine = max(0.5 - 2.0 * abs(fract(trunk) - 0.5), 0.0) *
-    step(0.4, hash12(vec2(floor(trunk), 3.0))) * (0.05 + 0.05 * hash12(vec2(floor(trunk), 5.0)));
-  float near = 0.215 + 0.03 * sin(uv.x * 4.3 + 4.0) + 0.02 * noise(vec2(uv.x * 14.0, 7.0)) + pine;
-  vec3 nearColor = vec3(0.2, 0.42, 0.22) * uLand;
-  color = mix(color, nearColor, 1.0 - smoothstep(near - 0.003, near + 0.003, uv.y));
-
-  // Distant surveillance mast on the far ridge, blinking red as night deepens.
-  if (uDecay > 0.28) {
-    float mast = step(abs(uv.x - 0.27), 0.004) * step(0.27, uv.y) * step(uv.y, 0.47);
-    color = mix(color, vec3(0.05, 0.06, 0.09), mast * 0.85);
-    float beacon = 1.0 - smoothstep(0.008, 0.017, length(uv - vec2(0.27, 0.475)));
-    float blink = mix(0.45, 1.0, 0.5 + 0.5 * sin(uTime * 1.2));
-    color += vec3(1.5, 0.14, 0.12) * beacon * blink * smoothstep(0.28, 0.65, uDecay);
-  }
-  return color;
+  vec3 sky = mix(uSkyLow, uSkyTop, smoothstep(0.28, 1.0, uv.y));
+  if (!uPainted) return sky;
+  vec2 texel = vec2(236.0, 271.0) + uv * vec2(240.0,-240.0);
+  vec3 paint = texture(uLandscape, texel / vec2(800.0,360.0)).rgb;
+  float brightness = dot(paint,vec3(0.3,0.6,0.1));
+  float light = smoothstep(0.09,0.5,brightness);
+  vec3 day = paint * vec3(0.94,0.96,1.02) + sky * (0.07+0.14*light);
+  vec3 dusk = mix(paint,day,smoothstep(0.3,1.0,uLand));
+  vec3 night = vec3(0.28,0.39,0.68) * brightness * (0.34 + 1.8*uSkyTop.b);
+  // Stars show through above the tree line.
+  night += smoothstep(0.62,0.86,brightness) * step(0.75,uv.y) * 0.6;
+  return mix(dusk,night,smoothstep(0.1,1.0,uNight));
 }
 
 // --- Light ---
@@ -1206,7 +1184,7 @@ float roundedBox(vec2 p, vec2 size, float radius) {
 
 // The colour of this spot, lit, and how solid it is.
 vec4 surface() {
-  if (IS_SKY) return vec4(skyColor(squares(vExtra, vec2(128.0))), 1.0);
+  if (IS_SKY) return vec4(skyColor(vExtra), 1.0);
   if (IS_DARK) return vec4(0.0, 0.0, 0.0, 1.0);
   if (IS_TV) {
     vec2 uv = vec2(vExtra.x, 1.0 - vExtra.y);
@@ -1388,7 +1366,11 @@ void main() {
   vec3 lit = seen.rgb;
   // The panes are see-through: the light in the air is on what is behind.
   if (!IS_GLASS && !IS_TV) {
-    if (uShaftSteps > 0) lit += uBeam * shaftTo(vWorld) * uHaze;
+    if (uShaftSteps > 0) {
+      // Keep mountain silhouettes and the camera legible behind the bright pane.
+      float throughWindow = vWorld.z < uWindowAt.z - 40.0 ? 0.26 : 1.0;
+      lit += uBeam * shaftTo(vWorld) * uHaze * throughWindow;
+    }
     // Faint dusty phosphor haze hanging in front of the CRT as night falls.
     // It hangs still: anything in it that moved made the dots of the dark
     // walls behind it flicker.
@@ -1463,7 +1445,7 @@ void main() {
 /** What both of the programs below need: a "random" number for a place, the
     classic 4x4 pattern (which dots turn on first as a shade gets lighter),
     and how bright a colour is. */
-const SCREEN_SHARED = `
+export const SCREEN_SHARED = `
 float hash12(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -1777,6 +1759,7 @@ uniform float uGrime;
 uniform float uTick;
 // How dark the line under each row of pixels is.
 uniform float uScan;
+uniform int uPhoneMode; // 0 feed, 1 reflection, 2 recap
 // Dynamic mood inputs driven by broadcast cuts, news bleakness, and time of day.
 uniform float uGlitch;
 uniform float uSeverity;
@@ -1924,15 +1907,13 @@ vec3 renderTvGlass(vec2 sceneSize) {
   return clamp(shown, 0.0, 1.0);
 }
 
-// How far the room's dark reaches into the phone's screen, in the hut's
-// pixels: a thin lip by day, a fifth of the way in by the end. The screen is
-// the only light left, and the dark closes in on it from the edges.
-const float SHADE_DAY = 4.0;
-const float SHADE_NIGHT = 22.0;
+// Maximum reach of the inner shadow in hut pixels.
+const float SHADE_DAY = 2.0;
+const float SHADE_NIGHT = 11.0;
 // The rings it looks out along for the screen's edge: every pixel near it,
 // then wider steps, since further in the dots are sparse anyway.
-const int RINGS = 10;
-const float RING[RINGS] = float[RINGS](1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 11.0, 14.0, 18.0, 22.0);
+const int RINGS = 7;
+const float RING[RINGS] = float[RINGS](1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 11.0);
 
 bool solidAt(ivec2 at, ivec2 size) {
   return texelFetch(uInked, clamp(at, ivec2(0), size - 1), 0).a >= 0.25;
@@ -1942,8 +1923,10 @@ bool solidAt(ivec2 at, ivec2 size) {
 // at the rim and thinning out towards the middle of the screen. Locked to
 // the hut's pixels, so it is drawn the way the rest of the room is.
 vec4 edgeShade(ivec2 cell, ivec2 size) {
+  if (uPhoneMode == 1) return vec4(0.0); // Portrait glass has its own shading.
+  bool recap = uPhoneMode == 2;
   float dark = clamp(uDark, 0.0, 1.0);
-  float reach = mix(SHADE_DAY, SHADE_NIGHT, dark);
+  float reach = mix(SHADE_DAY, recap ? 6.0 : SHADE_NIGHT, dark);
   float rim = 0.0;
   for (int i = 0; i < RINGS; i++) {
     float d = RING[i];
@@ -1962,13 +1945,22 @@ vec4 edgeShade(ivec2 cell, ivec2 size) {
   if (rim > 0.0) {
     float near = 1.0 - (rim - 0.5) / reach;
     float cover = pow(near, 1.5) * mix(0.75, 1.0, dark);
-    if (pattern(cell) < cover) return vec4(uInk * 0.7, 1.0);
+    if (pattern(cell) < cover) {
+      float alpha = recap ? 0.4 : 1.0;
+      return vec4(uInk * 0.7 * alpha, alpha);
+    }
   }
   // The room's dark line under each row of its pixels runs on over the
   // screen, so the phone sits in the same picture as the rest.
   float row = mod(gl_FragCoord.y, uCell);
-  if (uCell >= 2.0 && row < 1.0) return vec4(0.0, 0.0, 0.0, uScan);
-  return vec4(0.0);
+  float scan = uCell >= 2.0 && row < 1.0 ? uScan : 0.0;
+  if (recap) {
+    // Keep the text legible while the cabin shifts from firelight to night.
+    vec3 tint = mix(vec3(0.22, 0.13, 0.07), uInk, uNight);
+    float veil = 0.045 + 0.065 * dark + 0.055 * pattern(cell);
+    return vec4(tint * veil, veil + scan);
+  }
+  return vec4(0.0, 0.0, 0.0, scan);
 }
 
 void main() {

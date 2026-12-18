@@ -10,6 +10,7 @@ import {
 import type { Video } from "../data/videos";
 import { GRAMS_PER_MINUTE } from "../data/world";
 import type { PersonaId } from "./reflection";
+import type { SessionTelemetry } from "./telemetry";
 
 /*
  * Canonical Hybrid Arc Engine ("It's For You").
@@ -195,26 +196,30 @@ export function sideOf(watch: WatchOf): Side | null {
   return a >= b ? "left" : "right";
 }
 
-/**
- * How dark the hut is, 0 (a sunny afternoon) to 1 (one candle left).
- * Driven smoothly by arcProgress, the political step you hold (`pushHeld`,
- * -1 to 4) and how deep you are in your own topic (`storyHeld`, -1 to 3).
- * The deep end of an ordinary topic darkens the hut too, though less than
- * the political ladder: its last step counts like the third political one.
- */
 export function darknessOf(
   arcProgress: number,
-  pushHeld: number,
-  storyHeld = -1,
+  {
+    metrics,
+    story,
+    exp1,
+    persuadability,
+  }: Pick<SessionTelemetry, "metrics" | "story" | "exp1" | "persuadability">,
 ): number {
   const through = clamp01(arcProgress);
-  const floor = 0.42 * through ** 1.5;
-  const depth = Math.max(
-    Math.max(pushHeld, 0) / 4,
-    storyHeld >= 2 ? 0.3 * (storyHeld - 1) : 0,
+  const dusk = 0.34 * through ** 1.5;
+  const political = clamp01((metrics.p_held + 1) / 5);
+  const heated = clamp01((metrics.h_watch - 0.2) / 0.4);
+  const topic = story && !story.stalled ? story.held / 3 : 0;
+  const resistance = Math.max(metrics.k_ni, story?.stalled ? 0.5 : 0);
+  const pressure = clamp01(
+    0.42 * political +
+      0.21 * heated +
+      0.13 * topic +
+      0.14 * persuadability +
+      (exp1.decision === "kept_B" ? 0.04 : 0) -
+      0.16 * resistance,
   );
-  const pushed = 0.5 * depth ** 1.25;
-  return Math.min(floor + pushed * Math.min(through * 1.4, 1), 1);
+  return clamp01(dusk + pressure * through);
 }
 
 /** How far the TV has come towards you after each push step held. */

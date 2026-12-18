@@ -2078,13 +2078,13 @@ export function buildHut(mesh: Mesh): void {
   addBox(mesh, [cx - 9, y0, -D - 24], [cx + 9, y1, -D - 10], TRIM);
   addBox(mesh, [x0, cy - 9, -D - 24], [x1, cy + 9, -D - 10], TRIM);
 
-  // Outside backdrop far behind the window.
+  // Match the projected window at the backdrop depth, with a little bleed.
   addQuad(
     mesh,
-    [-1250, 180, -1500],
-    [150, 180, -1500],
-    [150, 1080, -1500],
-    [-1250, 1080, -1500],
+    [-1100, 250, -1500],
+    [-480, 250, -1500],
+    [-480, 870, -1500],
+    [-1100, 870, -1500],
     { color: WHITE, material: MATERIAL.sky },
     true,
   );
@@ -2634,8 +2634,8 @@ export function buildGlass(mesh: Mesh): void {
 export type PropsState = {
   /** How far gone the hut is, 0 to 1. */
   decay: number;
-  /** The hour on the hut's clock: 14.5 is half past two. */
-  hour: number;
+  /** Whole seconds since local midnight. */
+  clockSeconds: number;
   /** One mark on the wall per video seen. */
   tally: readonly boolean[];
   /** A flyer inside the door for each ad or piece of propaganda. */
@@ -2644,7 +2644,7 @@ export type PropsState = {
   doorStep: number;
   /** The scale on the window desk: -1 left pan down, 1 right, null none. */
   scale: number | null;
-  /** Two pale eyes in the window. */
+  /** Faint glints beyond the glass late in the session. */
   eyes: boolean;
   /** Dark figures gathered outside the window. */
   figures: number;
@@ -2885,7 +2885,7 @@ export function buildProps(
   state: PropsState,
   flights: readonly number[] = [],
 ): void {
-  const { decay, hour, tally, leaflets } = state;
+  const { decay, clockSeconds, tally, leaflets } = state;
 
   addTvScrapes(mesh, state.tv);
 
@@ -2908,10 +2908,11 @@ export function buildProps(
   // The hands of the clock.
   const hand = mark([0.1, 0.09, 0.08]);
   const hands = [
-    [(hour % 12) / 12, 36, 4.2],
-    [hour % 1, 54, 2.6],
+    [(clockSeconds % 43200) / 43200, 36, 4.2, hand],
+    [(clockSeconds % 3600) / 3600, 54, 2.6, hand],
+    [(clockSeconds % 60) / 60, 59, 2.05, mark([0.88, 0.19, 0.08])],
   ] as const;
-  hands.forEach(([turn, long, wide], i) => {
+  hands.forEach(([turn, long, wide, paint], i) => {
     withTransform(
       mesh,
       multiply(
@@ -2925,7 +2926,7 @@ export function buildProps(
           [wide, -8, 0],
           [wide * 0.6, long, 0],
           [-wide * 0.6, long, 0],
-          hand,
+          paint,
         ),
     );
   });
@@ -3088,14 +3089,54 @@ export function buildProps(
     addEllipsoid(mesh, [-26, 396, -doorWidth + 36], [10, 10, 10], AGED_BRASS);
   });
 
-  // Outside the window: a surveillance camera on a steel pole, there from the
-  // start, that turns straight toward your spot on the couch as you scroll.
+  // A camera fixed beneath the crossarms of a telephone pole.
   {
-    const steel = iron([0.34, 0.36, 0.4]);
-    const body = plain([0.72, 0.74, 0.76]);
-    const darkLens = plain([0.06, 0.07, 0.09]);
+    const steel = iron([0.14, 0.13, 0.17]);
+    const body = plain([0.58, 0.56, 0.52]);
+    const lens = plain([0.035, 0.038, 0.065]);
+    const timber = wood([0.17, 0.1, 0.095]);
     const { poleBase, poleHeight, headAt } = CAMERA_POLE;
-    addDrum(mesh, poleBase, poleHeight, 11, 8, steel);
+    const [x, y, z] = poleBase;
+    addDrum(mesh, poleBase, poleHeight, 12, 9, timber);
+    for (const offset of [26, 68]) {
+      const arm = y + poleHeight - offset;
+      addBox(mesh, [x - 55, arm - 6, z - 8], [x + 55, arm + 5, z + 8], timber);
+      for (const side of [-1, 1]) {
+        const end = x + side * 43;
+        addBox(
+          mesh,
+          [end - 5, arm + 5, z - 5],
+          [end + 5, arm + 17, z + 5],
+          steel,
+        );
+        addTube(
+          mesh,
+          [
+            [x, arm - 34, z],
+            [end, arm, z],
+          ],
+          [3, 3],
+          steel,
+          4,
+        );
+        const wire: Vec3[] = [];
+        for (let i = 0; i <= 16; i++) {
+          const t = i / 16;
+          wire.push([
+            end - 620 * t,
+            arm + 13 - 60 * t - (side === 1 ? 145 : 260) * t * (1 - t),
+            z - 80 * t,
+          ]);
+        }
+        addTube(
+          mesh,
+          wire,
+          wire.map(() => 1.65),
+          steel,
+          4,
+        );
+      }
+    }
     addBox(
       mesh,
       [headAt[0] - 6, headAt[1] - 7, poleBase[2] - 7],
@@ -3119,18 +3160,24 @@ export function buildProps(
         multiply(rotationY(camYaw), rotationX(camPitch)),
       ),
       () => {
-        addBox(mesh, [-17, -14, -30], [17, 14, 22], body);
-        addBox(mesh, [-19, 12, -32], [19, 17, 34], plain([0.56, 0.58, 0.62]));
+        // Weatherproof case with a sun hood and an inset glass lens.
+        addBox(mesh, [-20, -15, -35], [20, 14, 21], body);
+        addBox(mesh, [-22, 13, -37], [22, 18, 34], plain([0.78, 0.73, 0.63]));
+        addBox(mesh, [-17, -12, 21], [17, 12, 23], steel);
         withTransform(
           mesh,
-          multiply(translation([0, -1, 20]), rotationX(Math.PI / 2)),
-          () => addDrum(mesh, [0, 0, 0], 12, 11, 10, darkLens),
+          multiply(translation([-2, 0, 22]), rotationX(Math.PI / 2)),
+          () => {
+            addDrum(mesh, [0, 0, 0], 6, 12, 10, lens, iron([0.36, 0.38, 0.42]));
+            addDrum(mesh, [0, 6, 0], 1, 8, 8, lens);
+          },
         );
-        addBox(mesh, [8, 4, 21.5], [14, 10, 26], {
-          color: [1.9, 0.14, 0.1],
-          material: MATERIAL.led,
-          extra: [0, 0],
-        });
+        if (track > 0)
+          addBox(mesh, [10, 4, 23], [15, 9, 24], {
+            color: [1.35, 0.16, 0.08],
+            material: MATERIAL.led,
+            extra: [0, 0],
+          });
       },
     );
   }
@@ -3168,27 +3215,15 @@ function buildStoryProps(mesh: Mesh, state: PropsState): void {
     );
   }
 
-  // Two pale eyes outside the window, that open and stay.
+  // A pair of small reflections in the dark between the trees.
   if (state.eyes) {
-    const { x0, x1, y0, y1 } = WINDOW;
-    const cx = (x0 + x1) / 2;
-    const cy = y0 + (y1 - y0) * 0.62;
-    const z = -D - 60;
-    const white: Paint = {
-      color: [1.6, 1.55, 1.3],
+    const glint: Paint = {
+      color: [0.77, 0.67, 0.48],
       material: MATERIAL.led,
       extra: [0, 0],
     };
-    const pupil = plain([0, 0, 0]);
-    for (const dx of [-34, 34]) {
-      addEllipsoid(mesh, [cx + dx, cy, z], [17, 7, 3], white);
-      addBox(
-        mesh,
-        [cx + dx - 4, cy - 4, z + 3],
-        [cx + dx + 4, cy + 4, z + 4],
-        pupil,
-      );
-    }
+    for (const x of [-739, -722])
+      addEllipsoid(mesh, [x, 558, -D - 180], [3.3, 1.9, 1.5], glint);
   }
 
   // Figures gather outside the window: the bots.

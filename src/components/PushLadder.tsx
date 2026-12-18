@@ -28,7 +28,7 @@ const FILL_STEPS = 8;
 type StepState = "trying" | "stopped" | "here" | "next";
 
 const STATE_LABEL: Record<StepState, string> = {
-  trying: "BEING TRIED ON YOU",
+  trying: "TESTING",
   stopped: "STOPPED HERE",
   here: "YOU ARE HERE",
   next: "UP NEXT",
@@ -84,14 +84,14 @@ function PushLadder({ profile }: { profile: ProfileState }) {
 
   const line =
     state === "trying"
-      ? "Watch them and you go one step down."
+      ? "Longer views can move the feed to the next step."
       : state === "stopped"
-        ? "They were tried on you. You did not stay on them, so the pushing stopped."
+        ? "You skipped these videos. The feed stopped testing this topic."
         : state === "next"
-          ? "They are tried on you next."
+          ? "The feed will test this topic next."
           : level === rungs.length - 1
-            ? "This is the bottom. You stayed on the videos at every step."
-            : "You stayed on these videos, so you went down to this step.";
+            ? "You reached the last step in this topic."
+            : "Your watch time led the feed to this step.";
 
   return (
     <HudWindow

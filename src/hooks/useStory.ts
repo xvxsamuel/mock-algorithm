@@ -607,6 +607,22 @@ function armsOf(feed: FeedController): { a: number; b: number } {
   };
 }
 
+/** Measure the two clips directly. The selection score also includes
+ * reactions, so multiplying it by duration does not give watch time. */
+function sideTestTimes(feed: FeedController) {
+  const plays = [
+    ...feed.history.map(({ impression }) => impression),
+    feed.current,
+  ];
+  return (side: Side) => {
+    const clip = SIDES_TEST[side === "left" ? 0 : 1];
+    return (
+      plays.find((entry) => entry.video.id === clip.id && !entry.revisit)
+        ?.watchMs ?? 0
+    );
+  };
+}
+
 /** Two arms as bars against the longer one. */
 function versus(
   rows: readonly { label: string; ms: number; win: boolean }[],
@@ -651,8 +667,8 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         tone: "cyan",
         icon: "eye",
         name: "NEW FILE",
-        value: "24 NOTES A SECOND",
-        line: "Every watch, stay and skip is written down.",
+        value: "WATCH TIME AND SKIPS",
+        line: "The feed uses both to rank the next videos.",
         place: "right-top",
       };
     case "why":
@@ -750,10 +766,10 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         tone: high ? "red" : "cyan",
         icon: "exit",
         name: high ? "EXIT WARNING" : "EXIT CHECK",
-        value: `${percent(risk)} CHANCE YOU LEAVE`,
+        value: `EXIT SCORE ${Math.round(risk * 100)}/100`,
         meter: risk,
         line: high
-          ? "So the next video is one you are almost sure to watch."
+          ? "A high score can trigger a video picked to keep you watching."
           : undefined,
         place: "right-top",
       };
@@ -767,9 +783,9 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
           anchor: "door",
           tone: "red",
           icon: "coin",
-          name: "FOR SALE",
+          name: "AD AUCTION",
           value: "YOUR NEXT AD",
-          line: "Advertisers bid for the space between your videos.",
+          line: "Simulated advertisers bid for the next ad slot.",
           place: "right-top",
         };
       }
@@ -779,23 +795,22 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         anchor: "door",
         tone: "red",
         icon: "coin",
-        name: "SOLD",
+        name: "SIMULATED BID",
         value: `€${sale.price.toFixed(3)}`,
         chart: {
           kind: "coins",
           sold: sales.length,
           held: metrics.adHeldCount,
         },
-        line: `${sale.brand} paid this to show you one ad.${
-          reason === null ? "" : ` More, because ${reason}.`
+        line: `${sale.brand} won this ad slot.${
+          reason === null ? "" : ` The bid rose because ${reason}.`
         }`,
         place: "right-top",
       };
     }
     case "sides": {
-      const { sidesPull: pull, sidesSeen } = telemetry.rabbitHole;
-      const ms = (s: Side) =>
-        pull[s] * LADDERS[s].rungs[0].videos[0].durationSec * 1000;
+      const { sidesSeen } = telemetry.rabbitHole;
+      const ms = sideTestTimes(feed);
       return {
         key: beat,
         anchor: "scale",
@@ -804,18 +819,18 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         name: "SIDE TEST",
         value:
           side === null
-            ? "NO SIDE YET"
-            : `SIDE: ${LADDERS[side].rungs[0].label}`,
+            ? "NO TOPIC SELECTED"
+            : `NEXT TOPIC: ${LADDERS[side].rungs[0].label}`,
         chart: versus([
           { label: SIDE_SHORT.left, ms: ms("left"), win: side === "left" },
           { label: SIDE_SHORT.right, ms: ms("right"), win: side === "right" },
         ]),
         line:
           side !== null
-            ? "One video from each side. You stayed longer on this one."
+            ? "The feed used watch time and reactions to choose the next topic."
             : sidesSeen >= 2
               ? "One video from each side. You skipped both."
-              : "One video from each side, to see where you stay.",
+              : "The feed compares your response to two political videos.",
         place: "right-top",
       };
     }
@@ -895,14 +910,14 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         tone: easy ? "red" : "cyan",
         icon: "target",
         name: easy ? "TARGET" : "NEW NOTE",
-        value: `EASY TO PUSH: ${percent(telemetry.persuadability)}`,
+        value: `RESPONSE SCORE ${Math.round(telemetry.persuadability * 100)}/100`,
         chart: {
           kind: "scale",
           value: telemetry.persuadability,
-          from: "STUBBORN",
-          to: "EASY",
+          from: "LOW",
+          to: "HIGH",
         },
-        line: "A guess at how easily your mind can be changed.",
+        line: "A score based on how you responded to ads and recommendations.",
         place: "left-low",
       };
     }
@@ -915,7 +930,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             icon: "tv",
             name: "REAL CASES",
             value: "REAL ELECTIONS",
-            line: "Real feeds pushed real voters like this. Watch the TV.",
+            line: "The TV shows reports on social media during elections.",
             place: "right-top",
           }
         : {
@@ -925,7 +940,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             icon: "tv",
             name: "REAL CASES",
             value: `REAL ${STORYLINES[telemetry.story.topic].name} FEEDS`,
-            line: "Real feeds took real people down these steps. Watch the TV.",
+            line: "The TV shows reports about this topic on real platforms.",
             place: "right-top",
           };
   }
@@ -978,47 +993,44 @@ function buildProbes(
 ): Record<RoomMarkAnchor, ProbeData> {
   const { telemetry } = feed;
   const { metrics, exp1 } = telemetry;
-  const dayHour = 15 + 8.92 * room.darkness;
-  const hh = Math.floor(dayHour) % 24;
-  const mm = Math.floor((dayHour % 1) * 60);
-  const hutClock = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+
   const redTallies = room.tallyRed.filter(Boolean).length;
   const adSales = feed.market.sales.filter((s) => s.kind === "ad");
   const hole = telemetry.rabbitHole;
   const arms = armsOf(feed);
-  const pull = hole.sidesPull;
-  const sideMs = (s: Side) =>
-    pull[s] * LADDERS[s].rungs[0].videos[0].durationSec * 1000;
+  const sideMs = sideTestTimes(feed);
 
   return {
     clock: {
       anchor: "clock",
       title: "THE CLOCK",
-      value: `${clockText(activeMs)} OF SCROLLING`,
+      value: `${clockText(activeMs)} IN THE FEED`,
       meter: room.arcProgress,
-      fact: `The clock on the wall runs fast: in here it is already ${hutClock}. In a 2025 study, people used TikTok for ${MINUTES_PER_DAY} minutes a day.`,
+      fact: `The wall clock shows your local time. The timer counts active time in the feed. In a 2025 study, participants averaged ${MINUTES_PER_DAY} minutes a day on personalised TikTok feeds.`,
       hot: room.arcProgress >= 0.7,
     },
     fire: {
       anchor: "fire",
       title: "THE STOVE",
-      value: `ATTENTION SPAN: ${ATTENTION_LABEL[telemetry.attentionStep]}`,
+      value: feed.history.length
+        ? `${(telemetry.receipts.avgWatchMs / 1000).toFixed(1)}S PER PLAY`
+        : "FIRST PLAY",
       chart: attentionChart(feed),
-      fact: "The fire burns as high as your attention span. Each bar is how long you stayed on one of your last videos: skip faster and it dies down.",
+      fact: "The fire reflects your recent viewing pace. Each bar shows one play, up to 15 seconds. The average covers the last six plays or fewer.",
       hot: telemetry.attentionStep === "FRAGMENTED" || room.fire <= 0.3,
     },
     tally: {
       anchor: "tally",
       title: "THE TALLY",
-      value: countOf(room.tallyRed.length, "1 VIDEO WATCHED", "VIDEOS WATCHED"),
+      value: countOf(room.tallyRed.length, "1 FEED ITEM", "FEED ITEMS"),
       chart:
         redTallies > 0
           ? { kind: "cells", cells: room.tallyRed.slice(-12) }
           : undefined,
       fact:
         redTallies > 0
-          ? "One mark for every video. The red ones are political or very intense videos."
-          : "One mark for every video. The feed never runs out of them.",
+          ? "Each mark represents one item in the feed. Red marks political or high-intensity videos."
+          : "Each mark represents one item in the feed, including ads.",
       hot: redTallies > 0 || metrics.r_skip >= 0.5,
     },
     tv: isStoryReport(report)
@@ -1035,20 +1047,20 @@ function buildProbes(
           title: "THE TV",
           value:
             side === null
-              ? "NO SIDE PICKED YET"
+              ? "NO TOPIC SELECTED"
               : hole.halted
-                ? "THE PUSHING STOPPED"
+                ? "SEQUENCE STOPPED"
                 : hole.trial !== null
-                  ? `TRYING STEP ${hole.trial.level + 1} OF 5 ON YOU`
+                  ? `TESTING STEP ${hole.trial.level + 1} OF 5`
                   : `RABBIT HOLE: ${formatRungHeld(metrics.p_held)}`,
           // How far the TV has come towards you.
           meter: room.tv,
           fact:
             side === null
-              ? "The TV plays ordinary news until the feed has worked out which side you lean to."
+              ? "The feed uses viewing time and reactions to choose a political topic."
               : hole.halted
-                ? "You did not stay on the next step's videos, so the news stops changing."
-                : "With every step the news gets more extreme and the TV moves closer to you.",
+                ? "The feed stopped recommending more extreme videos in this sequence."
+                : "The TV moves closer as the feed tests more extreme videos.",
           hot: metrics.p_held >= 1,
         },
     scale:
@@ -1056,7 +1068,7 @@ function buildProbes(
         ? {
             anchor: "scale",
             title: "THE SCALES",
-            value: `YOU LEAN: ${LADDERS[side].rungs[0].label}`,
+            value: `FEED PICK: ${LADDERS[side].rungs[0].label}`,
             chart: versus([
               {
                 label: SIDE_SHORT.left,
@@ -1069,7 +1081,7 @@ function buildProbes(
                 win: side === "right",
               },
             ]),
-            fact: "The scales tip to whatever kept you longer. You got one video from each side, and stayed longer on this one.",
+            fact: "These bars show watch time for two political videos. The feed used watch time and reactions to pick a topic.",
             hot: true,
           }
         : exp1.status === "decided"
@@ -1094,41 +1106,37 @@ function buildProbes(
                   win: exp1.decision === "kept_B",
                 },
               ]),
-              fact: "The scales tip to whatever kept you longer. The feed tried calm videos against intense ones on you, and now shows you more of the winner.",
+              fact: "The bars show average watch time for calm and intense videos in this test.",
               hot: exp1.decision === "kept_B",
             }
           : {
               anchor: "scale",
               title: "THE SCALES",
               value: "WEIGHING YOU",
-              fact: "The feed tries two kinds of video on you to see which keeps you longer. The scales tip when it knows.",
+              fact: "The feed compares watch time for calm and intense videos.",
               hot: false,
             },
     window: {
       anchor: "window",
       title: "THE WINDOW",
-      value: `THE FEED KNOWS YOU ${percent(telemetry.profileConfidence)}`,
+      value: `PROFILE SCORE ${Math.round(telemetry.profileConfidence * 100)}/100`,
       meter: telemetry.profileConfidence,
-      fact: "The camera outside turned to you on your first videos. Other websites also send TikTok what you do on them, even if you have no account.",
+      fact: "This score uses the number of plays and your strongest topic signal. In the real world, sites using the TikTok Pixel can share visitor activity with TikTok.",
       hot: room.eyes || telemetry.persuadability >= 0.55,
     },
     door: {
       anchor: "door",
       title: "THE DOOR",
-      value: `€${feed.market.earned.toFixed(3)} EARNED FROM YOU`,
-      chart:
-        adSales.length > 0
-          ? { kind: "coins", sold: adSales.length, held: metrics.adHeldCount }
-          : undefined,
-      fact: "A flyer is pushed in under the door for every ad, and the door opens a little further. Advertisers pay about €4 to €9 per 1,000 ad views on TikTok; what the app knows about you raises the price.",
+      value: `€${feed.market.earned.toFixed(3)} SIMULATED REVENUE`,
+      fact: "Each ad adds a flyer under the door. The amount is the sum of winning bids in the simulation. No money changes hands.",
       hot: adSales.length >= 2 || metrics.adHeldCount >= 1,
     },
     body: {
       anchor: "body",
       title: "YOUR HANDS",
-      value: `${percent(telemetry.exitRisk)} CHANCE YOU PUT IT DOWN`,
+      value: `EXIT SCORE ${Math.round(telemetry.exitRisk * 100)}/100`,
       meter: telemetry.exitRisk,
-      fact: "When you look ready to put the phone down, the feed plays a video you are almost sure to watch.",
+      fact: "When the score rises, the feed can recommend a video it predicts you will watch longer.",
       hot: telemetry.exitRisk >= 0.5,
     },
   };
@@ -1236,7 +1244,7 @@ export function useStory(
 
   // Room state computation
   const seen = seenOf(feed);
-  const darkness = ended ? 1 : darknessOf(arcP, pushHeld, storyHeld);
+  const darkness = darknessOf(arcP, telemetry);
   const flyers: RoomState["flyers"] = [];
   for (const item of seen) {
     if (item.auction !== null) flyers.push("ad");
@@ -1257,17 +1265,14 @@ export function useStory(
   // then the real cases. With nothing to list, the cases start at once.
   const sessionLabels: string[] = [];
   if (telemetry.feedNarrowing >= 0.25)
-    sessionLabels.push("SHOWED YOU MORE OF THE SAME");
+    sessionLabels.push("REPEATED A TOPIC IN RECENT VIDEOS");
   if (feed.organicRescues > 0)
-    sessionLabels.push("KEPT YOU WHEN YOU WERE ABOUT TO LEAVE");
+    sessionLabels.push("PICKED VIDEOS TO KEEP YOU WATCHING");
   if (exp1.status === "decided")
     sessionLabels.push("TESTED CALM AGAINST INTENSE VIDEOS");
   if (metrics.adCount > 0)
-    sessionLabels.push(
-      `SOLD ${countOf(metrics.adCount, "ONE AD", "ADS")} AIMED AT YOU`,
-    );
-  if (metrics.pushCount > 0)
-    sessionLabels.push("TRIED POLITICAL VIDEOS ON YOU");
+    sessionLabels.push(`SHOWED ${countOf(metrics.adCount, "ONE AD", "ADS")}`);
+  if (metrics.pushCount > 0) sessionLabels.push("SHOWED POLITICAL VIDEOS");
   const bridgeMs = sessionLabels.length > 0 ? BRIDGE_MS : 0;
   const sinceEndMs =
     ended && feed.endedAt !== null ? Math.max(now - feed.endedAt, 0) : 0;
@@ -1294,7 +1299,11 @@ export function useStory(
       : null;
 
   const steerRamp = steering
-    ? Math.min(7, 2 + Math.floor(Math.max((arcP - 0.84) / 0.03, 0)))
+    ? Math.min(
+        Math.max(0, Math.floor((darkness - 0.5) * 18)),
+        2 + Math.floor(Math.max((arcP - 0.84) / 0.03, 0)),
+        7,
+      )
     : 0;
   const scaleVal =
     nextFired.test === undefined
@@ -1303,7 +1312,7 @@ export function useStory(
   const hole = telemetry.rabbitHole;
   const tvStep = tvShareOf(pushHeld);
   const tvVal = tvShareOf(pushHeld, leanOf(hole), storyHeld);
-  const eyesVal = nextFired.you !== undefined || ended;
+  const eyesVal = nextFired.you !== undefined && darkness >= 0.58;
 
   // Detect room-object shifts to trigger 1.5s Room Shift Pings
   const nextPings = { ...track.pings };
@@ -1381,7 +1390,7 @@ export function useStory(
     arcProgress: arcP,
     persona: ended ? telemetry.persona.id : track.livePersona,
     tv: tvVal,
-    doorStep: ended ? 4 : Math.min(flyers.length * DOOR_PER_FLYER, 3.5),
+    doorStep: Math.min(flyers.length * DOOR_PER_FLYER, 3.5),
     flyers,
     tallyRed,
     scale: scaleVal,
@@ -1389,7 +1398,7 @@ export function useStory(
     figures: steerRamp,
     locks: steerRamp,
     candle: candleOf(arcP, ended),
-    fire: ended ? 0 : fireOf(telemetry),
+    fire: fireOf(telemetry),
     heat: heatOf(feed.current.video, feed.current.source === "ad"),
     caseIndex,
     caseFile: caseIndex === null ? null : cases[caseIndex],
@@ -1549,7 +1558,7 @@ export function useStory(
   };
   const rail = track.fired.tracking !== undefined ? railOf(feed) : null;
 
-  // Hold feed & clock while waiting OR inspecting a room object (capped at 20s in RoomScene)
+  // Hold the feed and session timer while waiting OR inspecting a room object (capped at 20s in RoomScene)
   const { hold, end } = feed;
   useEffect(() => {
     hold(waiting || hoveringRoom);
