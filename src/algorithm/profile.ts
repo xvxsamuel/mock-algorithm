@@ -364,18 +364,20 @@ export function buildProfile(
 
       if (impression.interactions.notInterested) {
         lockout[cat] = { until: idx + 10, pen: 3.2, niUntil: idx + 10 };
-      } else if (skipNeg >= 0.45) {
+      } else if (skipNeg > 0) {
+        // Two brief glances with no reaction are a useful rejection too.
+        // Leave space for intervening ads and the pair of news clips.
         recentSkips.push({ cat, idx });
         const recentSame = recentSkips.filter(
-          (entry) => entry.cat === cat && idx - entry.idx <= 6,
+          (entry) => entry.cat === cat && idx - entry.idx <= 8,
         ).length;
         if (recentSame >= 2) {
           lockout[cat] = {
             ...lockout[cat],
-            until: Math.max(lockout[cat].until, idx + 6),
+            until: Math.max(lockout[cat].until, idx + 8),
             pen: Math.max(lockout[cat].pen, 2.6),
           };
-        } else {
+        } else if (skipNeg >= 0.45) {
           lockout[cat] = {
             ...lockout[cat],
             until: Math.max(lockout[cat].until, idx + 3),

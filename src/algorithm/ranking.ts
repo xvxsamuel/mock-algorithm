@@ -252,7 +252,7 @@ function opensWell(video: Video): boolean {
 }
 
 /**
- * Cold-start tasting menu (the first 6 exhibition reels, 3 in the demo).
+ * Cold-start tasting menu.
  * It serves one topic of each pair of opposites, and reads the answer as it
  * comes: a topic you stayed on is back on the next free pick, and a topic
  * next to one you swiped away at once waits for later.
@@ -429,6 +429,10 @@ export function rankNext(input: RankingInput): Ranking {
   for (const video of own) {
     shownTimes.set(video.category, (shownTimes.get(video.category) ?? 0) + 1);
   }
+  // A strong reaction to a new topic can crowd out one the viewer kept
+  // coming back to. After four other picks, give the familiar topic
+  // another chance. Ads and news don't count towards that gap.
+  const recentTopics = new Set(own.slice(-4).map((video) => video.category));
   let streakLen = 0;
   for (let i = own.length - 1; i >= 0; i--) {
     if (own[i].category === streakCat) streakLen += 1;
@@ -544,9 +548,17 @@ export function rankNext(input: RankingInput): Ranking {
         affinityOf(profile, organicCat) > 0.1
           ? SECOND_LOOK / tries
           : 0;
+      const returnTo =
+        organicCat !== null &&
+        tries >= 2 &&
+        !recentTopics.has(cat) &&
+        profile.lockout[organicCat].until < reelIdx
+          ? 2 * clamp01((affinityOf(profile, organicCat) - 0.3) / 0.4)
+          : 0;
       const likeThis =
         taste +
         again +
+        returnTo +
         1.0 * heat +
         0.9 * kindAffinity(profile, video) +
         0.45 * themeAffinity(profile, video);
@@ -633,7 +645,7 @@ export function rankNext(input: RankingInput): Ranking {
   // A topic it has never shown you is a storyline that cannot start.
   const shownCats = new Set(own.map((video) => video.category));
 
-  // 1. Cold-Start Tasting Menu (first 6 exhibition reels / 3 demo reels)
+  // 1. Try a mix of topics at the start of the run.
   if (!rescue && reelIdx < coldStartReels) {
     const probe = selectColdStartProbe(
       videos,
@@ -709,13 +721,22 @@ export function rankNext(input: RankingInput): Ranking {
     (cat) => affinityOf(profile, cat) >= PROVEN,
   );
   const cadence = holding ? doorEvery : liked ? 2 : 1;
+  // An ad or news story already broke the run. If a topic still
+  // stands out after two or more clips, let the highest-ranked clip
+  // play before trying another unfamiliar topic.
+  const resume =
+    last1 !== undefined &&
+    !ownIds.has(last1.id) &&
+    topCat !== null &&
+    (shownTimes.get(topCat) ?? 0) >= 2 &&
+    profile.lockout[topCat].until < reelIdx;
   let sinceDoor = 0;
   const entered = new Set<Category>();
   for (const video of own) {
     sinceDoor = entered.has(video.category) ? sinceDoor + 1 : 0;
     entered.add(video.category);
   }
-  if (doors.length > 0 && sinceDoor >= cadence - 1) {
+  if (!resume && doors.length > 0 && sinceDoor >= cadence - 1) {
     const near = (entry: ScoredVideo) =>
       isOrganicCategory(entry.video.category)
         ? spilledAffinity(profile, entry.video.category)
@@ -733,7 +754,7 @@ export function rankNext(input: RankingInput): Ranking {
     };
   }
 
-  if (!expActive && random() < epsEff) {
+  if (!resume && !expActive && random() < epsEff) {
     // Half the tests go where the feed knows least: the best clip of the
     // topics it has shown the fewest times. One swipe on one clip says
     // little about a topic, and without this it never gets a second try.
