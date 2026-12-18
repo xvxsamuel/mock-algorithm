@@ -2,9 +2,9 @@ import dusk from "../assets/dusk.png";
 import goldenHour from "../assets/golden-hour.png";
 import { lerp, smoothstep } from "./math";
 
-// Coordinates in the original pixel painting, shared by the title and window.
-export const LANDSCAPE_WIDTH = 800;
-export const LANDSCAPE_HEIGHT = 360;
+// Native pixel dimensions of the view through the cabin window.
+const LANDSCAPE_WIDTH = 800;
+const LANDSCAPE_HEIGHT = 360;
 const SUN_STEPS = 60;
 
 /** Gold to coral while the sun is still above the ridge. */
@@ -125,26 +125,4 @@ export function createLandscape() {
     sunlight(ctx, t);
     return canvas;
   };
-}
-
-/** A thin ribbon rises from the chimney cap, then the wind pulls it apart. */
-export function paintSmoke(ctx: CanvasRenderingContext2D, seconds: number) {
-  ctx.save();
-  for (let i = 0; i < 57; i++) {
-    const height = i / 57;
-    const wave = i * 0.24 - seconds * 1.65;
-    const bend = 5 * Math.sin(wave * 0.64) + 2 * Math.sin(wave);
-    const center = 550 + height * (height * 26 + bend * 1.55);
-    const wisp = 0.5 + 0.5 * Math.cos(wave);
-    const width = Math.round(3 + 3 * height + wisp * (1 + 8 * height));
-    const left = Math.round(center - width / 2);
-    const opacity = (1 - height) ** 1.35 * (0.32 + wisp * 0.26);
-    ctx.globalAlpha = opacity;
-    ctx.fillStyle = "#bca9b9";
-    ctx.fillRect(left, 159 - i, width, 1);
-    ctx.fillStyle = "#ffd1b2";
-    ctx.globalAlpha = opacity * 0.65;
-    ctx.fillRect(left, 159 - i, 1 + Math.round(wisp * 1.6), 1);
-  }
-  ctx.restore();
 }

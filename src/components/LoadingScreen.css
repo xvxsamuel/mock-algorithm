@@ -1,56 +1,40 @@
-/* The wordmark sits in the sky. The controls sit below the lake. */
+/* The cabin canvas behind the menu also draws the seated player. */
 .loading {
   position: fixed;
   inset: 0;
   z-index: 100;
-  overflow: hidden;
-  background: #0c1022 url("../assets/golden-hour.png") center / 100% 100%
-    no-repeat;
+  background: #030305;
   image-rendering: pixelated;
-  text-align: center;
   font-family: var(--font-pixel);
-  color: #ffedc8;
+  color: var(--scan-text);
+  text-align: center;
 }
-.loading-sky {
-  position: absolute;
-  z-index: -1;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  height: 100%;
-  width: auto;
-  min-width: 100%;
-  image-rendering: pixelated;
-  pointer-events: none;
-}
-@media (max-aspect-ratio: 20/9) {
-  .loading {
-    background-size: auto 100%;
-  }
-}
-.loading-mast,
-.loading-actions {
-  position: absolute;
-  left: 0;
-  right: 0;
-  display: grid;
-  justify-items: center;
-  align-content: center;
+.loading.is-loaded {
+  background: linear-gradient(
+    90deg,
+    transparent 36%,
+    rgb(0 0 3 / 0.42) 57%,
+    rgb(0 0 3 / 0.82)
+  );
 }
 .loading-mast {
-  top: 24.5%;
-  transform: translateY(-50%);
-  gap: clamp(5px, 2.5dvh, 30px);
+  position: absolute;
+  top: 48%;
+  left: 73%;
+  width: min(42vw, 76dvh, 780px);
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  gap: clamp(10px, 2.4dvh, 28px);
 }
 .loading-eye {
-  width: min(17dvh, 21vw);
+  width: 21%;
   height: auto;
-  filter: drop-shadow(0 4px 0 #111123);
 }
 .loading-title {
   margin: 0;
   line-height: 1;
-  width: min(83dvh, 84vw);
+  width: 100%;
 }
 .loading-title img {
   display: block;
@@ -58,51 +42,40 @@
   height: auto;
 }
 .loading-actions {
-  top: 84%;
-  transform: translateY(-50%);
+  margin-top: clamp(12px, 4dvh, 50px);
+  min-height: clamp(110px, 17dvh, 185px);
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  width: 100%;
 }
-.loading-start,
-.loading-progress {
-  min-height: clamp(46px, 6.6dvh, 68px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.loading-actions nav {
+  display: grid;
+  justify-items: center;
+  gap: clamp(5px, 1.3dvh, 16px);
 }
-.loading-start {
+.loading-actions nav button {
   position: relative;
-  gap: 0.75em;
-  padding: 0 1.4em;
   border: 0;
-  color: #281729;
-  background: #ffb069;
-  font-size: clamp(16px, 2.4dvh, 24px);
-  letter-spacing: 0.08em;
-  box-shadow:
-    inset 0 3px #ffe09b,
-    inset 0 -4px #d56c4f,
-    4px 0 #ffae66,
-    -4px 0 #ffae66,
-    0 4px #813a40;
+  padding: 0.28em 0.8em;
   cursor: pointer;
+  background: none;
+  color: #e7dece;
+  font: inherit;
+  font-size: clamp(23px, min(2.4vw, 4dvh), 46px);
+  letter-spacing: 0.14em;
+  line-height: 1.2;
+  text-indent: 0.14em;
+  text-shadow: 0 3px #201929;
 }
-.loading-start svg {
-  shape-rendering: crispEdges;
-  width: 1.26em;
-  height: auto;
-}
-.loading-start:hover,
-.loading-start:focus-visible {
-  background: #ffda8b;
-  outline: none;
-}
-.loading-start:focus-visible::before,
-.loading-start:hover::before {
+.loading-actions nav button::before {
   content: "";
   position: absolute;
-  left: -1.3em;
-  width: 12px;
-  height: 18px;
-  background: #ffde9e;
+  width: 0.44em;
+  height: 0.72em;
+  top: 50%;
+  left: 0;
+  transform: translateY(-50%);
   clip-path: polygon(
     0 0,
     33% 0,
@@ -112,17 +85,41 @@
     100% 33%,
     100% 66%,
     66% 66%,
-    66% 84%,
-    33% 84%,
+    66% 83%,
+    33% 83%,
     33% 100%,
     0 100%
   );
 }
-.loading-start:active {
-  transform: translateY(3px);
+.loading-actions nav:not(:has(:hover)) button:focus,
+.loading-actions nav button:hover,
+.loading-actions nav:not(:focus-within, :has(:hover)) .loading-start {
+  color: var(--scan-amber);
+  outline: none;
+}
+.loading-actions nav:not(:has(:hover)) button:focus::before,
+.loading-actions nav button:hover::before,
+.loading-actions nav:not(:focus-within, :has(:hover)) .loading-start::before {
+  background: currentColor;
+}
+.loading-actions nav button:active {
+  transform: translateY(2px);
+}
+.loading .room-menu-settings {
+  width: min(310px, 95%);
+  text-align: left;
+  font-size: clamp(16px, 2.1dvh, 22px);
+  letter-spacing: 0.05em;
+}
+.loading .room-menu-settings button {
+  cursor: pointer;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: center;
 }
 .loading-progress {
-  flex-direction: column;
+  display: grid;
+  justify-items: center;
   gap: 8px;
 }
 .loading-bar {
@@ -150,52 +147,41 @@
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
+
 .loading.is-ready {
   visibility: hidden;
-  opacity: 0;
   pointer-events: none;
-  transition:
-    opacity 0.45s steps(4),
-    visibility 0s 0.45s;
 }
 @media (max-aspect-ratio: 1/1) {
-  .loading {
-    background-size: auto 87vw;
-    background-color: #0a0c19;
-  }
-  .loading-sky {
-    height: 87vw;
-  }
-  .loading::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(
-      to bottom,
-      #0c1022 0 calc(50% - 43.5vw),
-      transparent calc(50% - 34vw) calc(50% + 29vw),
-      #0a0c19 calc(50% + 43vw)
-    );
+  .loading.is-loaded {
+    background: linear-gradient(transparent 35%, rgb(0 0 3 /0.72) 58%, #010104);
   }
   .loading-mast {
-    top: min(25%, calc(50% - 23vw));
+    top: 72%;
+    left: 50%;
+    width: min(82vw, 52dvh);
+    gap: 1.6dvh;
   }
   .loading-actions {
-    top: max(77%, calc(50% + 36vw));
+    margin-top: 1.4dvh;
+    min-height: 110px;
   }
-  .loading-start {
-    font-size: clamp(15px, 4vw, 20px);
+  .loading-eye {
+    width: 17%;
   }
 }
 @media (max-height: 520px) {
-  .loading-start,
-  .loading-progress {
-    min-height: 36px;
-    font-size: 14px;
+  .loading-actions {
+    min-height: 75px;
+    margin-top: 3px;
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .loading.is-ready {
-    transition: none;
+  .loading-actions nav button {
+    font-size: 20px;
+  }
+  .loading .room-menu-settings {
+    gap: 7px;
+  }
+  .loading-mast:has(.room-menu-settings) .loading-eye {
+    display: none;
   }
 }
