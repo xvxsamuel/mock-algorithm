@@ -34,6 +34,8 @@ const SMOOTH_START = 10;
 const TWIN_ID = 6;
 /** What a near-copy of a clip already shown loses. */
 const COPY = 2;
+/** A creator does not come back within this many videos, ads included. */
+const CREATOR_GAP = 4;
 /** What liking a topic adds to each of its videos, on top of what the
     engagement guess makes of it. */
 const TASTE = 1.4;
@@ -251,19 +253,23 @@ function selectColdStartProbe(
   reelNum: number,
   shown: ReadonlySet<Category>,
   playing: Category | null,
+  stale: (video: Video) => boolean,
   random: () => number,
 ): Video | null {
   const pickFrom = (
     cats: readonly OrganicCategory[],
     maxIntensity: number,
   ): Video | null => {
-    const pool = organic.filter(
+    const unseen = organic.filter(
       (v) =>
         !seenIds.has(v.id) &&
         isOrganicCategory(v.category) &&
         cats.includes(v.category),
     );
-    if (pool.length === 0) return null;
+    if (unseen.length === 0) return null;
+    // Not the creator you just saw, nor a near-copy, while there is a choice.
+    const fresh = unseen.filter((v) => !stale(v));
+    const pool = fresh.length > 0 ? fresh : unseen;
     const mild = pool.filter((v) => v.intensity <= maxIntensity);
     const smooth = mild.filter(opensWell);
     const curated = smooth.filter((v) => v.coldStart);
@@ -386,7 +392,12 @@ export function rankNext(input: RankingInput): Ranking {
   const c2 = topCat !== null ? secondaryNeighbor(topCat) : null;
 
   const last1 = history.at(-1);
-  const last2 = history.at(-2);
+  const recentCreators = new Set(
+    history.slice(-CREATOR_GAP).map((video) => video.creator),
+  );
+  const isCopy = (video: Video) =>
+    copiesSeen.has(video.id.slice(-TWIN_ID)) ||
+    (video.about?.twin !== undefined && copiesSeen.has(video.about.twin));
   const last12 = history.slice(-12);
   // The run of one topic, counted over the feed's own picks: an ad in
   // between does not make six cooking videos feel like fewer.
@@ -461,9 +472,10 @@ export function rankNext(input: RankingInput): Ranking {
 
       let pCool = 0;
       if (seenIds.has(video.id)) pCool += 3.0;
+      // The same creator again within a few videos reads as a repeat,
+      // however much you liked the first one.
       if (last1 !== undefined && last1.creator === video.creator) pCool += 2.5;
-      else if (last2 !== undefined && last2.creator === video.creator)
-        pCool += 1.1;
+      else if (recentCreators.has(video.creator)) pCool += 1.6;
       if (
         last1 !== undefined &&
         video.sound !== undefined &&
@@ -526,13 +538,7 @@ export function rankNext(input: RankingInput): Ranking {
         if (sameTrend(about, before)) pFlow += 1.2;
       }
       // A near-copy of something already shown reads as the feed running out.
-      if (
-        !seenIds.has(video.id) &&
-        (copiesSeen.has(video.id.slice(-TWIN_ID)) ||
-          (about?.twin !== undefined && copiesSeen.has(about.twin)))
-      ) {
-        pFlow += COPY;
-      }
+      if (!seenIds.has(video.id) && isCopy(video)) pFlow += COPY;
       if (
         organicCat !== null &&
         cat === streakCat &&
@@ -600,6 +606,7 @@ export function rankNext(input: RankingInput): Ranking {
       reelIdx + 1,
       shownCats,
       streakCat,
+      (video) => recentCreators.has(video.creator) || isCopy(video),
       random,
     );
     const pick =
