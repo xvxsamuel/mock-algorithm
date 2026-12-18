@@ -274,6 +274,7 @@ export function useHutScene(
     canvasElement.addEventListener("webglcontextrestored", onRestored);
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
 
+    let resizePending = false;
     let width = stageElement.clientWidth;
     let height = stageElement.clientHeight;
     // Where the panel starts, from the left of the page.
@@ -289,6 +290,7 @@ export function useHutScene(
     };
     sizeDots();
     const observer = new ResizeObserver(() => {
+      resizePending = true;
       width = stageElement.clientWidth;
       height = stageElement.clientHeight;
       panelLeft = panelElement?.offsetLeft ?? width;
@@ -348,7 +350,7 @@ export function useHutScene(
         ((x - box.left) / box.width - 0.5) * PHONE.width,
         (0.5 - (y - box.top) / box.height) * PHONE.height,
       ];
-      tappedAt = performance.now();
+      tappedAt = performance.now() - pausedMs;
     };
     phoneElement.addEventListener("click", onTap, true);
     let request = 0;
@@ -398,8 +400,11 @@ export function useHutScene(
       if (latest.current.paused) {
         pausedMs += now - before;
         before = now;
-        return;
+        // Reproject the frozen frame once on rotation or resize, or the
+        // physical phone no longer lines up with its screen.
+        if (!resizePending) return;
       }
+      resizePending = false;
       const interval = (now - before) / 1000;
       const elapsed = Math.min(interval, 0.1);
       before = now;
@@ -501,7 +506,7 @@ export function useHutScene(
         wantTip = mix2(SWIPE_FROM, SWIPE_TO, moved > 0 ? stroke : 1 - stroke);
       }
       // A tap, unless a swipe has taken over.
-      const sinceTap = now - tappedAt;
+      const sinceTap = now - pausedMs - tappedAt;
       const tapLength = TAP_DOWN_MS + TAP_HOLD_MS + TAP_UP_MS;
       if (sinceTap >= 0 && sinceTap < tapLength) {
         wantTip = tapAt;
