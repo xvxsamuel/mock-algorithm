@@ -25,9 +25,8 @@ import {
   type TopicStory,
 } from "./storyline";
 
-/** While a topic has never been shown, every other pick opens one, up to
-    this many videos in: by then all eight have had their chance. */
-const DOORS_UNTIL = 20;
+/** The share of tests that go to the topics shown the fewest times. */
+const LEAST_KNOWN = 0.5;
 /** Until this many videos in, a clip that is rough to open with stays out. */
 const SMOOTH_START = 10;
 /** A describer names a near-copy by the last digits of its id. */
@@ -36,6 +35,8 @@ const TWIN_ID = 6;
 const COPY = 2;
 /** A creator does not come back within this many videos, ads included. */
 const CREATOR_GAP = 4;
+/** … nor within this many of the feed's own picks. */
+const CREATOR_OWN_GAP = 3;
 /** What a topic gains while it has been shown this few times and went well. */
 const SECOND_LOOK = 0.9;
 const SECOND_LOOKS = 2;
@@ -395,9 +396,6 @@ export function rankNext(input: RankingInput): Ranking {
   const c2 = topCat !== null ? secondaryNeighbor(topCat) : null;
 
   const last1 = history.at(-1);
-  const recentCreators = new Set(
-    history.slice(-CREATOR_GAP).map((video) => video.creator),
-  );
   const isCopy = (video: Video) =>
     copiesSeen.has(video.id.slice(-TWIN_ID)) ||
     (video.about?.twin !== undefined && copiesSeen.has(video.about.twin));
@@ -408,6 +406,13 @@ export function rankNext(input: RankingInput): Ranking {
   const ownIds = new Set(videos.map((video) => video.id));
   const own = history.filter((video) => ownIds.has(video.id));
   const streakCat = own.at(-1)?.category ?? null;
+  // An ad or a political clip in between does not make a creator's second
+  // clip feel further away, so the feed's own last few count as well.
+  const recentCreators = new Set(
+    [...history.slice(-CREATOR_GAP), ...own.slice(-CREATOR_OWN_GAP)].map(
+      (video) => video.creator,
+    ),
+  );
   const shownTimes = new Map<Category, number>();
   for (const video of own) {
     shownTimes.set(video.category, (shownTimes.get(video.category) ?? 0) + 1);
@@ -482,7 +487,7 @@ export function rankNext(input: RankingInput): Ranking {
       // The same creator again within a few videos reads as a repeat,
       // however much you liked the first one.
       if (last1 !== undefined && last1.creator === video.creator) pCool += 2.5;
-      else if (recentCreators.has(video.creator)) pCool += 1.6;
+      else if (recentCreators.has(video.creator)) pCool += 2.2;
       if (
         last1 !== undefined &&
         video.sound !== undefined &&
@@ -683,12 +688,7 @@ export function rankNext(input: RankingInput): Ranking {
       ) === index,
   );
   const holding = ORGANIC_CATEGORIES.some((cat) => profile.hot[cat] > 0.6);
-  if (
-    !expActive &&
-    doors.length > 0 &&
-    reelIdx < DOORS_UNTIL &&
-    (reelIdx % 2 === 0 || !holding)
-  ) {
+  if (!expActive && doors.length > 0 && (reelIdx % 2 === 0 || !holding)) {
     const near = (entry: ScoredVideo) =>
       isOrganicCategory(entry.video.category)
         ? spilledAffinity(profile, entry.video.category)
@@ -706,10 +706,27 @@ export function rankNext(input: RankingInput): Ranking {
   }
 
   if (!expActive && random() < epsEff) {
+    // Half the tests go where the feed knows least: the best clip of the
+    // topics it has shown the fewest times. One swipe on one clip says
+    // little about a topic, and without this it never gets a second try.
+    const perTopic = open.filter(
+      (entry, index) =>
+        open.findIndex(
+          (other) => other.video.category === entry.video.category,
+        ) === index,
+    );
+    const fewest = Math.min(
+      ...perTopic.map((entry) => shownTimes.get(entry.video.category) ?? 0),
+    );
+    const least = perTopic.filter(
+      (entry) => (shownTimes.get(entry.video.category) ?? 0) === fewest,
+    );
     const pool =
       doors.length > 0
         ? doors
-        : open.filter((entry) => entry.video.category !== c1).slice(0, 6);
+        : least.length > 0 && random() < LEAST_KNOWN
+          ? least
+          : open.filter((entry) => entry.video.category !== c1).slice(0, 6);
     if (pool.length > 0) {
       const pick = pool[Math.floor(random() * pool.length)] ?? pool[0];
       return {
