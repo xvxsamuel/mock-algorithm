@@ -17,6 +17,7 @@ import {
   BEAT_ORDER,
   BEAT_WINDOWS,
   candleOf,
+  caseFilesFor,
   clockText,
   darknessOf,
   tvShareOf,
@@ -24,17 +25,27 @@ import {
   type Run,
 } from "../algorithm/story";
 import { leanOf } from "../algorithm/rabbitHole";
+import { tierOf, TOP_TIER, type LeadStory } from "../algorithm/storyline";
 import type { SessionTelemetry } from "../algorithm/telemetry";
 import type { TvSessionBridge } from "../scene/tvScreen";
 import { CATEGORIES, type Category } from "../data/categories";
 import { MINUTES_PER_DAY } from "../data/experiments";
 import {
+  isStoryReport,
+  reportFor,
+  storyBulletins,
+  type NewsReport,
+} from "../data/news";
+import {
   CASE_FILES,
   LADDERS,
   rungOf,
   SIDES_TEST,
+  type CaseFile,
   type Side,
 } from "../data/politics";
+import { STORYLINES } from "../data/storylines";
+import type { Video } from "../data/videos";
 import type { FeedController } from "./useFeed";
 
 /** Standard event tag duration. */
@@ -225,7 +236,12 @@ export type RoomState = {
   figures: number;
   locks: number;
   candle: number;
+  /** How far down its storyline the video on screen is, 0 to 1. */
+  heat: number;
+  /** Which of this run's case files is on the TV (0 is the first), if any. */
   caseIndex: number | null;
+  caseFile: CaseFile | null;
+  caseCount: number;
   sessionBridge: TvSessionBridge | null;
 };
 
@@ -280,6 +296,21 @@ function paidMoreFor(reason: string | undefined): string | null {
   return topic === undefined
     ? null
     : `you watch ${topicLabel(topic).toLowerCase()} videos`;
+}
+
+/** How far down its storyline a video is, 0 to 1: nothing on the first two
+    steps, all the way on the last. A political video counts by its step. */
+const STEP_HEAT = [0, 0, 0.45, 1] as const;
+function heatOf(video: Video, ad: boolean): number {
+  if (ad) return 0;
+  const rung = rungOf(video);
+  if (rung !== null) return rung.level / 4;
+  return STEP_HEAT[tierOf(video)];
+}
+
+/** "STEP 3 OF 4", for your own topic's storyline. */
+function storyStepText(story: LeadStory): string {
+  return `STEP ${story.held + 1} OF ${TOP_TIER + 1}`;
 }
 
 function countOf(count: number, one: string, many: string): string {
@@ -783,6 +814,27 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
       };
     }
     case "deeper": {
+      const story = telemetry.story;
+      if (story !== null && story.held >= 2) {
+        const line = STORYLINES[story.topic];
+        return {
+          key: beat,
+          anchor: "tv",
+          tone: "red",
+          name: "ONE STEP FURTHER",
+          endPlate: storyStepText(story),
+          value: line.steps[story.held].label,
+          chart: {
+            kind: "steps",
+            level: story.held,
+            testing: null,
+            lean: 0,
+            stalled: null,
+          },
+          line: `You started on "${line.steps[0].title.toLowerCase()}". You stayed, so each video went one step further. Now: "${line.steps[story.held].title.toLowerCase()}".`,
+          place: "right-top",
+        };
+      }
       const last10 = seenOf(feed).slice(-10);
       const cells = last10.map(
         (item) => item.video.category === topCat || rungOf(item.video) !== null,
@@ -824,15 +876,25 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
       };
     }
     case "steer":
-      return {
-        key: beat,
-        anchor: "tv",
-        tone: "red",
-        name: "REAL CASES",
-        value: "REAL ELECTIONS",
-        line: "Feeds have pushed real voters the same way. The TV now shows the cases.",
-        place: "right-top",
-      };
+      return metrics.p_held >= 0 || telemetry.story === null
+        ? {
+            key: beat,
+            anchor: "tv",
+            tone: "red",
+            name: "REAL CASES",
+            value: "REAL ELECTIONS",
+            line: "Feeds have pushed real voters the same way. The TV now shows the cases.",
+            place: "right-top",
+          }
+        : {
+            key: beat,
+            anchor: "tv",
+            tone: "red",
+            name: "REAL CASES",
+            value: `REAL ${STORYLINES[telemetry.story.topic].name} FEEDS`,
+            line: "Feeds have taken real people down the same steps. The TV now shows the cases.",
+            place: "right-top",
+          };
   }
 }
 
@@ -845,6 +907,7 @@ function buildProbes(
   room: RoomState,
   side: Side | null,
   activeMs: number,
+  report: NewsReport,
 ): Record<RoomMarkAnchor, ProbeData> {
   const { telemetry } = feed;
   const { metrics } = telemetry;
@@ -887,27 +950,36 @@ function buildProbes(
           : "One mark for every video. The feed never runs out of them.",
       hot: redTallies > 0 || metrics.r_skip >= 0.5,
     },
-    tv: {
-      anchor: "tv",
-      title: "THE TV",
-      value:
-        side === null
-          ? "NO SIDE PICKED YET"
-          : hole.halted
-            ? "THE PUSHING STOPPED"
-            : hole.trial !== null
-              ? `TRYING STEP ${hole.trial.level + 1} OF 5 ON YOU`
-              : `RABBIT HOLE: ${formatRungHeld(metrics.p_held)}`,
-      // How far the TV has come towards you.
-      meter: room.tv,
-      fact:
-        side === null
-          ? "The TV plays ordinary news until the feed has worked out which side you lean to."
-          : hole.halted
-            ? "You did not stay on the next step's videos, so the news stops changing."
-            : "With every step the news gets more extreme and the TV moves closer to you.",
-      hot: metrics.p_held >= 1,
-    },
+    tv: isStoryReport(report)
+      ? {
+          anchor: "tv",
+          title: "THE TV",
+          value: `ON AIR: ${report.desk} NEWS`,
+          meter: room.tv,
+          fact: `The news follows your feed. ${report.summary} (${report.sources[0]?.name ?? "source on the last screen"})`,
+          hot: report.severity >= 0.35,
+        }
+      : {
+          anchor: "tv",
+          title: "THE TV",
+          value:
+            side === null
+              ? "NO SIDE PICKED YET"
+              : hole.halted
+                ? "THE PUSHING STOPPED"
+                : hole.trial !== null
+                  ? `TRYING STEP ${hole.trial.level + 1} OF 5 ON YOU`
+                  : `RABBIT HOLE: ${formatRungHeld(metrics.p_held)}`,
+          // How far the TV has come towards you.
+          meter: room.tv,
+          fact:
+            side === null
+              ? "The TV plays ordinary news until the feed has worked out which side you lean to."
+              : hole.halted
+                ? "You did not stay on the next step's videos, so the news stops changing."
+                : "With every step the news gets more extreme and the TV moves closer to you.",
+          hot: metrics.p_held >= 1,
+        },
     scale: {
       anchor: "scale",
       title: "THE SCALES",
@@ -961,6 +1033,8 @@ type RoomSnap = {
   eyes: boolean;
   scale: number | null;
   redTallies: number;
+  /** The step of your own topic's storyline, -1 for none. */
+  story: number;
 };
 
 const EMPTY_SNAP: RoomSnap = {
@@ -970,6 +1044,7 @@ const EMPTY_SNAP: RoomSnap = {
   eyes: false,
   scale: null,
   redTallies: 0,
+  story: -1,
 };
 
 type Track = {
@@ -1025,6 +1100,8 @@ export function useStory(
   const { metrics, exp1 } = telemetry;
   const side = feed.polSide;
   const pushHeld = metrics.p_held;
+  const lead = telemetry.story;
+  const storyHeld = lead?.held ?? -1;
 
   // Evaluate hybrid behavioral triggers & live persona hysteresis
   const nextFired: Partial<Record<BeatId, Fired>> = { ...track.fired };
@@ -1042,7 +1119,7 @@ export function useStory(
 
   // Room state computation
   const seen = seenOf(feed);
-  const darkness = ended ? 1 : darknessOf(arcP, pushHeld);
+  const darkness = ended ? 1 : darknessOf(arcP, pushHeld, storyHeld);
   const flyers: RoomState["flyers"] = [];
   for (const item of seen) {
     if (item.auction !== null) flyers.push("ad");
@@ -1084,15 +1161,19 @@ export function useStory(
 
   const casesSince =
     ended && feed.endedAt !== null ? feed.endedAt + bridgeMs : steerAt;
-  const caseCount = run.cases.length;
+  const cases = caseFilesFor(
+    run,
+    pushHeld,
+    lead,
+    ended ? telemetry.persona.id : nextPersona,
+  );
+  const caseCount = cases.length;
   const caseIndex =
     sessionBridge === null &&
     (steering || ended) &&
     casesSince !== null &&
     caseCount > 0
-      ? run.cases[
-          Math.floor(Math.max(now - casesSince, 0) / CASE_MS) % caseCount
-        ]
+      ? Math.floor(Math.max(now - casesSince, 0) / CASE_MS) % caseCount
       : null;
 
   const doorT = Math.min(Math.max((arcP - 0.36) / 0.64, 0), 1);
@@ -1107,7 +1188,7 @@ export function useStory(
         : -1;
   const hole = telemetry.rabbitHole;
   const tvStep = tvShareOf(pushHeld);
-  const tvVal = tvShareOf(pushHeld, leanOf(hole));
+  const tvVal = tvShareOf(pushHeld, leanOf(hole), storyHeld);
   const eyesVal = nextFired.you !== undefined || ended;
 
   // Detect room-object shifts to trigger 1.5s Room Shift Pings
@@ -1141,7 +1222,13 @@ export function useStory(
       nextPings.tally = now;
       pingChanged = true;
     }
+    // The news turns with your own topic from its third step on.
+    if (storyHeld > snap.story && storyHeld >= 2) {
+      nextPings.tv = now;
+      pingChanged = true;
+    }
     if (
+      storyHeld !== snap.story ||
       tvStep !== snap.tv ||
       flyers.length !== snap.flyers ||
       steerRamp !== snap.locks ||
@@ -1156,6 +1243,7 @@ export function useStory(
         eyes: eyesVal,
         scale: scaleVal,
         redTallies: redCount,
+        story: storyHeld,
       };
     }
   }
@@ -1187,7 +1275,10 @@ export function useStory(
     figures: steerRamp,
     locks: steerRamp,
     candle: candleOf(arcP, ended),
+    heat: heatOf(feed.current.video, feed.current.source === "ad"),
     caseIndex,
+    caseFile: caseIndex === null ? null : cases[caseIndex],
+    caseCount,
     sessionBridge,
   };
 
@@ -1240,6 +1331,16 @@ export function useStory(
       icon: topTopic,
       chart: topicsChart(feed),
       red: false,
+      ...openSlot("why"),
+    },
+    {
+      key: "step",
+      label: "STEP",
+      value:
+        lead === null
+          ? "???"
+          : `${STORYLINES[lead.topic].name} ${lead.held + 1}/${TOP_TIER + 1}`,
+      red: lead !== null && lead.held >= 2,
       ...openSlot("why"),
     },
     {
@@ -1380,21 +1481,37 @@ export function useStory(
           place: "near",
           offset: [40, -340],
         }
-      : {
-          key: "end-push",
-          anchor: "tv",
-          tone: "cyan",
-          name: "RABBIT HOLE",
-          value: "YOU DID NOT GO DOWN",
-          line:
-            metrics.pushCount > 0
-              ? `${countOf(metrics.pushCount, "One political video was", "political videos were")} tried on you. You did not stay on ${
-                  metrics.pushCount === 1 ? "it" : "any of them"
-                }.`
-              : "No political videos were tried on you.",
-          place: "near",
-          offset: [40, -340],
-        },
+      : lead !== null && lead.held >= 2
+        ? {
+            key: "end-push",
+            anchor: "tv",
+            tone: "red",
+            name: `${STORYLINES[lead.topic].name} RABBIT HOLE`,
+            endPlate: storyStepText(lead),
+            value: STORYLINES[lead.topic].steps[lead.held].title,
+            line: `You started on "${STORYLINES[lead.topic].steps[0].title.toLowerCase()}". ${
+              metrics.pushCount > 0
+                ? "You skipped the political videos, but this hole you went down."
+                : "One step at a time, this is where the videos went."
+            }`,
+            place: "near",
+            offset: [40, -340],
+          }
+        : {
+            key: "end-push",
+            anchor: "tv",
+            tone: "cyan",
+            name: "RABBIT HOLE",
+            value: "YOU DID NOT GO DOWN",
+            line:
+              metrics.pushCount > 0
+                ? `${countOf(metrics.pushCount, "One political video was", "political videos were")} tried on you. You did not stay on ${
+                    metrics.pushCount === 1 ? "it" : "any of them"
+                  }.`
+                : "No political videos were tried on you.",
+            place: "near",
+            offset: [40, -340],
+          },
     {
       key: "end-window",
       anchor: "window",
@@ -1429,7 +1546,8 @@ export function useStory(
     },
   ];
 
-  const probes = buildProbes(feed, room, side, feed.sessionMs);
+  const report = reportFor(feed.history.length, profile.push, lead);
+  const probes = buildProbes(feed, room, side, feed.sessionMs, report);
 
   const resetStory = useCallback(() => {
     setTrack({
@@ -1450,6 +1568,9 @@ export function useStory(
     booting,
     tagsFired: queue.length,
     room,
+    report,
+    cases,
+    bulletins: storyBulletins(lead),
     finals,
     probes,
     pings: track.pings,

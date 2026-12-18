@@ -9,8 +9,7 @@ import {
 import type { ReflectionState } from "../algorithm/reflection";
 import { isKioskMode, runFor } from "../algorithm/story";
 import { CATEGORY_COLORS } from "../data/categories";
-import { reportFor } from "../data/news";
-import { CASE_FILES, LADDERS } from "../data/politics";
+import { LADDERS } from "../data/politics";
 import { isMuted, setMuted, unlockSound } from "../hooks/sound";
 import { useFeed } from "../hooks/useFeed";
 import { useHutScene, type Look } from "../hooks/useHutScene";
@@ -227,8 +226,8 @@ function RoomScene() {
           title: rungs[pushed.level].title,
           from: pushed.level > 0 ? rungs[0].title : null,
         };
-  const caseNumber =
-    room.caseIndex === null ? 0 : run.cases.indexOf(room.caseIndex) + 1;
+  const caseNumber = room.caseIndex === null ? 0 : room.caseIndex + 1;
+  const { report } = story;
 
   useHutScene(
     stage,
@@ -241,13 +240,14 @@ function RoomScene() {
       dragging,
       lowerHand: false,
       videos: pulls,
-      report: reportFor(pulls, pushed),
+      report,
       room: { ...room, ended: feed.ended },
       sessionBridge: room.sessionBridge,
-      caseFile: room.caseIndex === null ? null : CASE_FILES[room.caseIndex],
+      caseFile: room.caseFile,
       push: pushOnTv,
-      casePip: [caseNumber, run.cases.length],
+      casePip: [caseNumber, room.caseCount],
       glow: CATEGORY_COLORS[feed.current.video.category][1],
+      heat: room.heat,
       aside: false,
       logoReady,
       onProgress: setLoadProgress,
@@ -351,6 +351,13 @@ function RoomScene() {
     <main
       className={classes.join(" ")}
       data-video={feed.activeIndex}
+      data-topic={feed.current.video.category}
+      data-tv={report.id}
+      data-story={
+        feed.telemetry.story === null
+          ? ""
+          : `${feed.telemetry.story.topic} ${feed.telemetry.story.held}`
+      }
       style={{
         ["--room-light" as string]: (1 - room.darkness * 0.72).toFixed(3),
       }}
@@ -505,6 +512,8 @@ function RoomScene() {
           tags={story.finals}
           probe={activeProbe}
           persona={feed.telemetry.persona}
+          cases={story.cases}
+          bulletins={story.bulletins}
           minutes={minutes}
           co2={story.co2}
           onRestart={handleRestart}

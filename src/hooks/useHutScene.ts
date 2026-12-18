@@ -106,6 +106,9 @@ type HutInput = {
   push: HutPush | null;
   /** The colour of the video on screen, like "#ff8a00". */
   glow: string;
+  /** How far down its storyline the video on screen is, 0 to 1: the light
+      the phone throws on your hand turns red and harsher with it. */
+  heat: number;
   /** The panel is open beside the phone: the view moves over for it. */
   aside: boolean;
   /** Whether the loading screen's logo has decoded and is ready to paint. */
@@ -142,6 +145,8 @@ const TIP_EASE = 45;
 /** Frames drawn before the hut counts as loaded: the first one is where the
     graphics card builds its programs, which can take seconds. */
 const READY_AFTER = 2;
+/** The light of a video at the deep end of its storyline. */
+const HOT_GLOW = colorOf("#fe2c55");
 /** Never stall startup if web fonts take too long to settle. */
 const FONTS_TIMEOUT_MS = 1000;
 /** A frame that takes the graphics card longer than this, in milliseconds,
@@ -452,7 +457,12 @@ export function useHutScene(
       const follow = press === 0 ? 1 : 1 - Math.exp(-elapsed * TIP_EASE);
       tip = mix2(tip, wantTip, follow);
 
-      glow = mix(glow, colorOf(want.glow), 1 - Math.exp(-elapsed * 1.4));
+      const heat = clamp(want.heat, 0, 1);
+      const wantGlow = scale(
+        mix(colorOf(want.glow), HOT_GLOW, 0.7 * heat),
+        1 + 0.5 * heat,
+      );
+      glow = mix(glow, wantGlow, 1 - Math.exp(-elapsed * 1.4));
 
       const view = multiply(
         rotationX(radians(-pitch)),

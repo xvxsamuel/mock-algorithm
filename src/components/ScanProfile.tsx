@@ -28,6 +28,7 @@ function ScanProfile({ profile }: { profile: ProfileState }) {
   const rows = [
     ["AGE", slot("age")],
     ["LIKES", slot("topic")],
+    ["STEP", slot("step")],
     ["MOOD", slot("mood")],
     ["SIDE", slot("side")],
   ] as const;

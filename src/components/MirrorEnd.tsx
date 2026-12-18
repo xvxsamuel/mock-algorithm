@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { Persona } from "../algorithm/reflection";
 import { MINUTES_PER_DAY } from "../data/experiments";
-import { CASE_FILES } from "../data/politics";
+import type { NewsReport } from "../data/news";
+import type { CaseFile } from "../data/politics";
 import { WORLD_FACTS } from "../data/world";
 import type { ProbeData, ScanTag } from "../hooks/useStory";
 import ScanLayer from "./ScanLayer";
@@ -41,6 +42,10 @@ type MirrorEndProps = {
   tags: readonly ScanTag[];
   probe: ProbeData | null;
   persona: Persona;
+  /** The case files the TV went round in this run. */
+  cases: readonly CaseFile[];
+  /** The news the TV showed on your own topic. */
+  bulletins: readonly NewsReport[];
   minutes: number;
   co2: number;
   onRestart: () => void;
@@ -56,6 +61,8 @@ function MirrorEnd({
   tags,
   probe,
   persona,
+  cases,
+  bulletins,
   minutes,
   co2,
   onRestart,
@@ -140,8 +147,8 @@ function MirrorEnd({
 
       {sources && (
         <ul className="mirror-sources">
-          {CASE_FILES.map((file) => (
-            <li key={file.place}>
+          {cases.map((file) => (
+            <li key={`case ${file.url}`}>
               <a href={file.url} target="_blank" rel="noreferrer">
                 <strong>{file.source}</strong>
                 <span>
@@ -153,6 +160,16 @@ function MirrorEnd({
               </a>
             </li>
           ))}
+          {bulletins.flatMap((bulletin) =>
+            bulletin.sources.map((source) => (
+              <li key={`${bulletin.id} ${source.url}`}>
+                <a href={source.url} target="_blank" rel="noreferrer">
+                  <strong>{source.name}</strong>
+                  <span>TV news: {bulletin.headline}</span>
+                </a>
+              </li>
+            )),
+          )}
           {ROOM_SOURCES.map((source) => (
             <li key={source.url}>
               <a href={source.url} target="_blank" rel="noreferrer">
