@@ -488,6 +488,15 @@ function digest(trace, content) {
           lastLikes,
         );
 
+  // C12: the price of an ad is shown over that ad, or straight after it.
+  const sold = trace.beats.sold;
+  out.soldNear =
+    sold === undefined
+      ? null
+      : [sold.reel, sold.reel - 1].some(
+          (k) => reels.find((r) => r.k === k)?.kind === "ad",
+        );
+
   // C7: "more of the same" against the ten clips that came before it.
   const deeper = trace.beats.deeper;
   out.sameTrue = null;
@@ -998,6 +1007,14 @@ export function scorecard(traces, content) {
       "political clips shown to visitors without (per session)",
       mean(quiet.map((d) => d.political)),
       ["<=", 4],
+    ),
+    metric(
+      "C12",
+      "overlay",
+      "'SOLD' is shown over an ad or straight after one",
+      share(known(ds, "soldNear"), Boolean),
+      [">=", 0.9],
+      "%",
     ),
     metric(
       "C13",

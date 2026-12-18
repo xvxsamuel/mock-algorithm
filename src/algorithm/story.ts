@@ -60,7 +60,7 @@ export const BEAT_WINDOWS: Record<BeatId, BeatWindow> = {
   test: { act: 1, eligibleAt: 0.2, fallbackAt: 0.28 },
   named: { act: 1, eligibleAt: 0.29, fallbackAt: 0.36 },
   leave: { act: 1, eligibleAt: 0.36, fallbackAt: 0.44 },
-  sold: { act: 1, eligibleAt: 0.41, fallbackAt: 0.48 },
+  sold: { act: 1, eligibleAt: 0.33, fallbackAt: 0.48 },
   sides: { act: 2, eligibleAt: 0.48, fallbackAt: 0.56 },
   push: { act: 2, eligibleAt: 0.58, fallbackAt: 0.66 },
   deeper: { act: 3, eligibleAt: 0.68, fallbackAt: 0.75 },

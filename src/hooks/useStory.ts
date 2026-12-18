@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cappedWatchRatio } from "../algorithm/impression";
+import { cappedWatchRatio, type Impression } from "../algorithm/impression";
 import type { ScoredVideo } from "../algorithm/ranking";
 import {
   formatRungHeld,
@@ -528,6 +528,15 @@ function railOf(feed: FeedController): RailState | null {
 /* Behavioral Trigger Evaluation & Honest Dynamic Beat Copy            */
 /* ------------------------------------------------------------------ */
 
+/** A topic tried on the visitor and swiped away, their favourite aside. */
+function failedTest(shown: Impression, liked: Category | null): boolean {
+  return (
+    shown.source === "explore" &&
+    shown.watchMs < QUICK_SKIP_MS &&
+    shown.video.category !== liked
+  );
+}
+
 function beatTriggered(
   beat: BeatId,
   feed: FeedController,
@@ -539,6 +548,10 @@ function beatTriggered(
   const finished = feed.history.map((h) => h.impression);
   const last = finished.at(-1);
   const { telemetry } = feed;
+  // A board lands best over the clip it is about, or straight after it.
+  const inView = [feed.current, last].filter(
+    (i): i is Impression => i !== undefined && i.source !== "ad",
+  );
 
   switch (beat) {
     case "tracking":
@@ -552,6 +565,7 @@ function beatTriggered(
       ).length;
       return (
         stays >= 2 &&
+        inView.some((i) => i.video.category === top) &&
         finished.some(
           (i) =>
             cappedWatchRatio(i) >= COMPLETION_RATIO ||
@@ -564,11 +578,7 @@ function beatTriggered(
     case "test":
       return (
         telemetry.exp1.status === "decided" ||
-        finished.some(
-          (i) =>
-            (i.source === "explore" && i.watchMs < QUICK_SKIP_MS) ||
-            i.interactions.notInterested,
-        )
+        (last !== undefined && failedTest(last, telemetry.topTopic))
       );
     case "named":
       return (
@@ -583,7 +593,8 @@ function beatTriggered(
     case "leave":
       return telemetry.skipStreak >= 3 || telemetry.exitRisk >= 0.48;
     case "sold":
-      return finished.some((i) => i.source === "ad");
+      // Said over an ad or straight after one, so the price is that ad's.
+      return feed.current.source === "ad" || last?.source === "ad";
     case "sides": {
       const seenIds = new Set(finished.map((i) => i.video.id));
       return seenIds.has(SIDES_TEST[0].id) && seenIds.has(SIDES_TEST[1].id);
@@ -595,8 +606,16 @@ function beatTriggered(
           last.video.intensity >= 0.75 &&
           last.watchMs >= 4500)
       );
-    case "deeper":
+    case "deeper": {
+      const story = telemetry.story;
+      if (story !== null && story.held >= 2) {
+        return inView.some(
+          (i) =>
+            i.video.category === story.topic && tierOf(i.video) === story.held,
+        );
+      }
       return telemetry.feedNarrowing >= 0.35 || telemetry.metrics.p_held >= 2;
+    }
     case "you":
       return (
         telemetry.persuadability >= 0.45 ||
@@ -742,7 +761,8 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
       }
       const skippedExp = feed.history
         .map((h) => h.impression)
-        .find((i) => i.source === "explore" && i.watchMs < QUICK_SKIP_MS);
+        .filter((i) => failedTest(i, liked))
+        .at(-1);
       if (skippedExp !== undefined) {
         return {
           key: beat,
