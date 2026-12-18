@@ -49,3 +49,13 @@ node scripts/sim/thirds.mjs try1                               # liking, step an
 - The targets are judgement calls. When one fails, read the cases behind it
   (`--worst`) before changing the engine: sometimes the target or the visitor
   model is what is wrong.
+
+## Checking the ad explanation
+
+On an ad, open **Why this ad?**. The first paragraph identifies the
+publisher or the creator's disclosure. The second explains the simulated
+bid for that view. The clock and video should stay still while you read.
+Close with **Back to feed** or Escape and check that playback resumes.
+The local library check exercises this pause in both run modes.
+
+![The ad panel for a sponsored creator post and a brand commercial](ad-examples.png)
