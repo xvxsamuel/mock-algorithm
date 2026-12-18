@@ -1164,7 +1164,6 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
   // The small ones first: without the browser's help they are built in
   // this order, and the loading screen moves soonest this way.
   const jobs = [screenJob, inkJob, depthJob, ...hutJobs];
-  let programsStarted = false;
   let built = 0;
   let hut: Layer | null = null;
   let glass: Layer | null = null;
@@ -1256,6 +1255,13 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
         });
         if (gl === null) return fail();
         parallel = gl.getExtension("KHR_parallel_shader_compile");
+        // Slowest, and off this thread: they get on with it during the rest.
+        if (parallel !== null) {
+          for (const job of jobs) {
+            job.pending = startProgram(gl, job.vertex, job.fragment);
+            if (job.pending === null) return fail();
+          }
+        }
         currentProgress = 1 / PIECES;
         stage = 1;
         return false;
@@ -1355,14 +1361,6 @@ export function createHutLoader(canvas: HTMLCanvasElement): HutLoader {
           tvQuad === null
         ) {
           return fail();
-        }
-        if (parallel !== null && !programsStarted) {
-          for (const job of jobs) {
-            job.pending = startProgram(gl, job.vertex, job.fragment);
-            if (job.pending === null) return fail();
-          }
-          programsStarted = true;
-          if (!blocking) return false;
         }
         for (const job of jobs) {
           if (job.program !== null) continue;

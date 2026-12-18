@@ -101,25 +101,6 @@
   );
 }
 
-.recap-slot.is-on .recap-card > * {
-  animation: recap-in 260ms steps(5) both;
-}
-
-.recap-slot.is-on .recap-headline {
-  animation-delay: 60ms;
-}
-
-.recap-slot.is-on .recap-art {
-  animation-delay: 120ms;
-}
-
-@keyframes recap-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-}
-
 .recap-kicker {
   display: flex;
   align-items: center;
@@ -219,7 +200,12 @@
   height: 100%;
 }
 
-.recap-slot.is-on .recap-track i {
+/* Empty until the card arrives. The words just move with the swipe. */
+.recap-slot:not(.is-seen) .recap-track i {
+  transform: scaleX(0);
+}
+
+.recap-slot.is-seen .recap-track i {
   transform-origin: left;
   animation: recap-grow 420ms steps(8) 120ms both;
 }
@@ -407,9 +393,12 @@
 
 @media (prefers-reduced-motion: reduce) {
   .recap-hint,
-  .recap-hint svg,
-  .recap-slot.is-on .recap-card > *,
-  .recap-slot.is-on .recap-track i {
+  .recap-hint svg {
     animation: none;
+  }
+
+  .recap-slot:is(.is-seen, :not(.is-seen)) .recap-track i {
+    animation: none;
+    transform: none;
   }
 }

@@ -27,7 +27,7 @@ import {
 import { useFeed } from "../hooks/useFeed";
 import { useHutScene, type Look } from "../hooks/useHutScene";
 import { useMediaLibrary } from "../hooks/useMediaLibrary";
-import { usePortraitPreview } from "../hooks/usePortrait";
+import { preloadPortraits, usePortraitPreview } from "../hooks/usePortrait";
 import {
   ROOM_MARK_ANCHORS,
   useStory,
@@ -172,6 +172,9 @@ function RoomScene() {
   const [logoReady, setLogoReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(0);
   const [menuReady, setMenuReady] = useState(false);
+  useEffect(() => {
+    if (menuReady) preloadPortraits();
+  }, [menuReady]);
   const [entered, setEntered] = useState(false);
   const [sessionId, setSessionId] = useState(0);
 

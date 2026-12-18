@@ -13,6 +13,45 @@ const samples = [
   { persona: "hermit", darkness: 0.4 },
 ] satisfies { persona: PersonaId; darkness: number }[];
 
+let code: Promise<typeof import("../scene/portrait")> | undefined;
+const models = new Map<Portrait["id"], Promise<ArrayBuffer>>();
+
+function loadCode() {
+  code ??= import("../scene/portrait").catch((error: unknown) => {
+    code = undefined;
+    throw error;
+  });
+  return code;
+}
+
+function loadModel(id: Portrait["id"]): Promise<ArrayBuffer> {
+  const known = models.get(id);
+  if (known) return known;
+  const model = loadCode()
+    .then(({ modelUrls }) => fetch(modelUrls[id]))
+    .then((response) => {
+      if (!response.ok) throw new Error(`Cannot load the ${id} portrait`);
+      return response.arrayBuffer();
+    })
+    .catch((error: unknown) => {
+      // Let the ending try again.
+      models.delete(id);
+      throw error;
+    });
+  models.set(id, model);
+  return model;
+}
+
+/** Fetch every reflection before the session starts. A deploy renames these
+    files, so a page left open could not find them any more at the end. */
+export function preloadPortraits(): void {
+  for (const { id } of Object.values(PORTRAITS)) {
+    loadModel(id).catch(() => {
+      /* The ending tries again, and reports it if it still fails. */
+    });
+  }
+}
+
 export function usePortraitPreview() {
   const [preview, setPreview] = useState(() => {
     if (!import.meta.env.DEV) return null;
@@ -58,29 +97,26 @@ export function usePortrait(
     const element = canvas.current;
     if (!element || portrait === failed) return;
 
-    const controller = new AbortController();
-    const { signal } = controller;
+    let stopped = false;
     let active: PortraitRenderer | undefined;
 
-    async function start(target: HTMLCanvasElement, { id, name }: Portrait) {
-      const { createPortraitRenderer, modelUrls } =
-        await import("../scene/portrait");
-      if (signal.aborted) return;
-      const response = await fetch(modelUrls[id], { signal });
-      if (!response.ok) throw new Error(`Cannot load ${name}`);
-      const model = await response.arrayBuffer();
-      if (signal.aborted) return;
+    async function start(target: HTMLCanvasElement, { id }: Portrait) {
+      const [{ createPortraitRenderer }, model] = await Promise.all([
+        loadCode(),
+        loadModel(id),
+      ]);
+      if (stopped) return;
       active = createPortraitRenderer(target, model, id);
       onRenderer(active);
     }
 
     start(element, portrait).catch((error: unknown) => {
-      if (signal.aborted) return;
+      if (stopped) return;
       console.error(error);
       setFailed(portrait);
     });
     return () => {
-      controller.abort();
+      stopped = true;
       onRenderer(null);
       active?.dispose();
     };

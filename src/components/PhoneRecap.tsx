@@ -429,6 +429,8 @@ function PhoneRecap({
 }: PhoneRecapProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
+  /** The furthest card so far. Its bars grow once and then stay. */
+  const [seen, setSeen] = useState(0);
   /** You have moved the cards yourself: they stop moving on their own. */
   const [own, setOwn] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -480,6 +482,7 @@ function PhoneRecap({
     const now = Math.min(Math.max(Math.round(at), 0), last);
     if (now === index) return;
     setIndex(now);
+    setSeen((furthest) => Math.max(furthest, now));
     const card = now === 0 ? null : cards[now - 1];
     onShown({
       index: now,
@@ -590,11 +593,10 @@ function PhoneRecap({
           </p>
         </section>
         {cards.map((card, i) => {
-          const on = index === i + 1;
           return (
             <section
               key={card.key}
-              className={on ? "recap-slot is-on" : "recap-slot"}
+              className={seen > i ? "recap-slot is-seen" : "recap-slot"}
               aria-label={`${card.kicker}: ${card.big}`}
             >
               <div

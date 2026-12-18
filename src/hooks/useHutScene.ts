@@ -160,6 +160,17 @@ const READY_AFTER = 2;
 const HOT_GLOW = colorOf("#fe2c55");
 /** Never stall startup if web fonts take too long to settle. */
 const FONTS_TIMEOUT_MS = 1000;
+/** How long the brightness slider has to be left alone before the hut's
+    setup goes on. */
+const SETTLE_MS = 250;
+const BUSY_EVENTS = [
+  "pointerdown",
+  "pointermove",
+  "pointerup",
+  "pointercancel",
+  "keydown",
+  "input",
+] as const;
 /** The scale's beam is a damped spring: it swings past a new reading, then
     settles, once every 2.5 seconds or so. */
 const BEAM_SPRING = 6.3;
@@ -356,10 +367,30 @@ export function useHutScene(
       tappedAt = performance.now() - pausedMs;
     };
     phoneElement.addEventListener("click", onTap, true);
+
+    // Setting the hut up holds the page for a moment at a time. While the
+    // visitor is at the brightness slider it waits for a pause in between.
+    let pressed = false;
+    let busyUntil = 0;
+    const onBusy = (event: Event) => {
+      if (event.type === "pointerdown") pressed = true;
+      if (event.type === "pointerup" || event.type === "pointercancel")
+        pressed = false;
+      busyUntil = performance.now() + SETTLE_MS;
+    };
+    for (const type of BUSY_EVENTS)
+      window.addEventListener(type, onBusy, { capture: true, passive: true });
     let request = 0;
 
     const frame = (now: number) => {
       request = requestAnimationFrame(frame);
+      if (
+        latest.current.calibrating &&
+        (pressed || performance.now() < busyUntil)
+      ) {
+        before = now;
+        return;
+      }
       if (!setupDone) {
         before = now;
         if (!latest.current.logoReady || !fontsReady) {
@@ -691,6 +722,8 @@ export function useHutScene(
       cancelAnimationFrame(request);
       headRequest.abort();
       window.clearTimeout(fontTimer);
+      for (const type of BUSY_EVENTS)
+        window.removeEventListener(type, onBusy, { capture: true });
       observer.disconnect();
       phoneElement.removeEventListener("click", onTap, true);
       canvasElement.removeEventListener("webglcontextlost", onLost);
