@@ -160,10 +160,10 @@ function RoomScene() {
   const feed = useFeed(run, library);
   const preview = usePortraitPreview();
 
-  // Two-stage entry: WebGL compiles first, then PICK UP PHONE unlocks audio & starts feed.
+  // Show real load progress, then the cabin reveal. Play unlocks the audio.
   const [logoReady, setLogoReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(0);
-  const [sceneLoaded, setSceneLoaded] = useState(false);
+  const [menuReady, setMenuReady] = useState(false);
   const [entered, setEntered] = useState(false);
   const [sessionId, setSessionId] = useState(0);
 
@@ -361,10 +361,7 @@ function RoomScene() {
       logoReady,
       title: !entered,
       onProgress: setLoadProgress,
-      onReady: () => {
-        setLoadProgress(1);
-        setSceneLoaded(true);
-      },
+      onReady: () => setMenuReady(true),
     },
     anchors,
   );
@@ -733,7 +730,7 @@ function RoomScene() {
         demo={run.mode === "demo"}
         onDemo={handleDemo}
         progress={loadProgress}
-        loaded={sceneLoaded}
+        menuReady={menuReady}
         started={entered}
         onLogoReady={() => setLogoReady(true)}
         onStart={handleStart}
