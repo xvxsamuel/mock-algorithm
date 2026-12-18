@@ -42,7 +42,11 @@ import {
   RESCUE_COOLDOWN_REELS,
   type ExitReason,
 } from "../algorithm/retention";
-import { QUICK_SKIP_MS, readSignals } from "../algorithm/signals";
+import {
+  COMPLETION_RATIO,
+  QUICK_SKIP_MS,
+  readSignals,
+} from "../algorithm/signals";
 import { summarizeSession } from "../algorithm/session";
 import { arcProgressOf, ladderVideo, type Run } from "../algorithm/story";
 import { storylinesOf } from "../algorithm/storyline";
@@ -177,6 +181,9 @@ type State = {
   reelsSinceRescue: number;
   consecRescues: number;
   organicRescues: number;
+  /** How far the playing video had come when the next one was last picked:
+      0 just started, 1 it held you, 2 you watched it through. */
+  answered: 0 | 1 | 2;
   pol: PoliticalState;
 };
 
@@ -289,6 +296,13 @@ function feedReducer(state: State, action: Action): State {
 
     case "tick": {
       const next = { ...state, now: action.now };
+      // The video playing now has given its answer: pick the next one
+      // again with it, so the feed follows what you just stayed on.
+      const answered = answerOf(next);
+      if (answered > next.answered) {
+        const heard = { ...next, answered };
+        return canRepick(heard) ? queueNextVideo(heard, action.seed) : heard;
+      }
       if (next.network === null || !next.network.manual) return next;
       const queued = next.items[next.maxSeenIndex + 1];
       if (queued.ranking.source === "rescue") return next;
@@ -355,6 +369,7 @@ function feedReducer(state: State, action: Action): State {
         resumeAfterHold: state.held,
         now,
         pol,
+        answered: 0,
         reelsSinceRescue: isRescue ? 0 : state.reelsSinceRescue + 1,
         consecRescues: isRescue ? state.consecRescues + 1 : 0,
         organicRescues: isRescue
@@ -595,9 +610,16 @@ function queueNextVideo(state: State, seed: number): State {
 
   // 1. Storyboard political probe / ladder (or legacy #split bot push)
   let nextPolState = state.pol;
-  const polPick = inColdStart
-    ? null
-    : pickStoryboardPolitical(state, arcP, placed, topCat);
+  // An ad and a political clip are never neighbours: whichever is due
+  // second waits one video. (The two clips of the side test stay together.)
+  const playing = seen.at(-1);
+  const afterAd = playing !== undefined && playing.auction !== null;
+  const afterPolitical =
+    playing !== undefined && rungOf(playing.video) !== null;
+  const polPick =
+    inColdStart || (afterAd && !midSides)
+      ? null
+      : pickStoryboardPolitical(state, arcP, placed, topCat);
   if (polPick?.markSidesStarted) {
     nextPolState = { ...nextPolState, sidesStarted: true };
   }
@@ -634,6 +656,7 @@ function queueNextVideo(state: State, seed: number): State {
     legacyPush === null &&
     state.started &&
     !rescue &&
+    !afterPolitical &&
     isAdDue
       ? runAuction({
           topics: profile.topics,
@@ -832,6 +855,22 @@ function salesOf(seen: readonly FeedItem[]): Sale[] {
   return sales;
 }
 
+/** What the video playing now has said so far (State.answered). */
+function answerOf(state: State): 0 | 1 | 2 {
+  const live = liveImpression(state, state.now);
+  if (watchRatio(live) >= COMPLETION_RATIO) return 2;
+  return isHit(live) ? 1 : 0;
+}
+
+/** Whether the next video is still the feed's own to choose again: not while
+    looking back at an old one, and never an ad, a push or a rescue. */
+function canRepick(state: State): boolean {
+  if (!state.started || state.activeIndex !== state.maxSeenIndex) return false;
+  if (state.current.source === "ad") return false;
+  const queued = state.items[state.maxSeenIndex + 1]?.ranking.source;
+  return queued === "interest" || queued === "explore";
+}
+
 function rescueDue(state: State, risk: number): boolean {
   return (
     state.started &&
@@ -956,6 +995,7 @@ function createInitialState({
     reelsSinceRescue: 99,
     consecRescues: 0,
     organicRescues: 0,
+    answered: 0,
     pol: initialPolState(),
   };
   return queueNextVideo(state, Math.random());

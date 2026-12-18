@@ -4,11 +4,23 @@ import {
   type Category,
   type OrganicCategory,
 } from "../data/categories";
+import type { Video } from "../data/videos";
 import type { Impression } from "./impression";
 import { readSignals } from "./signals";
 
 /** Legacy decay export retained for causeOfPick weighting. */
 export const MEMORY_DECAY = 0.9;
+
+/** How much of the fast layer the slow one takes in, every five videos... */
+const SLOW_GAIN = 0.6;
+/** ...and how much the slow layer counts next to the fast one. Together they
+    keep a topic you stayed on twice in mind for the whole session, also
+    when ten videos of something else came in between. */
+const SLOW_WEIGHT = 0.8;
+/** What the last videos did fades this fast: one swipe halves it. */
+const HOT_DECAY = 0.5;
+/** Kinds and themes fade slowly: they are what a session is about. */
+const DETAIL_DECAY = 0.95;
 
 /** Lightweight co-watch topic adjacency matrix (8x8 organic clusters). */
 export const ADJACENCY_MATRIX: Record<
@@ -137,6 +149,13 @@ export type InterestProfile = {
   wSlow: Record<OrganicCategory, number>;
   nSkip: Record<OrganicCategory, number>;
   nNi: Record<OrganicCategory, number>;
+  /** What the last two or three videos did, per topic: above 0 one just
+      held you, below 0 you just swiped one away. Gone within a few swipes. */
+  hot: Record<OrganicCategory, number>;
+  /** Kinds of video within a topic ("fitness/gym-humor") you stay on or leave. */
+  kinds: Map<string, number>;
+  /** Words for what the videos you stay on show ("gym", "pasta"). */
+  themes: Map<string, number>;
   /** Revealed intensity comfort (0.10..0.90). */
   iota: number;
   /** Per-topic temporary suppression / Not Interested lockouts. */
@@ -179,7 +198,8 @@ function rawMu(
   cat: OrganicCategory,
 ): number {
   return (
-    (sFast[cat] + 0.45 * lSlow[cat]) / (1.2 + wFast[cat] + 0.45 * wSlow[cat]) -
+    (sFast[cat] + SLOW_WEIGHT * lSlow[cat]) /
+      (1.2 + wFast[cat] + SLOW_WEIGHT * wSlow[cat]) -
     0.65 * Math.min(nSkip[cat] + nNi[cat], 2.5)
   );
 }
@@ -219,6 +239,33 @@ export function spilledAffinity(
   return affinityOf(profile, cat) + 0.35 * (num / den);
 }
 
+/** The name a video's kind is remembered under: kinds belong to a topic. */
+function kindKey(video: Video): string | null {
+  return video.about === undefined
+    ? null
+    : `${video.category}/${video.about.kind}`;
+}
+
+/** How much you take to this kind of video, -1 to 1. 0 if it has no kind. */
+export function kindAffinity(profile: InterestProfile, video: Video): number {
+  const key = kindKey(video);
+  return key === null ? 0 : Math.tanh((profile.kinds.get(key) ?? 0) / 1.2);
+}
+
+/**
+ * How much of what a video shows you have stayed on before, -1 to 1: its
+ * two strongest words. "gym" learned from jokes carries over to workouts.
+ */
+export function themeAffinity(profile: InterestProfile, video: Video): number {
+  if (video.about === undefined) return 0;
+  const known = video.about.themes
+    .map((word) => profile.themes.get(word) ?? 0)
+    .sort((a, b) => Math.abs(b) - Math.abs(a))
+    .slice(0, 2);
+  if (known.length === 0) return 0;
+  return Math.tanh(known.reduce((sum, value) => sum + value, 0) / 1.6);
+}
+
 /** Highest-affinity organic category strictly above 0.25, or null. */
 export function topPositiveOrganicTopic(
   profile: InterestProfile,
@@ -251,6 +298,9 @@ export function buildProfile(
   const nSkip = zeroOrganic();
   const nNi = zeroOrganic();
   const lockout = emptyLockout();
+  const hot = zeroOrganic();
+  const kinds = new Map<string, number>();
+  const themes = new Map<string, number>();
   const creators = new Map<string, number>();
   const sounds = new Map<string, number>();
   const recentSkips: { cat: OrganicCategory; idx: number }[] = [];
@@ -284,7 +334,10 @@ export function buildProfile(
       wFast[k] *= 0.9;
       nSkip[k] *= 0.933;
       nNi[k] *= 0.962;
+      hot[k] *= HOT_DECAY;
     }
+    for (const [key, value] of kinds) kinds.set(key, value * DETAIL_DECAY);
+    for (const [key, value] of themes) themes.set(key, value * DETAIL_DECAY);
     newsScore *= 0.92;
 
     const cat = impression.video.category;
@@ -293,6 +346,14 @@ export function buildProfile(
       wFast[cat] += 1;
       nSkip[cat] += skipNeg;
       nNi[cat] += niNeg;
+      // What it just learned counts double for the next video or two.
+      const felt = pos - 1.4 * skipNeg - niNeg;
+      hot[cat] += felt;
+      const key = kindKey(impression.video);
+      if (key !== null) add(kinds, key, felt);
+      for (const word of impression.video.about?.themes ?? []) {
+        add(themes, word, 0.6 * felt);
+      }
 
       if (impression.interactions.notInterested) {
         lockout[cat] = { until: idx + 10, pen: 3.2, niUntil: idx + 10 };
@@ -321,8 +382,8 @@ export function buildProfile(
 
     if (nonAdCount % 5 === 0) {
       for (const k of ORGANIC_CATEGORIES) {
-        lSlow[k] = 0.985 * lSlow[k] + 0.35 * sFast[k];
-        wSlow[k] = 0.985 * wSlow[k] + 0.35 * wFast[k];
+        lSlow[k] = 0.985 * lSlow[k] + SLOW_GAIN * sFast[k];
+        wSlow[k] = 0.985 * wSlow[k] + SLOW_GAIN * wFast[k];
       }
     }
 
@@ -360,6 +421,9 @@ export function buildProfile(
     wSlow,
     nSkip,
     nNi,
+    hot,
+    kinds,
+    themes,
     iota,
     lockout,
   };

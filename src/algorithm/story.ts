@@ -165,9 +165,13 @@ export function arcProgressOf(
   return clamp01(Math.max(timeProgress, blended, capProgress));
 }
 
-/** Auto-advance dwell threshold for passive watching (clamped 12s..26s). */
+/**
+ * When the feed moves on by itself for someone who only watches: just after
+ * the clip ends, so nothing is cut off, and no sooner than 12 s (a short
+ * clip loops once).
+ */
 export function autoAdvanceMs(video: Video): number {
-  return Math.min(Math.max(video.durationSec * 1000 * 1.18, 12_000), 26_000);
+  return Math.min(Math.max(video.durationSec * 1000 + 600, 12_000), 45_000);
 }
 
 /** Act index (0..4) for a given normalized arcProgress. */

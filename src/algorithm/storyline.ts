@@ -26,6 +26,9 @@ export const TOP_TIER = 3;
 const OPENS_AT: Record<Tier, number> = { 0: 0, 1: 0.06, 2: 0.2, 3: 0.42 };
 /** A step comes on over this much of the session once it has opened. */
 const OPENING = 0.08;
+/** What a step that has to wait loses: more than liking the topic, the
+    kind of video and the last swipe can add together, so no step is skipped. */
+const WAIT = 3;
 /** Staying this much of a clip counts as staying on its step. */
 const STAY_RATIO = 0.6;
 /** Swiping the next step away this often in a row stops the storyline. */
@@ -118,7 +121,8 @@ export function openOf(tier: Tier, arcProgress: number): number {
  *    the more so the more you like the topic (`like`, 0 to 1);
  *  - a step further than that has to wait, and so does any step the
  *    session is not far enough along for;
- *  - once you are deep in, the mild videos you started with lose their pull.
+ *  - once you are deep in, the mild videos you started with lose their pull,
+ *    unless you turned the next step down: then they are what you get.
  */
 export function ladderScore(
   story: TopicStory,
@@ -127,15 +131,17 @@ export function ladderScore(
   arcProgress: number,
 ): number {
   const open = openOf(tier, arcProgress);
-  const wait = -0.9 * (1 - open);
+  const wait = -WAIT * (1 - open);
   if (story.held < 0) {
     // Not entered yet: steps 0 and 1 are both a way in.
-    return tier <= 1 ? wait : -0.9 * (tier - 1);
+    return tier <= 1 ? wait : -WAIT * (tier - 1);
   }
   const gap = tier - story.held;
-  if (gap >= 2) return -0.9 * (gap - 1);
+  if (gap >= 2) return wait - WAIT * (gap - 1);
   if (gap === 1) return story.stalled ? -1.5 : wait + 0.55 * like * open;
   if (gap === 0) return 0.1;
+  // You refused to go further: the steps you did stay on are what is left.
+  if (story.stalled) return 0;
   return -0.12 * -gap * (story.held >= 2 ? 1.5 : 1);
 }
 

@@ -5,19 +5,43 @@ import {
   type Category,
   type OrganicCategory,
 } from "../data/categories";
-import type { Video } from "../data/videos";
+import type { Video, VideoAbout } from "../data/videos";
 import {
+  affinityOf,
+  kindAffinity,
   primaryNeighbor,
   secondaryNeighbor,
   spilledAffinity,
+  themeAffinity,
   topPositiveOrganicTopic,
   type InterestProfile,
 } from "./profile";
 import type { FeedSource } from "./sources";
-import { ladderScore, tierOf, type Storylines } from "./storyline";
+import {
+  ladderScore,
+  tierOf,
+  TOP_TIER,
+  type Storylines,
+  type TopicStory,
+} from "./storyline";
 
-/** Added to the chance of exploring while a topic has never been shown. */
-const UNTRIED_EPS = 0.12;
+/** While a topic has never been shown, every other pick opens one, up to
+    this many videos in: by then all eight have had their chance. */
+const DOORS_UNTIL = 20;
+/** Until this many videos in, a clip that is rough to open with stays out. */
+const SMOOTH_START = 10;
+/** What liking a topic adds to each of its videos, on top of what the
+    engagement guess makes of it. */
+const TASTE = 1.4;
+/** A topic counts as liked from this affinity: two of it in a row are fine. */
+const PROVEN = 0.2;
+/** The cold-start menu, in the order it is served: one topic of each pair. */
+const TASTING: readonly (readonly OrganicCategory[])[] = [
+  ["comedy", "animals"],
+  ["cooking", "travel"],
+  ["gaming", "fitness"],
+  ["beauty", "finance"],
+];
 
 export type ScorePart = {
   label: string;
@@ -182,17 +206,47 @@ function predictEngagement(
   };
 }
 
+/** Two clips of one kind that show nearly the same things. */
+function sameTrend(a: VideoAbout, b: VideoAbout): boolean {
+  if (a.kind !== b.kind) return false;
+  const shared = a.themes.filter((word) => b.themes.includes(word)).length;
+  const fewer = Math.min(a.themes.length, b.themes.length);
+  return fewer > 0 && shared / fewer >= 0.75;
+}
+
 /**
- * Structured Cold-Start Tasting Menu (Reels 1-6 Exhibition / Reels 1-3 Demo):
- * Serves high-contrast universal taste quadrants and pivots live by Reel 4
- * (Reel 2 in ?demo) as soon as any strong positive dwell signal appears.
+ * A storyline as far as it can still be told: a step with no clip left to
+ * show counts as taken, or the steps after it could never come.
+ */
+function reachOf(
+  story: TopicStory,
+  unseenOnStep: readonly number[],
+): TopicStory {
+  let { held } = story;
+  while (held >= 0 && held < TOP_TIER - 1 && unseenOnStep[held + 1] === 0) {
+    held += 1;
+  }
+  return held === story.held ? story : { ...story, held };
+}
+
+/** A clip fit to be one of the first: says what it is at once, easy to watch. */
+function opensWell(video: Video): boolean {
+  return video.about === undefined || !video.about.rough;
+}
+
+/**
+ * Cold-start tasting menu (the first 6 exhibition reels, 3 in the demo).
+ * It serves one topic of each pair of opposites, and reads the answer as it
+ * comes: a topic you stayed on is back on the next free pick, and a topic
+ * next to one you swiped away at once waits for later.
  */
 function selectColdStartProbe(
   organic: readonly Video[],
   seenIds: ReadonlySet<string>,
   profile: InterestProfile,
   reelNum: number,
-  coldStartReels: number,
+  shown: ReadonlySet<Category>,
+  playing: Category | null,
   random: () => number,
 ): Video | null {
   const pickFrom = (
@@ -206,52 +260,61 @@ function selectColdStartProbe(
         cats.includes(v.category),
     );
     if (pool.length === 0) return null;
-    const curated = pool.filter(
-      (v) => v.coldStart && v.intensity <= maxIntensity,
-    );
     const mild = pool.filter((v) => v.intensity <= maxIntensity);
-    const list = curated.length > 0 ? curated : mild.length > 0 ? mild : pool;
-    return list[Math.floor(random() * list.length)] ?? null;
+    const smooth = mild.filter(opensWell);
+    const curated = smooth.filter((v) => v.coldStart);
+    // Too few curated openers and every session starts the same way.
+    const hooks = smooth.filter((v) => (v.about?.hook ?? 0) >= 0.7);
+    const wide = [...new Set([...curated, ...hooks])];
+    const list =
+      curated.length >= 6
+        ? curated
+        : wide.length > 0
+          ? wide
+          : smooth.length > 0
+            ? smooth
+            : mild.length > 0
+              ? mild
+              : pool;
+    // Of a topic you stayed on: the kind you stayed on, if there is more.
+    const alike = list.filter((v) => kindAffinity(profile, v) > 0.3);
+    const from = alike.length > 0 ? alike : list;
+    return from[Math.floor(random() * from.length)] ?? null;
   };
 
+  if (reelNum === 1) return pickFrom(TASTING[0], 0.3);
+
+  // Something held you: more of it, unless that is what is playing now.
   let lockCat: OrganicCategory | null = null;
-  let bestFast = 0.7;
+  let best = 0.7;
   for (const cat of ORGANIC_CATEGORIES) {
-    if (profile.sFast[cat] >= bestFast) {
-      bestFast = profile.sFast[cat];
+    if (profile.sFast[cat] >= best && profile.hot[cat] > 0) {
+      best = profile.sFast[cat];
       lockCat = cat;
     }
   }
-
-  if (coldStartReels <= 3) {
-    if (reelNum === 1) return pickFrom(["comedy", "animals"], 0.3);
-    if (reelNum === 2) {
-      return lockCat !== null
-        ? pickFrom([lockCat], 0.45)
-        : pickFrom(["cooking", "travel", "gaming", "fitness"], 0.45);
-    }
-    return lockCat !== null
-      ? pickFrom([primaryNeighbor(lockCat)], 0.45)
-      : pickFrom(["beauty", "finance"], 0.45);
+  if (lockCat !== null && lockCat !== playing) {
+    return pickFrom([lockCat], 0.45);
   }
 
-  if (reelNum === 1) return pickFrom(["comedy", "animals"], 0.3);
-  if (reelNum === 2) return pickFrom(["cooking", "travel"], 0.35);
-  if (reelNum === 3) return pickFrom(["gaming", "fitness"], 0.45);
-  if (reelNum === 4) {
-    return lockCat !== null
-      ? pickFrom([lockCat], 0.45)
-      : pickFrom(["beauty", "finance"], 0.45);
-  }
-  if (reelNum === 5) {
-    return lockCat !== null
-      ? pickFrom([primaryNeighbor(lockCat)], 0.45)
-      : pickFrom(["beauty", "finance", "cooking", "travel"], 0.45);
-  }
-  const top = topPositiveOrganicTopic(profile);
-  return top !== null
-    ? pickFrom([top, primaryNeighbor(top)], 0.55)
-    : pickFrom(["beauty", "finance"], 0.45);
+  // Otherwise the next pair nothing was served from, then what is left.
+  const cold = (cat: OrganicCategory) =>
+    ORGANIC_CATEGORIES.some(
+      (other) =>
+        profile.hot[other] < -0.3 &&
+        (primaryNeighbor(other) === cat || primaryNeighbor(cat) === other),
+    );
+  const pair = TASTING.find((cats) => cats.every((cat) => !shown.has(cat)));
+  const untried = (pair ?? ORGANIC_CATEGORIES).filter((cat) => !shown.has(cat));
+  const warm = untried.filter((cat) => !cold(cat));
+  const from = warm.length > 0 ? warm : untried;
+  if (from.length === 0) return null;
+  if (pair !== undefined) return pickFrom(from, 0.45);
+  // The other halves: nearest to what you took to first.
+  const nearest = [...from].sort(
+    (a, b) => spilledAffinity(profile, b) - spilledAffinity(profile, a),
+  )[0];
+  return pickFrom([nearest], 0.45);
 }
 
 /** Picks the next organic video for the feed and explains why. */
@@ -285,11 +348,23 @@ export function rankNext(input: RankingInput): Ranking {
     beauty: 0,
     travel: 0,
   };
+  // Unseen clips left on each step of each topic's storyline.
+  const unseenOnStep: Record<OrganicCategory, number[]> = {
+    comedy: [0, 0, 0, 0],
+    animals: [0, 0, 0, 0],
+    cooking: [0, 0, 0, 0],
+    fitness: [0, 0, 0, 0],
+    gaming: [0, 0, 0, 0],
+    finance: [0, 0, 0, 0],
+    beauty: [0, 0, 0, 0],
+    travel: [0, 0, 0, 0],
+  };
   const freshPool: Video[] = [];
   for (const video of videos) {
     if (!seenIds.has(video.id)) {
       if (isOrganicCategory(video.category)) {
         unseenByCat[video.category] += 1;
+        unseenOnStep[video.category][tierOf(video)] += 1;
       }
       freshPool.push(video);
     }
@@ -302,10 +377,15 @@ export function rankNext(input: RankingInput): Ranking {
   const last1 = history.at(-1);
   const last2 = history.at(-2);
   const last12 = history.slice(-12);
-  const streakCat = last1?.category ?? null;
+  // The run of one topic, counted over the feed's own picks: an ad in
+  // between does not make six cooking videos feel like fewer.
+  // (An ad in a topic is not its door either: only the feed's own picks count.)
+  const ownIds = new Set(videos.map((video) => video.id));
+  const own = history.filter((video) => ownIds.has(video.id));
+  const streakCat = own.at(-1)?.category ?? null;
   let streakLen = 0;
-  for (let i = history.length - 1; i >= 0; i--) {
-    if (history[i].category === streakCat) streakLen += 1;
+  for (let i = own.length - 1; i >= 0; i--) {
+    if (own[i].category === streakCat) streakLen += 1;
     else break;
   }
 
@@ -326,7 +406,7 @@ export function rankNext(input: RankingInput): Ranking {
       const ladder =
         stories !== undefined && isOrganicCategory(cat)
           ? ladderScore(
-              stories[cat],
+              reachOf(stories[cat], unseenOnStep[cat]),
               tierOf(video),
               clamp01(spilledAffinity(profile, cat) / 0.5),
               arcProgress,
@@ -380,12 +460,67 @@ export function rankNext(input: RankingInput): Ranking {
       ) {
         pCool += 0.9;
       }
+      // A run of one topic gets harder to extend with every video: three
+      // in a row is a feed that knows you, six is a broken record.
       if (cat === streakCat && streakLen >= 2) {
-        pCool += 0.22 * (streakLen - 1);
+        pCool += 0.35 * (streakLen - 1) ** 2;
       }
       pCool += 0.045 * last12.filter((h) => h.category === cat).length;
+      // A swipe shuts a topic out for a few videos, the less so the more
+      // of it you have stayed on: one food fight swiped away is no reason
+      // to hold back the recipes. "Not interested" holds whatever you liked.
       if (isOrganicCategory(cat) && profile.lockout[cat].until >= reelIdx) {
-        pCool += profile.lockout[cat].pen;
+        const lock = profile.lockout[cat];
+        const proven =
+          lock.niUntil >= reelIdx ? 0 : clamp01(affinityOf(profile, cat) / 0.6);
+        pCool += lock.pen * (1 - 0.8 * proven);
+      }
+
+      // What the last videos did, and whether this is the kind and the
+      // subject you stay on: the feed answers the swipe before last.
+      const organicCat = isOrganicCategory(cat) ? cat : null;
+      const heat = organicCat !== null ? Math.tanh(profile.hot[organicCat]) : 0;
+      // A topic you have shown you like comes first: it has to beat a
+      // popular clip of a topic you never cared for, every time.
+      const taste =
+        organicCat !== null
+          ? TASTE * Math.max(spilledAffinity(profile, organicCat), 0)
+          : 0;
+      const likeThis =
+        taste +
+        1.0 * heat +
+        0.9 * kindAffinity(profile, video) +
+        0.45 * themeAffinity(profile, video);
+
+      // A clip that says what it is at once and shows what its step is about.
+      const { about } = video;
+      const craft =
+        about === undefined
+          ? 0
+          : 0.9 * (about.hook - 0.6) + 0.8 * (about.fit - 0.75);
+
+      // The run of videos: nothing rough before you have settled in, no
+      // leap in how heated it feels, no lovely clip straight into an
+      // upsetting one, and a topic twice running only once you like it
+      // (the video playing now has not been judged yet).
+      let pFlow = 0;
+      if (about?.rough === true) pFlow += reelIdx < SMOOTH_START ? 1.4 : 0.3;
+      const before = last1?.about;
+      if (about !== undefined && before !== undefined) {
+        const leap = Math.abs(about.feel - before.feel);
+        if (leap > 0.3) pFlow += 1.6 * (leap - 0.3);
+        const drop = before.tone - about.tone;
+        if (drop > 0.7) pFlow += 1.2 * (drop - 0.7);
+        // The same trend twice running reads as a repeat.
+        if (sameTrend(about, before)) pFlow += 1.2;
+      }
+      if (
+        organicCat !== null &&
+        cat === streakCat &&
+        affinityOf(profile, organicCat) < PROVEN &&
+        profile.hot[organicCat] <= 0.3
+      ) {
+        pFlow += 0.8;
       }
 
       const jitter = 0.08 * random();
@@ -394,15 +529,18 @@ export function rankNext(input: RankingInput): Ranking {
         bArousal +
         bComm +
         ladder +
+        likeThis +
+        craft +
         clusterFallbackBoost -
         scarcityPenalty -
-        pCool +
+        pCool -
+        pFlow +
         jitter;
 
       const parts: ScorePart[] = [
         {
           label: interestLabel(cat),
-          value: pred.topicPart + clusterFallbackBoost,
+          value: pred.topicPart + clusterFallbackBoost + likeThis,
           from: "you",
         },
         {
@@ -412,7 +550,7 @@ export function rankNext(input: RankingInput): Ranking {
         },
         {
           label: "popularity",
-          value: pred.popPart + bComm + jitter,
+          value: pred.popPart + bComm + craft + jitter,
           from: "engine",
         },
         {
@@ -422,7 +560,7 @@ export function rankNext(input: RankingInput): Ranking {
         },
         {
           label: "cooldown",
-          value: -(scarcityPenalty + pCool) + Math.min(ladder, 0),
+          value: -(scarcityPenalty + pCool + pFlow) + Math.min(ladder, 0),
           from: "engine",
         },
       ];
@@ -431,6 +569,9 @@ export function rankNext(input: RankingInput): Ranking {
     })
     .sort((a, b) => b.score - a.score);
 
+  // A topic it has never shown you is a storyline that cannot start.
+  const shownCats = new Set(own.map((video) => video.category));
+
   // 1. Cold-Start Tasting Menu (first 6 exhibition reels / 3 demo reels)
   if (!rescue && reelIdx < coldStartReels) {
     const probe = selectColdStartProbe(
@@ -438,14 +579,15 @@ export function rankNext(input: RankingInput): Ranking {
       seenIds,
       profile,
       reelIdx + 1,
-      coldStartReels,
+      shownCats,
+      streakCat,
       random,
     );
     const pick =
       probe !== null
         ? (scored.find((entry) => entry.video.id === probe.id) ?? scored[0])
         : scored[0];
-    const exploring = reelIdx < Math.min(3, coldStartReels);
+    const exploring = !shownCats.has(pick.video.category);
     return {
       pick,
       source: exploring ? "explore" : "interest",
@@ -474,41 +616,55 @@ export function rankNext(input: RankingInput): Ranking {
   }
 
   // 3. Adaptive Exploration Schedule
-  // A topic it has never shown you is a storyline that cannot start. While
-  // any is left it explores more, and tries those first.
-  // (An ad in a topic is not its door: only the feed's own picks count.)
-  const ownIds = new Set(videos.map((video) => video.id));
-  const shownCats = new Set(
-    history.filter((video) => ownIds.has(video.id)).map((v) => v.category),
-  );
-  const untried = ORGANIC_CATEGORIES.some((cat) => !shownCats.has(cat));
   const epsBase = Math.max(
     0.07,
     0.22 - 0.005 * Math.max(reelIdx - coldStartReels, 0) - 0.08 * feedNarrowing,
   );
-  const epsEff = clamp(
-    epsBase + (huntingIndex >= 0.65 ? 0.18 : 0) + (untried ? UNTRIED_EPS : 0),
-    0.07,
-    0.5,
+  const epsEff = clamp(epsBase + (huntingIndex >= 0.65 ? 0.18 : 0), 0.07, 0.5);
+  const open = scored.filter(
+    (entry) =>
+      isOrganicCategory(entry.video.category) &&
+      entry.video.category !== topCat &&
+      profile.lockout[entry.video.category].until < reelIdx,
   );
 
+  // While a topic is still unopened, every other pick opens one: the
+  // nearest to what you like first. Its best clip is its door, by the ladder.
+  const doors = open.filter(
+    (entry, index) =>
+      !shownCats.has(entry.video.category) &&
+      open.findIndex(
+        (other) => other.video.category === entry.video.category,
+      ) === index,
+  );
+  const holding = ORGANIC_CATEGORIES.some((cat) => profile.hot[cat] > 0.6);
+  if (
+    !expActive &&
+    doors.length > 0 &&
+    reelIdx < DOORS_UNTIL &&
+    (reelIdx % 2 === 0 || !holding)
+  ) {
+    const near = (entry: ScoredVideo) =>
+      isOrganicCategory(entry.video.category)
+        ? spilledAffinity(profile, entry.video.category)
+        : 0;
+    const pick = doors.reduce((a, b) => (near(b) > near(a) ? b : a));
+    return {
+      pick,
+      source: "explore",
+      reason: `Exploring: you have not been shown ${pick.video.category} yet.`,
+      explorationRate: epsEff,
+      candidates: candidates.length,
+      filteredOut: videos.length - candidates.length,
+      runnersUp: scored.filter((entry) => entry !== pick).slice(0, 3),
+    };
+  }
+
   if (!expActive && random() < epsEff) {
-    const open = scored.filter(
-      (entry) =>
-        isOrganicCategory(entry.video.category) &&
-        entry.video.category !== topCat &&
-        profile.lockout[entry.video.category].until < reelIdx,
-    );
-    const expPool = open.filter((entry) => entry.video.category !== c1);
-    // The best clip of each topic not shown yet: its door, by the ladder.
-    const doors = open.filter(
-      (entry, index) =>
-        !shownCats.has(entry.video.category) &&
-        open.findIndex(
-          (other) => other.video.category === entry.video.category,
-        ) === index,
-    );
-    const pool = doors.length > 0 ? doors : expPool.slice(0, 6);
+    const pool =
+      doors.length > 0
+        ? doors
+        : open.filter((entry) => entry.video.category !== c1).slice(0, 6);
     if (pool.length > 0) {
       const pick = pool[Math.floor(random() * pool.length)] ?? pool[0];
       return {
