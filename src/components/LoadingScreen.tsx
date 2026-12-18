@@ -128,14 +128,14 @@ function LoadingScreen({
             ref={eyeRef}
             className="loading-eye"
             src={eye}
-            width={108}
-            height={73}
+            width={60}
+            height={40}
             decoding="sync"
             fetchPriority="high"
             alt=""
           />
           <h1 className="loading-title">
-            <img src={wordmark} width={268} height={271} alt="It's For You" />
+            <img src={wordmark} width={148} height={150} alt="It's For You" />
           </h1>
         </div>
         <div className="loading-actions" ref={controls}>
