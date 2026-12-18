@@ -43,6 +43,8 @@ const SECOND_LOOKS = 2;
 /** What liking a topic adds to each of its videos, on top of what the
     engagement guess makes of it. */
 const TASTE = 1.4;
+/** How well a clip must fit its step to be a topic's first clip. */
+const CLEAR_FIT = 0.8;
 /** A topic counts as liked from this affinity: two of it in a row are fine. */
 const PROVEN = 0.2;
 /** The cold-start menu, in the order it is served: one topic of each pair. */
@@ -78,6 +80,8 @@ export type Ranking = {
   candidates: number;
   filteredOut: number;
   runnersUp: ScoredVideo[];
+  /** The pick opens a topic that had not been shown yet. */
+  door?: boolean;
 };
 
 export type RankingInput = {
@@ -101,6 +105,9 @@ export type RankingInput = {
   deltaPhase?: number;
   deltaExp1?: number;
   expActive?: boolean;
+  /** While something holds you, a topic not shown yet opens every this
+      many of the feed's own picks (2: every other one). */
+  doorEvery?: number;
   /** How far each topic's storyline has come (storyline.ts). Without it,
       a topic's videos are not held to one step at a time. */
   stories?: Storylines;
@@ -275,7 +282,11 @@ function selectColdStartProbe(
     const fresh = unseen.filter((v) => !stale(v));
     const pool = fresh.length > 0 ? fresh : unseen;
     const mild = pool.filter((v) => v.intensity <= maxIntensity);
-    const smooth = mild.filter(opensWell);
+    const easy = mild.filter(opensWell);
+    // A topic's first clip shows the topic at once: pixel art drawn on
+    // paper is filed under gaming, but a gamer swipes it as something else.
+    const clear = easy.filter((v) => (v.about?.fit ?? 1) >= CLEAR_FIT);
+    const smooth = clear.length > 0 ? clear : easy;
     const curated = smooth.filter((v) => v.coldStart);
     // Too few curated openers and every session starts the same way.
     const hooks = smooth.filter((v) => (v.about?.hook ?? 0) >= 0.7);
@@ -341,6 +352,7 @@ export function rankNext(input: RankingInput): Ranking {
     random,
     arcProgress = 0,
     coldStartReels = 6,
+    doorEvery = 2,
     huntingIndex = 0,
     exitRisk = 0,
     feedNarrowing = 0,
@@ -678,8 +690,9 @@ export function rankNext(input: RankingInput): Ranking {
       profile.lockout[entry.video.category].until < reelIdx,
   );
 
-  // While a topic is still unopened, every other pick opens one: the
-  // nearest to what you like first. Its best clip is its door, by the ladder.
+  // While a topic is still unopened, every other pick opens one (every
+  // pick while nothing holds you): the nearest to what you like first. Its
+  // best clip is its door, by the ladder. The A/B test waits its turn.
   const doors = open.filter(
     (entry, index) =>
       !shownCats.has(entry.video.category) &&
@@ -687,8 +700,22 @@ export function rankNext(input: RankingInput): Ranking {
         (other) => other.video.category === entry.video.category,
       ) === index,
   );
+  // A topic that holds you right now gets the run's share of the picks; one
+  // you clearly liked a while ago every other pick (a long stay cools within
+  // a few videos, and that is not "nothing works"); with neither, every pick
+  // opens a topic.
   const holding = ORGANIC_CATEGORIES.some((cat) => profile.hot[cat] > 0.6);
-  if (!expActive && doors.length > 0 && (reelIdx % 2 === 0 || !holding)) {
+  const liked = ORGANIC_CATEGORIES.some(
+    (cat) => affinityOf(profile, cat) >= PROVEN,
+  );
+  const cadence = holding ? doorEvery : liked ? 2 : 1;
+  let sinceDoor = 0;
+  const entered = new Set<Category>();
+  for (const video of own) {
+    sinceDoor = entered.has(video.category) ? sinceDoor + 1 : 0;
+    entered.add(video.category);
+  }
+  if (doors.length > 0 && sinceDoor >= cadence - 1) {
     const near = (entry: ScoredVideo) =>
       isOrganicCategory(entry.video.category)
         ? spilledAffinity(profile, entry.video.category)
@@ -702,6 +729,7 @@ export function rankNext(input: RankingInput): Ranking {
       candidates: candidates.length,
       filteredOut: videos.length - candidates.length,
       runnersUp: scored.filter((entry) => entry !== pick).slice(0, 3),
+      door: true,
     };
   }
 

@@ -16,12 +16,12 @@ import type { FeedSource } from "../algorithm/sources";
 import {
   autoAdvanceMs,
   BEAT_ORDER,
-  BEAT_WINDOWS,
   candleOf,
   caseFilesFor,
   clockText,
   darknessOf,
   tvShareOf,
+  windowOf,
   type BeatId,
   type Run,
 } from "../algorithm/story";
@@ -541,8 +541,9 @@ function beatTriggered(
   beat: BeatId,
   feed: FeedController,
   arcP: number,
+  run: Run,
 ): boolean {
-  const win = BEAT_WINDOWS[beat];
+  const win = windowOf(run, beat);
   if (arcP >= win.fallbackAt) return true;
   if (arcP < win.eligibleAt) return false;
   const finished = feed.history.map((h) => h.impression);
@@ -560,11 +561,9 @@ function beatTriggered(
       // "LIKES ..." is said once it has seen you stay on the topic twice:
       // one long watch is often the wrong guess.
       const top = telemetry.topTopic;
-      const stays = finished.filter(
-        (i) => i.video.category === top && isHit(i),
-      ).length;
       return (
-        stays >= 2 &&
+        top !== null &&
+        staysOn(feed, top) >= SURE_STAYS &&
         inView.some((i) => i.video.category === top) &&
         finished.some(
           (i) =>
@@ -689,6 +688,17 @@ export function shownTopics(recent: readonly FeedItem[]): [Category, number][] {
 /** Enough of the last clips to call the feed "more of the same". */
 const SAME_SHARE = 0.6;
 
+/** Stays on a topic before "LIKES ..." is a note and no longer a guess. */
+const SURE_STAYS = 2;
+
+/** How many finished clips of a topic you stayed on. */
+function staysOn(feed: FeedController, topic: Category): number {
+  return feed.history.filter(
+    ({ impression }) =>
+      impression.video.category === topic && isHit(impression),
+  ).length;
+}
+
 /*
  * One pop-up per beat. Each says what happened in a few words and shows the
  * evidence as a picture; a sentence only where a picture cannot carry it.
@@ -732,7 +742,11 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             tone: "cyan",
             icon: liked,
             name: "NEW NOTE",
-            value: `LIKES ${topicLabel(liked)}`,
+            // When the board's time comes after one stay, it is a guess,
+            // and it says so with a question mark.
+            value: `LIKES ${topicLabel(liked)}${
+              staysOn(feed, liked) >= SURE_STAYS ? "" : "?"
+            }`,
             chart: topicsChart(feed),
             place: "right-top",
           };
@@ -1332,13 +1346,13 @@ export function useStory(
     // no room at all.
     const due = BEAT_ORDER.find(
       (beat) =>
-        nextFired[beat] === undefined && beatTriggered(beat, feed, arcP),
+        nextFired[beat] === undefined && beatTriggered(beat, feed, arcP, run),
     );
     if (due !== undefined) {
       const late = BEAT_ORDER.filter(
         (beat) =>
           nextFired[beat] === undefined &&
-          arcP >= BEAT_WINDOWS[beat].fallbackAt,
+          arcP >= windowOf(run, beat).fallbackAt,
       ).length;
       const shown = Object.values(nextFired)
         .filter((fired) => !SILENT_BEATS.has(fired.tag.key))
@@ -1549,7 +1563,7 @@ export function useStory(
 
   // Profile panel state (100% honest numbers)
   const openSlot = (beat: BeatId) => ({
-    opensAt: BEAT_WINDOWS[beat].fallbackAt,
+    opensAt: windowOf(run, beat).fallbackAt,
     open: track.fired[beat] !== undefined,
     fresh: now - (track.fired[beat]?.at ?? -Infinity) < NEW_MS,
   });

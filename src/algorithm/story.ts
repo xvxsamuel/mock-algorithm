@@ -83,6 +83,9 @@ export type Run = {
   coldStartReels: number;
   /** Post-probe ad cadence (every N non-ad reels). */
   adEvery: number;
+  /** While something holds you, a topic not shown yet opens every this
+      many of the feed's own picks. */
+  doorEvery: number;
   /** Arc progress at which SIDES_TEST (l0a, r0a) enters the feed. */
   sidesEntryProgress: number;
   /** Experiment #1 switchback slot count and sequence. */
@@ -95,7 +98,14 @@ export type Run = {
   /** Political cards the TV's CASE FILES segment can show (indexes into
       CASE_FILES). The run's own cards come on top: see caseFilesFor. */
   cases: readonly number[];
+  /** Beats that come at another point of this run than BEAT_WINDOWS says. */
+  windows?: Partial<Record<BeatId, BeatWindow>>;
 };
+
+/** When a beat may come in this run, and when it comes at the latest. */
+export function windowOf(run: Run, beat: BeatId): BeatWindow {
+  return run.windows?.[beat] ?? BEAT_WINDOWS[beat];
+}
 
 export const EXHIBITION: Run = {
   name: "full",
@@ -105,6 +115,7 @@ export const EXHIBITION: Run = {
   maxSessionReels: 92,
   coldStartReels: 6,
   adEvery: 6,
+  doorEvery: 2,
   sidesEntryProgress: 0.46,
   expSlots: 6,
   expSeq: ["A", "B", "B", "A", "A", "B"],
@@ -119,17 +130,28 @@ export const FULL: Run = EXHIBITION;
 export const DEMO: Run = {
   name: "demo",
   mode: "demo",
-  targetMs: 180_000,
-  nominalVideos: 14,
-  maxSessionReels: 32,
-  coldStartReels: 3,
+  targetMs: 240_000,
+  nominalVideos: 19,
+  maxSessionReels: 42,
+  coldStartReels: 4,
   adEvery: 4,
+  doorEvery: 3,
   sidesEntryProgress: 0.46,
   expSlots: 4,
   expSeq: ["A", "B", "B", "A"],
-  videos: 14,
+  videos: 19,
   stepMs: 12_800,
   cases: [0, 6],
+  // Four tasting clips of four topics come first, so "LIKES ..." waits until
+  // a topic can have held you twice; the boards after it move up with it.
+  windows: {
+    why: { act: 0, eligibleAt: 0.16, fallbackAt: 0.27 },
+    test: { act: 1, eligibleAt: 0.27, fallbackAt: 0.34 },
+    named: { act: 1, eligibleAt: 0.33, fallbackAt: 0.4 },
+    leave: { act: 1, eligibleAt: 0.39, fallbackAt: 0.46 },
+    sold: { act: 1, eligibleAt: 0.34, fallbackAt: 0.57 },
+    sides: { act: 2, eligibleAt: 0.5, fallbackAt: 0.57 },
+  },
 };
 
 /** The run the page was opened for: `?demo` anywhere in the query. */

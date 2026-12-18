@@ -728,9 +728,14 @@ function queueNextVideo(state: State, seed: number): State {
       deltaPhase,
       deltaExp1,
       expActive: expVariant !== undefined,
+      doorEvery: run?.doorEvery,
       // A storyboard run takes each topic one step at a time.
       stories: run === null ? undefined : storylinesOf(impressions),
     });
+    // A topic that has never been shown opens before the test goes on: left
+    // alone the test filled six slots in a row, and a visitor whose topic
+    // was among the last waited twenty videos for it.
+    if (ranking.door === true) expVariant = undefined;
   }
 
   // A ladder step or an ad that has a real clip plays the clip.
