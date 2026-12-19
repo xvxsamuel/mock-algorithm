@@ -278,6 +278,13 @@ export function playSession({
         arc: round(feed.arcProgress),
         ended: feed.ended,
         mirror: telemetry.persona.id,
+        // What the reflection was scored from, to compare scorings offline.
+        reflection: {
+          scores: Object.fromEntries(
+            Object.entries(telemetry.scores).map(([id, s]) => [id, round(s)]),
+          ),
+          metrics: telemetry.metrics,
+        },
         side: feed.polSide,
         pushHeld: telemetry.metrics.p_held,
         lead: telemetry.story,

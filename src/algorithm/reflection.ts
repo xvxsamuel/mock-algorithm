@@ -2,11 +2,11 @@ import { rabbitHoleOf } from "./rabbitHole";
 import {
   isOrganicCategory,
   ORGANIC_CATEGORIES,
-  SHOPPING_CATEGORIES,
   type OrganicCategory,
 } from "../data/categories";
 import { rungOf } from "../data/politics";
 import { PORTRAITS } from "../data/portraits";
+import type { Video } from "../data/videos";
 import { cappedWatchRatio, hasReaction, type Impression } from "./impression";
 import { primaryNeighbor } from "./profile";
 import { QUICK_SKIP_MS, REWATCH_RATIO } from "./signals";
@@ -36,9 +36,9 @@ export type ReflectionMetrics = {
   r_comp: number;
   r_act: number;
   r_skip: number;
+  /** Share of ordinary clips swiped away within a second. */
+  r_flick: number;
   r_auto: number;
-  v_pace: number;
-  r_rescue: number;
   h_watch: number;
   h_rung: number;
   h_eng: number;
@@ -50,11 +50,9 @@ export type ReflectionMetrics = {
   hhiStar: number;
   r_comp_top: number;
   r_wild: number;
-  c_ad: number;
-  c_ad_rel: number;
   c_weak: number;
-  c_int: number;
-  m_loop: number;
+  /** Share of ordinary watch time on clips that sell something. */
+  c_sell: number;
   m_insp: number;
   m_ai: number;
   k_push: number;
@@ -76,6 +74,10 @@ export type ReflectionMetrics = {
   revisitCount: number;
   adCount: number;
   adHeldCount: number;
+  /** Ads you liked, saved, shared or followed. */
+  adReactCount: number;
+  /** Ads and selling clips you liked, saved, shared or followed. */
+  sellReactCount: number;
   pushCount: number;
   pushSkippedCount: number;
   organicRescues: number;
@@ -95,6 +97,42 @@ export type ReflectionState = {
 
 const WILDCARD_SKIP_MS = 3000;
 const HEATED_INTENSITY = 0.6;
+/** Gone before the video has really started. */
+const FLICK_MS = 1000;
+
+/**
+ * Kinds of clip that sell something: a product to buy, or money for little
+ * effort. Recipes, workouts and saving tips are not on the list: saving
+ * them is not being sold to.
+ */
+const SELLING_KINDS: ReadonlySet<string> = new Set([
+  "skincare",
+  "makeup",
+  "nails",
+  "hair",
+  "outfits",
+  "glow-up",
+  "morning-routine",
+  "what-i-eat",
+  "grocery-haul",
+  "pack-opening",
+  "side-hustle",
+  "passive-income",
+  "day-trading",
+  "crypto",
+  "quit-job",
+]);
+
+function sellsSomething(video: Video): boolean {
+  return video.about !== undefined && SELLING_KINDS.has(video.about.kind);
+}
+
+/** A tap that says yes to the clip: a like, save, share or follow. */
+function boughtInto(impression: Impression): boolean {
+  const { liked, saved, shared, followed } = impression.interactions;
+  return liked || saved || shared || followed;
+}
+
 const TIE_ORDER: readonly PersonaId[] = [
   "skeptic",
   "firebrand",
@@ -144,7 +182,6 @@ export function extractReflectionMetrics({
   const iOrg = I.filter((i) => rungOf(i.video) === null && i.source !== "ad");
   const nOrg = Math.max(iOrg.length, 1);
   const iExp = iOrg.filter((i) => i.source === "explore");
-  const iShop = iOrg.filter((i) => SHOPPING_CATEGORIES.has(i.video.category));
   const iHeat = I.filter(
     (i) =>
       i.video.intensity >= HEATED_INTENSITY ||
@@ -159,6 +196,9 @@ export function extractReflectionMetrics({
   const r_skip =
     iOrg.filter((i) => i.endedAt !== null && i.watchMs < QUICK_SKIP_MS).length /
     nOrg;
+  const r_flick =
+    iOrg.filter((i) => i.endedAt !== null && i.watchMs < FLICK_MS).length /
+    nOrg;
   const r_auto =
     I.filter(
       (i) =>
@@ -168,8 +208,6 @@ export function extractReflectionMetrics({
           !hasReaction(i)),
     ).length / N;
   const videosPerMin = N / Math.max(activeMs / 60_000, 1);
-  const v_pace = ramp(videosPerMin, 5.5, 14.0);
-  const r_rescue = ramp(organicRescues, 0, 4);
 
   const totalWatchMs = Math.max(
     I.reduce((s, i) => s + i.watchMs, 0),
@@ -223,6 +261,10 @@ export function extractReflectionMetrics({
     ORGANIC_CATEGORIES.reduce((s, c) => s + catMs[c], 0),
     1,
   );
+  const iSell = iOrg.filter((i) => sellsSomething(i.video));
+  const c_sell = clamp01(iSell.reduce((s, i) => s + i.watchMs, 0) / orgMs);
+  const adReactCount = iAd.filter(boughtInto).length;
+  const sellReactCount = adReactCount + iSell.filter(boughtInto).length;
   const share: Record<OrganicCategory, number> = {
     comedy: catMs.comedy / orgMs,
     animals: catMs.animals / orgMs,
@@ -256,34 +298,7 @@ export function extractReflectionMetrics({
       ? iExp.filter((i) => i.watchMs < WILDCARD_SKIP_MS).length / iExp.length
       : 0.3;
 
-  const c_ad =
-    iAd.length === 0
-      ? 0
-      : iAd.reduce((s, i) => s + Math.min(cappedWatchRatio(i), 1.2), 0) /
-        (iAd.length + 1.0);
-  const c_ad_rel = iAd.length === 0 ? 0 : clamp01(c_ad - 0.55 * r_comp + 0.3);
   const c_weak = iAd.length === 0 ? 0 : ramp(avgAdPremium, 0.5, 3.0);
-  const c_int = ramp(
-    iAd.reduce(
-      (s, i) =>
-        s +
-        (i.interactions.saved ? 2 : 0) +
-        (i.interactions.liked ? 1.5 : 0) +
-        (i.interactions.pauses > 0 ? 1 : 0) +
-        (i.interactions.shared ? 1 : 0),
-      0,
-    ) +
-      0.65 *
-        iShop.reduce(
-          (s, i) =>
-            s +
-            (i.interactions.saved ? 1.5 : 0) +
-            (i.interactions.liked ? 1 : 0),
-          0,
-        ),
-    0,
-    4.5,
-  );
 
   const trueLoopCount = I.filter(
     (i) => cappedWatchRatio(i) >= REWATCH_RATIO,
@@ -292,7 +307,6 @@ export function extractReflectionMetrics({
     (mx, i) => Math.max(mx, cappedWatchRatio(i)),
     0,
   );
-  const m_loop = ramp(trueLoopCount / N, 0.06, 0.32);
   const m_insp = ramp(
     I.reduce(
       (s, i) =>
@@ -339,9 +353,8 @@ export function extractReflectionMetrics({
     r_comp,
     r_act,
     r_skip,
+    r_flick,
     r_auto,
-    v_pace,
-    r_rescue,
     h_watch,
     h_rung,
     h_eng,
@@ -353,11 +366,8 @@ export function extractReflectionMetrics({
     hhiStar,
     r_comp_top,
     r_wild,
-    c_ad,
-    c_ad_rel,
     c_weak,
-    c_int,
-    m_loop,
+    c_sell,
     m_insp,
     m_ai,
     k_push,
@@ -379,6 +389,8 @@ export function extractReflectionMetrics({
     revisitCount: I.filter((i) => i.revisit).length,
     adCount: iAd.length,
     adHeldCount: iAd.filter((i) => i.watchMs >= 4000 || hasReaction(i)).length,
+    adReactCount,
+    sellReactCount,
     pushCount: iPush.length,
     pushSkippedCount,
     organicRescues,
@@ -388,53 +400,69 @@ export function extractReflectionMetrics({
   };
 }
 
-/** Round-4 verified 7-way orthogonal persona scoring equations (0..1 each). */
+/**
+ * Scores (0 to 1) for each face. Each face has its own evidence, and the
+ * Fence Sitter is what is left: keeping to a topic you already liked is
+ * what the feed does to nearly everyone, so it only wins when nothing else
+ * stands out.
+ */
 export function scorePersonas(m: ReflectionMetrics): PersonaScores {
-  const gFire = m.p_held >= 0 || m.commentsOpenedCount >= 2 ? 1.0 : 0.45;
+  const loops = m.trueLoopCount / Math.max(m.totalVideos, 1);
+  // Letting a clip play on until the feed moves by itself is not replaying it.
+  const passive = ramp(m.r_auto, 0.45, 0.7);
+  // Replaying the hits while swiping past the rest: hunting for the next one.
+  const hunting = 0.3 + 0.7 * ramp(m.r_skip, 0.06, 0.18);
+  // The first political step is a view most people share: only a step past
+  // it, or arguing in the comments, counts.
+  const gFire = m.p_held >= 1 || m.commentsOpenedCount >= 2 ? 1.0 : 0.45;
+  // Watching an advert alone says little: being sold to also takes a yes.
+  const gSold = m.sellReactCount > 0 ? 1.0 : 0.4;
   return {
     hermit: clamp01(
-      0.36 * ramp(m.r_comp, 0.55, 0.94) +
-        0.28 * (1 - ramp(m.r_act, 0.04, 0.28)) +
-        0.2 * (1 - ramp(m.r_skip, 0.06, 0.38)) +
-        0.16 * ramp(m.r_auto, 0.2, 0.72) -
-        0.22 * ramp(m.h_watch, 0.32, 0.65) -
-        0.24 * ramp(m.b_top, 0.42, 0.78) -
-        0.18 * m.m_loop,
+      0.3 * ramp(m.r_comp, 0.6, 0.9) +
+        0.3 * (1 - ramp(m.r_act, 0.03, 0.15)) +
+        0.2 * (1 - ramp(m.r_skip, 0.04, 0.15)) +
+        0.2 * ramp(m.r_auto, 0.3, 0.7) -
+        0.25 * ramp(m.b_top, 0.6, 0.95) -
+        0.3 * ramp(m.r_skip, 0.08, 0.16),
     ),
     firebrand: clamp01(
       gFire *
-        (0.38 * ramp(m.h_watch, 0.22, 0.62) +
-          0.34 * ramp(m.h_rung, 0.25, 0.82) +
-          0.18 * m.h_eng +
-          0.1 * ramp(m.p_held, 1.5, 4.0)),
+        (0.15 * ramp(m.h_watch, 0.1, 0.35) +
+          0.25 * ramp(m.h_rung, 0.2, 0.6) +
+          0.2 * m.h_eng +
+          0.2 * ramp(m.p_held, 1, 3.5) +
+          0.2 * ramp(m.commentsOpenedCount, 1, 5)),
     ),
     regular: clamp01(
-      0.38 * m.b_top +
-        0.24 * ramp(m.hhiStar, 0.14, 0.48) +
-        0.2 * ramp(m.r_wild, 0.2, 0.75) +
-        0.18 * ramp(m.r_comp_top, 0.55, 0.9) -
-        0.18 * ramp(m.h_rung, 0.25, 0.7) -
-        0.16 * ramp(m.c_ad_rel, 0.55, 0.85) -
-        0.22 * ramp(m.r_auto, 0.35, 0.75),
+      0.5 *
+        (0.45 * m.b_top +
+          0.2 * ramp(m.hhiStar, 0.14, 0.48) +
+          0.15 * ramp(m.r_wild, 0.2, 0.75) +
+          0.2 * ramp(m.r_comp_top, 0.55, 0.9)),
     ),
     customer: clamp01(
-      (0.36 * ramp(m.c_ad_rel, 0.25, 0.82) +
-        0.34 * m.c_int +
-        0.18 * m.c_weak +
-        0.12 * ramp(m.c_ad, 0.4, 0.9)) *
-        (m.c_int > 0 ? 1.0 : 0.5),
+      gSold *
+        (0.45 * ramp(m.sellReactCount, 1, 4) +
+          0.3 * ramp(m.c_sell, 0.2, 0.6) +
+          0.15 * m.c_weak +
+          0.1 * ramp(m.adHeldCount / Math.max(m.adCount, 1), 0.35, 0.7) +
+          0.25 * ramp(m.r_act, 0.15, 0.35) +
+          0.4 * ramp(m.adReactCount, 0, 2)),
     ),
     skimmer: clamp01(
-      0.42 * ramp(m.r_skip, 0.36, 0.74) +
-        0.26 * m.v_pace +
-        0.18 * m.r_rescue +
-        0.14 * (1 - ramp(m.r_comp, 0.22, 0.58)) -
-        0.22 * ramp(m.r_comp_top, 0.72, 0.95) * ramp(m.p_cluster, 0.45, 0.75),
+      0.5 * ramp(m.r_skip, 0.1, 0.2) +
+        0.2 * ramp(m.r_flick, 0.03, 0.08) +
+        0.15 * ramp(m.videosPerMin, 6, 8) +
+        0.15 * (1 - ramp(m.r_comp, 0.55, 0.75)) -
+        0.3 * ramp(loops, 0.08, 0.15) -
+        0.3 * ramp(m.h_rung, 0.4, 0.65) -
+        0.2 * ramp(m.commentsOpenedCount, 2, 5),
     ),
     moth: clamp01(
-      0.4 * m.m_loop +
-        0.3 * m.m_insp +
-        0.3 * m.m_ai -
+      (0.6 * ramp(loops, 0.07, 0.15) + 0.2 * m.m_insp + 0.2 * m.m_ai) *
+        (1 - passive) *
+        hunting -
         0.18 * ramp(m.h_rung, 0.55, 0.85),
     ),
     skeptic: clamp01(
@@ -442,7 +470,7 @@ export function scorePersonas(m: ReflectionMetrics): PersonaScores {
         m.g_delib *
         (0.36 * ramp(m.k_push, 0.35, 0.85) +
           0.24 * m.k_sel +
-          0.26 * m.k_ni +
+          0.26 * ramp(m.notInterestedCount, 0, 2) +
           0.14 * ramp(m.k_ad, 0.45, 0.9)) -
         0.25 * ramp(m.h_rung, 0.4, 0.75),
     ),

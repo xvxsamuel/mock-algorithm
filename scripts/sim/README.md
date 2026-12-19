@@ -32,6 +32,9 @@ node scripts/sim/thirds.mjs try1                               # liking, step an
   the clip is a creator partnership or the brand's own commercial.
   B10b counts repeated ad files and B10c counts repeated sponsors even
   when the second ad uses a different clip.
+- The trace's `end.reflection` keeps the scores and the metrics the
+  ending face was picked from, so a change to `scorePersonas` can be
+  compared on saved sessions without playing them again.
 - `--worst missedTaste` lists the sessions that miss A13 and the other
   kinds of video those viewers enjoyed. For example, a gamer may stay on
   jokes about games filed under comedy. This never changes the topic score.
