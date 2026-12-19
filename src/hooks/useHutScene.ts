@@ -283,6 +283,7 @@ export function useHutScene(
     let height = stageElement.clientHeight;
     const stacked = window.matchMedia(COMPACT_ROOM);
     let reach: number = ARM;
+    let recapReach: number = ARM;
     let angle: number = HOLD_DEG;
     // Where the panel starts, from the left of the page.
     let panelLeft = panelElement?.offsetLeft ?? width;
@@ -307,6 +308,16 @@ export function useHutScene(
         (availableWidth * PHONE.height) / PHONE.width,
       );
       reach = (PHONE.height * depth) / Math.max(1, fitted);
+      // The HUD has gone at the ending. Use that space for the reflection
+      // and the small type on the recap, keeping the pause button clear.
+      const recapHeight = Math.min(
+        height * 0.8,
+        height - 136,
+        ((width - 56) * PHONE.height) / PHONE.width,
+      );
+      recapReach = stacked.matches
+        ? (PHONE.height * depth) / Math.max(1, fitted, recapHeight)
+        : reach;
       angle = stacked.matches
         ? -HELD_AT - 0.25
         : lerp(HOLD_DEG, -HELD_AT, smoothstep(0.7, 0.88, fitted / height));
@@ -520,7 +531,12 @@ export function useHutScene(
         : clamp((pitch - HELD_AT) / (DROPPED_AT - HELD_AT), 0, 1);
       handDrop += (wantDrop - handDrop) * ease;
       const dip = radians(lerp(angle, REST_DEG, handDrop));
-      const arm = lerp(reach, ARM, handDrop);
+      const distance = lerp(
+        reach,
+        recapReach,
+        smoothstep(0, 1.2, endingSeconds),
+      );
+      const arm = lerp(distance, ARM, handDrop);
       // A hand is never quite still.
       const runningSeconds = (now - pausedMs) / 1000;
       const beat = calm ? 0 : runningSeconds;
@@ -605,7 +621,7 @@ export function useHutScene(
       };
       phoneElement.style.left = `${(50 + shift * 100).toFixed(3)}%`;
       phoneElement.style.transform = project(size);
-      const unit = reach / depth;
+      const unit = distance / depth;
       want.projection.current = {
         transform: project(unit),
         depth,

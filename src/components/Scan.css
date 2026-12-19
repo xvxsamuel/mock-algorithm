@@ -829,12 +829,16 @@ p .hud-category {
   }
   .hud-file {
     grid-template-columns: minmax(120px, 0.85fr) minmax(0, 1.15fr);
-    gap: 4px;
+    gap: 3px 4px;
     align-items: center;
-    padding: 0 17px 21px;
+    padding: 0 17px 19px;
+  }
+  .hud-file .hud-stamp {
+    margin-bottom: 0;
   }
   .hud-data {
     padding: 0;
+    margin: 0 0 4px;
     gap: 6px;
     font-size: 10px;
     line-height: 1;
@@ -845,13 +849,14 @@ p .hud-category {
     height: 27px;
   }
   .hud-count {
-    font-size: 24px;
+    font-size: 22px;
   }
   .hud-file dl {
-    gap: 4px;
+    gap: 3px;
   }
   .hud-file dt {
     font-size: 11px;
+    line-height: 1.15;
   }
   .hud-file dd {
     font-size: 13px;
@@ -861,9 +866,10 @@ p .hud-category {
     gap: 1px;
   }
   .hud-file .radar {
-    height: 96px;
+    height: 104px;
   }
   .scan-feedback {
+    transform-origin: top center;
     width: min(356px, 100vw - 84px);
     top: max(12px, env(safe-area-inset-top));
     left: max(12px, min((100vw - 356px) / 2, 100vw - 428px));
@@ -891,7 +897,7 @@ p .hud-category {
   }
   .scan-feedback .hud-hole {
     display: grid;
-    grid-template-columns: 33% minmax(0, 1fr);
+    grid-template-columns: 30% minmax(0, 1fr);
     gap: 3px 6px;
     align-items: center;
   }
@@ -928,7 +934,7 @@ p .hud-category {
     padding: 3px 4px;
   }
   .room .scan-feedback .hud-hole {
-    padding-bottom: 20px;
+    padding: 0 16px 18px;
   }
   .hud-funnel {
     height: 66px;

@@ -421,7 +421,15 @@ function ScanLayer({
           );
         } else {
           profile.style.transform = "";
-          reading.style.transform = "";
+          // A long explanation can gain a line or two at phone widths.
+          // Fit it above the resting glass without moving the video.
+          const room = pose
+            ? origin.height / 2 - pose.halfHeight - reading.offsetTop - 12
+            : Infinity;
+          reading.style.transform =
+            room > 0 && reading.offsetHeight > room
+              ? `scale(${room / reading.offsetHeight})`
+              : "";
         }
       }
 

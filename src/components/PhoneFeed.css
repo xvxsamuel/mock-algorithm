@@ -41,6 +41,15 @@
   pointer-events: none;
 }
 
+.room .phone-top {
+  background: linear-gradient(
+    rgb(0 0 0 / 65%),
+    rgb(0 0 0 / 40%) 50%,
+    transparent
+  );
+  text-shadow: 0 1px 3px #000;
+}
+
 .phone-tab {
   position: relative;
   color: rgb(255 255 255 / 0.6);
@@ -174,6 +183,22 @@
   --sheet-detail: 14px;
 }
 
+/* All share choices fit the fixed-width glass without a sideways swipe.
+   Leave the wider third row for the two-line labels. */
+.room .share-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 4px;
+}
+
+.room .share-row:has(> :nth-child(4):last-child) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.room .phone-sheet .share-item {
+  width: 100%;
+}
+
 .room
   .phone-sheet
   :is(
@@ -192,19 +217,21 @@
   font-size: var(--sheet-detail);
 }
 
-@media (max-aspect-ratio: 11/10) {
+@media (max-width: 459px), (max-aspect-ratio: 11/10) {
   .room .phone-sheet {
     --sheet-text: 20px;
     --sheet-detail: 17px;
   }
 
-  .room
-    .phone-sheet
-    :is(.share-item, .share-circle, .comments-close, .share-close) {
-    width: 60px;
+  .room .phone-sheet :is(.share-header, .comments-header) {
+    display: grid;
+    place-items: center;
+    min-height: 60px;
+    padding: 8px 60px;
   }
 
   .room .phone-sheet :is(.share-circle, .comments-close, .share-close) {
+    width: 60px;
     height: 60px;
   }
 }

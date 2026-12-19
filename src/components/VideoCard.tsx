@@ -65,6 +65,12 @@ function VideoCard({
   const isPlaying = active && playing;
   const hasMedia = video.mediaUrl !== undefined;
 
+  // A swipe can leave this card before the double-tap window closes.
+  // Never apply that pending tap to the next reel.
+  useEffect(() => {
+    return () => window.clearTimeout(tapTimer.current);
+  }, [active, video.id]);
+
   useEffect(() => {
     const el = videoRef.current;
     if (!el) return;
