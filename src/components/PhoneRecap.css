@@ -335,7 +335,6 @@
   justify-content: space-between;
   align-items: baseline;
   padding: 12px 0;
-  border-top: 2px solid var(--recap-track);
 }
 
 .recap-rows dd {

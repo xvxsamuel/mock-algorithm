@@ -17,6 +17,7 @@ const MODULES = {
   impression: "/src/algorithm/impression.ts",
   rabbitHole: "/src/algorithm/rabbitHole.ts",
   useFeed: "/src/hooks/useFeed.ts",
+  useReelFeedback: "/src/hooks/useReelFeedback.ts",
   useStory: "/src/hooks/useStory.ts",
   library: "/src/data/library.ts",
   examples: "/src/data/influenceCases.ts",
@@ -67,6 +68,7 @@ export function seeded(seed) {
 }
 
 const realDateNow = Date.now;
+const realPerformance = globalThis.performance;
 const realRandom = Math.random;
 
 /**
@@ -126,12 +128,15 @@ export function createWorld({ startAt, seed, minIntervalMs = 0 }) {
     now: () => now,
     install() {
       Date.now = () => now;
+      // The room advances its visible board timers on the monotonic clock.
+      globalThis.performance = { now: () => now - startAt };
       Math.random = random;
       globalThis.window = window;
       globalThis.CustomEvent = CustomEvent;
     },
     restore() {
       Date.now = realDateNow;
+      globalThis.performance = realPerformance;
       Math.random = realRandom;
       delete globalThis.window;
       delete globalThis.CustomEvent;

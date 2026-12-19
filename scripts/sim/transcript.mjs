@@ -26,13 +26,6 @@ const clock = (ms) =>
 console.log(
   `${trace.persona} #${trace.seed} (${trace.run}): ${trace.end.reels} reels, ${clock(trace.end.clock)}`,
 );
-const beatAt = new Map();
-for (const [beat, b] of Object.entries(trace.beats)) {
-  (beatAt.get(b.reel) ?? beatAt.set(b.reel, []).get(b.reel)).push({
-    beat,
-    ...b,
-  });
-}
 let tv = null;
 for (const reel of trace.reels) {
   const clip = content.get(reel.id);
@@ -53,9 +46,10 @@ for (const reel of trace.reels) {
     tv = reel.tv;
     console.log(`        TV: ${tv}`);
   }
-  for (const b of beatAt.get(reel.k) ?? []) {
+  for (const tag of trace.tags.filter((entry) => entry.reel === reel.k)) {
+    const beat = trace.beats[tag.key];
     console.log(
-      `        BOARD ${clock(b.clock)} [${b.beat}] ${b.name}: ${b.value}${b.line ? " | " + b.line : ""}`,
+      `        BOARD ${clock(tag.clock ?? beat.clock)} ${tag.title ?? beat.name}`,
     );
   }
 }

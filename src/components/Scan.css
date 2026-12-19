@@ -39,9 +39,7 @@
 
 .scan-layer,
 .scan-tag,
-.hud-win,
-.hud-stages,
-.scan-ticks {
+.hud-win {
   font-family: var(--font-pixel);
   letter-spacing: 0.04em;
   color: var(--scan-text);
@@ -61,21 +59,12 @@
   image-rendering: pixelated;
 }
 
-@keyframes scan-type {
-  from {
-    clip-path: inset(-20px 100% -20px -20px);
-  }
-  to {
-    clip-path: inset(-20px -20px -20px -20px);
-  }
-}
-
 /* A double pixel edge and a narrow strip of light along the header. */
 .hud-win {
   --signal: var(--scan-amber);
   position: relative;
   isolation: isolate;
-  padding: 15px 16px;
+  padding: 20px 16px 16px;
   filter: drop-shadow(0 4px 0 rgb(9 9 19 / 45%))
     brightness(max(var(--room-light, 1), 0.87));
 }
@@ -95,11 +84,7 @@
 .hud-win::before {
   inset: 0;
   z-index: -1;
-  background:
-    linear-gradient(90deg, var(--signal) 0 26px, transparent 26px) 12px 0 / 100%
-      2px no-repeat,
-    var(--scan),
-    var(--scan-panel);
+  background: var(--scan), var(--scan-panel);
   box-shadow:
     inset 0 0 0 2px var(--scan-frame),
     inset 0 -5px var(--scan-ink);
@@ -110,64 +95,43 @@
   background: var(--scan-ink);
 }
 .hud-stamp {
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 12px;
+  translate: 0 -50%;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin: 0 0 10px;
-  color: var(--signal);
-  font-size: 13px;
-  line-height: 1.15;
-  letter-spacing: 0.1em;
+  gap: 5px;
+  margin: 0;
+  line-height: 1;
   white-space: nowrap;
 }
-.hud-win > .hud-stamp {
-  border-bottom: 2px solid var(--scan-off);
-  padding-bottom: 8px;
+.hud-stamp span {
+  padding: 4px 8px 3px;
+  background: var(--signal);
+  color: var(--scan-ink);
+  box-shadow: 0 0 0 2px var(--scan-ink);
+  font-size: 13px;
+  letter-spacing: 0.08em;
 }
 .hud-stamp small {
-  color: var(--scan-tan);
+  color: var(--scan-text);
+  background: var(--scan-ink);
+  padding: 3px 6px;
   font-size: 12px;
-  letter-spacing: 0.04em;
 }
-
 .hud-k {
   color: var(--scan-tan);
   font-size: 13px;
   letter-spacing: 0.08em;
 }
 
-.hud-title {
-  display: block;
-  color: #fff;
-  font-weight: 400;
-  font-size: 19px;
-  line-height: 1.25;
-}
-
 .hud-next {
   margin: 8px 0 0;
   font-size: 14px;
   line-height: 1.35;
-}
-
-/* A board that opens when you point at it or tab to it. */
-.can-open {
-  pointer-events: auto;
-}
-
-.can-open:focus-visible {
-  outline: 3px solid var(--scan-cyan);
-  outline-offset: 5px;
-}
-
-.hud-more {
-  display: none;
-  margin-top: 11px;
-}
-
-.can-open:is(:hover, :focus-visible) .hud-more {
-  display: block;
 }
 
 /* --- Meters: square blocks --- */
@@ -192,21 +156,15 @@
   background: var(--scan-red);
 }
 
-.scan-tag {
-  position: absolute;
-  width: min(268px, calc(100vw - 32px));
-}
-.scan-tag:not([data-out]),
 .object-probe:not([data-out]) {
   visibility: hidden;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .scan-tag[data-out],
   .object-probe[data-out] {
     animation: scan-open 180ms steps(4);
   }
-  .scan-tag[data-out].is-leaving {
-    animation: scan-close 140ms steps(3) forwards;
+  .scan-feedback.is-leaving > .hud-win {
+    animation: scan-close 180ms ease-in forwards;
   }
 }
 @keyframes scan-open {
@@ -215,7 +173,7 @@
     clip-path: inset(0 0 100%);
   }
   to {
-    clip-path: inset(-6px);
+    clip-path: inset(-16px);
   }
 }
 @keyframes scan-close {
@@ -240,18 +198,6 @@
   background: var(--scan-well);
   color: var(--signal);
 }
-.scan-said {
-  flex: 1;
-  min-width: 0;
-}
-
-/* The end plate drops under the name when both do not fit on one line. */
-.scan-said .hud-stamp {
-  flex-wrap: wrap;
-  row-gap: 1px;
-  margin: 0 0 5px 0;
-}
-
 .scan-value {
   display: block;
   color: #fff;
@@ -327,8 +273,6 @@
 
 .probe-fact {
   margin: 10px 0 0;
-  padding-top: 9px;
-  border-top: 2px solid var(--scan-off);
   color: var(--scan-tan);
   font-size: 13px;
   line-height: 1.4;
@@ -390,786 +334,455 @@
   white-space: nowrap;
 }
 
-.scan-dock {
+/* The profile follows the left edge of the projected phone. */
+.scan-profile,
+.scan-feedback {
   position: absolute;
-  top: 0;
-  left: 0;
-  display: grid;
-  align-content: start;
-  width: max-content;
-  transition: opacity 240ms steps(3);
+  top: 50%;
+  left: 50%;
+  transform-origin: 0 0;
+  width: clamp(144px, 30vw, 280px);
 }
-
-/* Looking at one object: everything else on screen steps back. */
+.scan-feedback:empty,
+.scan-profile:empty {
+  display: none;
+}
+/* A note can briefly cover the TV. Pointing at the note shouldn't open
+   the object behind it and hide the text being read. */
+.scan-layer:not(.is-probing)
+  :is(.scan-profile, .scan-feedback:not(.is-leaving)) {
+  pointer-events: auto;
+}
 .room.is-in-menu .scan-layer,
-.scan-layer.is-probing .scan-dock,
-.scan-layer.is-probing > .scan-tag {
+.scan-layer.is-probing :is(.scan-profile, .scan-feedback) {
   opacity: 0.12;
 }
 
-.room.is-in-menu .scan-layer .can-open,
-.scan-layer.is-probing .can-open {
-  pointer-events: none;
+@media (prefers-reduced-motion: no-preference) {
+  .scan-profile,
+  .scan-feedback,
+  .object-probe {
+    transition: opacity 160ms ease;
+  }
+  .hud-file,
+  .scan-feedback > .hud-win {
+    animation: hud-arrive 210ms ease-out;
+  }
 }
 
-.scan-dock.is-topLeft,
-.scan-dock.is-bottomLeft {
-  justify-items: start;
-}
-
-.scan-dock.is-above,
-.scan-dock.is-below {
-  justify-items: center;
-}
-
-.scan-slot {
-  display: grid;
-  grid-template-rows: 1fr;
-  animation: scan-grow 480ms steps(8) both;
-}
-
-.scan-slot > div {
-  min-height: 0;
-  padding: 6px 8px 10px;
-  overflow: clip;
-  overflow-clip-margin: 6px;
-}
-
-.scan-dock.is-above .scan-slot > div,
-.scan-dock.is-below .scan-slot > div {
-  padding: 4px 6px 8px;
-}
-
-@keyframes scan-grow {
+@keyframes hud-arrive {
   from {
-    grid-template-rows: 0fr;
     opacity: 0;
+    translate: 0 7px;
   }
 }
-
-.hud-stages,
-.scan-tick {
-  display: flex;
-  background: var(--scan-panel);
-  border: 2px solid var(--scan-frame);
-  outline: 2px solid var(--scan-ink);
-  box-shadow: 0 5px #0c0d1966;
-}
-.hud-stages {
-  align-items: center;
-  list-style: none;
-  margin: 0;
-  gap: 3px;
-  padding: 3px;
-  animation: stage-pass 6400ms steps(1) both;
-}
-
-@keyframes stage-pass {
-  0% {
-    opacity: 0;
-    transform: translateY(-9px);
-  }
-  3% {
-    opacity: 1;
-    transform: translateY(3px);
-  }
-  6% {
-    transform: none;
-  }
-  92% {
-    opacity: 1;
-  }
-  96% {
-    opacity: 0.4;
-  }
-  100% {
-    opacity: 0;
-    visibility: hidden;
-  }
-}
-
-.hud-stages li {
-  display: grid;
-  place-items: center;
-  font-size: 14px;
-  width: clamp(54px, 8.6vh, 78px);
-  height: 28px;
-  letter-spacing: 0.07em;
-  color: var(--scan-dim);
-}
-.hud-stages li.is-done {
-  color: var(--scan-text);
-}
-.hud-stages li.is-now {
-  color: var(--scan-ink);
-  background: var(--scan-amber);
-}
-.hud-stages li.is-now.is-push {
-  background: var(--scan-red);
-}
-
-/* --- Your file ---
-   Folded: the figure it is building out of you and what it has worked
-   out, with no labels. Point at it and it opens into the full sheet. */
 
 .hud-file {
-  width: 236px;
-}
-.hud-file > .hud-stamp > span {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.hud-file > .hud-stamp > span::before {
-  content: "";
-  width: 24px;
-  height: 16px;
-  background: var(--scan-eye) center/contain no-repeat;
-}
-
-.hud-file:is(:hover, :focus-visible) {
-  width: 292px;
-}
-
-.hud-file-top {
-  display: flex;
-  align-items: flex-start;
+  display: grid;
+  padding: 21px 18px 12px;
   gap: 12px;
 }
-
-.hud-portrait {
-  position: relative;
-  flex: none;
-  box-sizing: border-box;
-  width: 48px;
-  height: 57px;
-  padding: 6px 6px 0;
-  background: var(--scan-well);
+.hud-data {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  font-size: 13px;
+  color: var(--scan-tan);
+  letter-spacing: 0.08em;
 }
-
-.hud-portrait svg {
+.hud-data svg {
+  color: var(--scan-amber);
+}
+.hud-count {
   display: block;
-  width: 100%;
-  height: 100%;
-  fill: #44465a;
-}
-
-/* Filled in from the feet up, the better it knows you. */
-.hud-portrait svg.is-known {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  width: calc(100% - 12px);
-  height: calc(100% - 6px);
-  fill: var(--scan-cyan);
-  transition: clip-path 600ms steps(6);
-}
-
-.hud-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px 6px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.hud-chips li {
-  padding: 4px 7px 3px;
-  background: var(--scan-off);
-}
-
-.hud-chips li.is-empty {
-  color: var(--scan-dim);
-  font-size: 13px;
-}
-
-/* A fact it has just worked out. */
-.hud-chips li.is-fresh {
-  background: var(--scan-cyan);
-  box-shadow: none;
-  color: #071211;
-  animation: chip-land 480ms steps(4) both;
-}
-
-@keyframes chip-land {
-  from {
-    transform: translateY(-9px) scale(1.3);
-    opacity: 0;
-  }
-}
-
-.hud-chips .scan-slot-value {
-  font-size: 14px;
-}
-
-.hud-chips .scan-slot-value em {
-  display: none;
-}
-
-.hud-rows {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-  margin: 0;
-}
-
-.hud-file .hud-rows {
-  display: none;
-}
-
-.hud-file:is(:hover, :focus-visible) .hud-rows {
-  display: grid;
-}
-
-.hud-file:is(:hover, :focus-visible) .hud-chips {
-  display: none;
-}
-
-.hud-rows div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 25px;
-}
-
-.hud-rows dt {
-  color: var(--scan-tan);
-  font-size: 13px;
-  letter-spacing: 0.08em;
-}
-
-.hud-rows dd {
-  margin: 0;
-  min-width: 0;
-}
-
-.hud-rows div.is-fresh dd {
-  animation: scan-type 320ms steps(5) backwards;
-}
-
-.scan-slot-value {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 16px;
-  line-height: 1.1;
-  text-align: right;
-}
-
-.scan-slot-value em {
-  padding: 2px 5px 1px;
-  background: var(--scan-cyan);
-  color: #071211;
-  font-style: normal;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-}
-
-.scan-slot-lock {
-  color: var(--scan-dim);
-  font-size: 14px;
-}
-
-/* The one number it acts on: a red strip across the board. */
-.hud-stat {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 8px;
-  background: #392739;
-}
-
-.hud-stat span {
-  color: var(--scan-tan);
-  font-size: 15px;
-  letter-spacing: 0.08em;
-}
-
-.hud-stat strong {
-  color: var(--scan-hot);
-  font-weight: 400;
-  font-size: 28px;
+  font-size: 32px;
   line-height: 1;
+  letter-spacing: 0;
+  color: var(--scan-text);
+  font-variant-numeric: tabular-nums;
 }
-
-.hud-know {
+.hud-file dl,
+.hud-file dd,
+.hud-ad dl,
+.hud-ad dd {
+  margin: 0;
+}
+.hud-file dl {
+  display: grid;
+  gap: 6px;
+}
+.hud-file dl > div {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin: 10px 0 5px;
+  gap: 6px;
+}
+.hud-file dt,
+.hud-ad dt {
+  color: var(--scan-tan);
+  font-size: 13px;
+}
+.hud-file dd {
+  color: var(--scan-text);
+  font-size: 16px;
+  line-height: 1;
+}
+.hud-interest dd {
+  color: var(--scan-cyan);
 }
 
-/* --- Up next --- */
-
-.hud-upnext {
-  width: 236px;
+.hud-file .radar {
+  --you: var(--scan-cyan);
+  --line: #44495f;
+  --line-strong: #7aa79e;
+  --muted: var(--scan-tan);
+  --surface: var(--scan-panel);
+  --text: var(--scan-cyan);
+  justify-self: center;
+  align-self: center;
+  max-width: 100%;
+  height: clamp(142px, 21dvh, 194px);
+  letter-spacing: 0;
+}
+.hud-file .radar-shape {
+  stroke-width: 3;
+  fill: rgb(148 225 206 / 22%);
+  filter: none;
+}
+.hud-file .radar-label {
+  stroke: var(--scan-panel);
+  stroke-width: 3;
+  paint-order: stroke;
 }
 
-.hud-pick {
+.scan-feedback
+  :is(.hud-reel, .hud-hole, .hud-ad)
+  :is(h3, p:not(.hud-stamp), strong) {
+  margin: 0;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.scan-feedback h3 {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 9px;
+  line-height: 1.12;
+  font-size: 20px;
 }
-
-.hud-card {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 42px;
-  height: 48px;
-  margin-right: 5px;
-  color: var(--scan-cyan);
-  background: var(--scan-well);
-  border: 2px solid currentColor;
-  box-shadow: 4px 4px 0 var(--scan-off);
+.scan-feedback h3 svg {
+  color: var(--signal);
+  flex-shrink: 0;
 }
-.hud-chip {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--scan-cyan);
-  font-size: 13px;
-  letter-spacing: 0.07em;
-}
-.hud-chip.is-red,
-.hud-card.is-red {
-  color: var(--scan-red);
-}
-
-.hud-sub {
-  display: block;
+.scan-feedback :is(.hud-reel, .hud-hole, .hud-ad) p:not(.hud-stamp) {
+  margin-top: 7px;
   color: var(--scan-tan);
-  font-size: 13px;
-}
-
-.hud-why {
-  margin-top: 10px;
-}
-
-.hud-why ul {
-  display: grid;
-  gap: 6px;
-  margin: 6px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.hud-why li {
-  display: grid;
-  grid-template-columns: 84px 1fr;
-  align-items: center;
-  gap: 10px;
-  color: var(--scan-tan);
+  line-height: 1.35;
   font-size: 15px;
+  letter-spacing: 0.01em;
 }
-
-.hud-why .scan-meter i.is-on {
-  background: var(--scan-tan);
+.scan-feedback :is(.hud-reel, .hud-hole) strong {
+  display: block;
+  color: var(--signal);
+  font-size: 16px;
+  line-height: 1.2;
 }
-
-/* The biggest reason: cream, so it reads first without adding colour. */
-.hud-why li.is-top {
-  color: var(--scan-text);
+.scan-feedback .hud-reel strong {
+  margin-top: 9px;
 }
-
-.hud-why li.is-top .scan-meter i.is-on {
-  background: var(--scan-text);
-}
-
-/* --- You right now --- */
-
-.hud-now {
-  width: 312px;
-  margin-right: 28px;
-}
-
-.hud-steps + .hud-steps {
-  margin-top: 8px;
-}
-
-.hud-steps ol {
+.hud-ad dl {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 3px;
-  margin: 5px 0 0;
-  padding: 0;
-  list-style: none;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 12px;
 }
-
-.hud-steps li {
-  display: grid;
-  place-items: center;
-  height: 25px;
-  padding: 0 2px;
-  background: var(--scan-well);
-  color: var(--scan-dim);
-  font-size: 9px;
+.hud-ad dd {
+  margin-top: 2px;
+  color: var(--scan-cyan);
+  font-size: clamp(17px, 2vw, 22px);
   letter-spacing: 0;
-  box-shadow: inset 0 0 0 1px var(--scan-off);
+  line-height: 1.1;
 }
-
-.hud-steps li.is-now {
-  background: var(--scan-text);
-  color: #120c09;
-  font-size: 9.5px;
-}
-
-.hud-steps li.is-now.is-end {
-  background: var(--scan-red);
-  color: var(--scan-ink);
-}
-
-/* --- The rabbit hole: a funnel that narrows as you go down --- */
 
 .hud-hole {
-  width: 300px;
+  display: grid;
+  grid-template-columns: 1fr 34%;
+  align-items: center;
+  gap: 10px;
 }
-
-.hud-funnel {
+.hud-hole b {
   display: block;
+  font-weight: 400;
+  color: var(--scan-text);
+}
+.hud-hole svg {
   width: 100%;
-  height: auto;
-  margin: 2px 0 0;
-  font-size: 17px;
-  shape-rendering: crispEdges;
-}
-
-.hud-band-wall {
   fill: var(--scan-off);
-  stroke: var(--scan-frame);
-  stroke-width: 2;
 }
-.hud-band.is-step-1 .hud-band-wall {
-  fill: #2b2c43;
+.hud-hole .is-past {
+  fill: #874b4b;
 }
-.hud-band.is-step-2 .hud-band-wall {
-  fill: #24253b;
+.hud-hole .is-current {
+  fill: var(--signal);
 }
-.hud-band.is-step-3 .hud-band-wall {
-  fill: #1e1f31;
+.hud-hole text {
+  fill: var(--scan-text);
+  font-size: 14px;
 }
-.hud-band.is-step-4 .hud-band-wall {
-  fill: var(--scan-well);
-}
-.hud-band text {
-  fill: var(--scan-dim);
-  text-anchor: middle;
-  dominant-baseline: central;
-}
-
-/* Steps you went down: red, brightest where you stand now. */
-.hud-band.is-done .hud-band-wall {
-  fill: #493044;
-  stroke: #82505a;
-}
-
-.hud-band.is-done text {
-  fill: #c99aa2;
-}
-
-.hud-band.is-now .hud-band-wall {
-  fill: var(--scan-red);
-  stroke: #ba625c;
-}
-
-.hud-band.is-now text,
-.hud-band.is-picked.is-now text {
+.hud-hole .is-current text {
   fill: var(--scan-ink);
 }
 
-/* The step being tried on you: a glass that fills while you watch. When
-   it is full you drop into it and the band turns solid. */
-.hud-band.is-testing .hud-band-wall {
-  fill: var(--scan-well);
-}
-
-.hud-band-fill {
-  fill: #98485b;
-}
-
-.hud-band.is-refused .hud-band-wall {
-  fill: var(--scan-well);
-}
-
-.hud-band.is-refused line {
-  stroke: var(--scan-tan);
-  stroke-width: 2;
-}
-
-.hud-band.is-picked text {
-  fill: #fff;
-}
-
-/* The picked step: cream is kept for this, so the ring, the arrow, the
-   line and the box under the funnel read as one thing. */
-.hud-pick-ring,
-.hud-pick-lead {
-  fill: none;
-  stroke: var(--scan-text);
-  stroke-width: 3;
-}
-
-.hud-pick-lead {
-  stroke-width: 2;
-}
-
-.hud-pick-arrow {
-  fill: var(--scan-text);
-  animation: hud-point 900ms step-end infinite;
-}
-
-@keyframes hud-point {
-  50% {
-    transform: translateX(-3px);
-  }
-}
-
-/* You: on the rim at first, then in the band of the step you are on. */
-.hud-you {
-  fill: #fff;
-  transition: transform 500ms steps(5);
-}
-
-/* What the picked step's videos say, as a quote: no label needed. */
-.hud-step {
-  padding: 9px 10px 10px;
-  background: var(--scan-well);
-}
-
-.hud-step-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 8px;
-}
-
-.hud-step-chip {
-  flex: none;
-  padding: 3px 7px 2px;
-  background: var(--scan-text);
-  color: #120c09;
-  font-size: 14px;
-  letter-spacing: 0.08em;
-}
-
-.hud-step-state {
-  color: var(--scan-tan);
-  font-size: 13px;
-  letter-spacing: 0.08em;
-}
-
-.hud-step.is-trying .hud-step-state {
-  color: var(--scan-hot);
-}
-
-.hud-step .hud-next {
-  color: var(--scan-tan);
-}
-
-/* Said once, when the step changes, then folded away. It comes back while
-   you point at the board. */
-.hud-once {
-  max-height: 6em;
-  overflow: hidden;
-  animation: once-fold 360ms steps(4) 7s forwards;
-}
-
-.hud-hole:is(:hover, :focus-visible) .hud-once {
-  animation: none;
-}
-
-@keyframes once-fold {
-  to {
-    max-height: 0;
-    margin-top: 0;
-    opacity: 0;
-  }
-}
-
-/* --- Signal, one at a time under the phone --- */
-
-.scan-ticks {
-  display: grid;
-  min-width: 260px;
-}
-
-.scan-tick {
-  align-items: center;
-  padding: 7px 12px;
-  gap: 10px;
-  font-size: 15px;
-  animation: scan-type 240ms steps(4) backwards;
-}
-
-.scan-tick-points {
-  color: var(--scan-cyan);
-  font-weight: 400;
-  font-size: 24px;
-  line-height: 1;
-}
-
-.scan-tick span {
-  flex: 1;
-}
-
-.scan-tick small {
-  color: var(--scan-tan);
-  font-size: 12px;
-  letter-spacing: 0.08em;
-}
-
-.scan-tick.is-red {
-  filter: none;
-}
-
-.scan-tick.is-red .scan-tick-points {
-  color: var(--scan-hot);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hud-pick-arrow,
-  .hud-you,
-  .hud-portrait svg.is-known {
-    animation: none;
-    transition: none;
-  }
-
-  .scan-tick,
-  .scan-slot,
-  .hud-chips li.is-fresh,
-  .hud-rows div.is-fresh dd {
-    animation: none;
-  }
-
-  .hud-stages {
-    animation-name: stage-pass-still;
-  }
-}
-
-@keyframes stage-pass-still {
-  0%,
-  96% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    visibility: hidden;
-  }
-}
-
-/* Short screens: the boards tighten a little. */
-@media (max-height: 860px) {
-  .hud-win {
-    padding: 11px 15px 14px;
-  }
-
-  .scan-slot > div {
-    padding: 5px 7px 9px;
-  }
-}
-
-/* When the phone leaves no room for side panels, the three headings
-   form a row below it. A tap or keyboard focus opens the full reading. */
-@media (max-width: 930px), (max-aspect-ratio: 11/10) {
-  .scan-dock:is(.is-bottomLeft, .is-bottomRight) {
-    display: flex;
-    align-items: flex-end;
-    top: auto;
-    bottom: 54px;
-  }
-  .scan-dock.is-bottomLeft {
-    left: 8px;
-  }
-  .scan-dock.is-bottomRight {
-    left: auto;
-    right: 8px;
-  }
-  .scan-dock:focus-within {
-    z-index: 4;
-  }
-  .scan-slot > div {
-    padding: 5px 4px;
-  }
-  .scan-dock .can-open {
-    cursor: pointer;
-    width: min(292px, calc(100vw - 32px));
-    max-height: calc(100dvh - 94px);
-    overflow-y: auto;
-    background: var(--scan-panel);
-    box-shadow: inset 0 0 0 2px var(--scan-frame);
-  }
-  .scan-dock .can-open:not(:focus) {
-    width: auto;
-    padding: 11px clamp(6px, 2.1vw, 16px);
-    overflow: visible;
-    background: none;
-    box-shadow: none;
-  }
-  .scan-dock .can-open:not(:focus) > :not(.hud-stamp),
-  .scan-dock .can-open:not(:focus) .hud-stamp small,
-  .scan-dock .can-open:not(:focus) .hud-stamp span::before {
-    display: none;
-  }
-  .scan-dock .can-open:not(:focus) .hud-stamp {
-    font-size: clamp(10px, 2.8vw, 13px);
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-  .scan-layer:has(.can-open:focus) .can-open:not(:focus) {
-    display: none;
-  }
-  .can-open:focus .hud-more {
-    display: block;
-  }
-  .hud-file:focus .hud-rows {
-    display: grid;
-  }
-  .hud-file:focus .hud-chips {
-    display: none;
-  }
-  .scan-dock.is-below {
-    top: auto;
-    bottom: 4px;
-    left: 8px;
-  }
-  .scan-ticks {
-    min-width: 0;
-  }
-  .scan-tick {
+/* Fit the phone between the two corners in landscape. */
+@media (max-height: 560px), (max-width: 930px) {
+  .hud-file {
     gap: 6px;
-    font-size: 12px;
-    padding: 6px 8px;
+    padding: 16px 12px 10px;
   }
-  .scan-tick small {
-    display: none;
+  .hud-data {
+    margin-bottom: 7px;
+    padding-bottom: 6px;
   }
-  .scan-tick-points {
-    font-size: 18px;
+  .hud-count {
+    font-size: 26px;
   }
-  .scan-layer:has(.scan-tag) .is-above {
-    display: none;
-  }
-  .scan-tag {
-    width: min(360px, calc(100vw - 32px));
-    padding: 12px;
-  }
-  .scan-value {
-    font-size: 17px;
-  }
-  .scan-line-text {
-    font-size: 13px;
-    margin-top: 6px;
-  }
-  .scan-icon {
-    width: 36px;
-    height: 36px;
+  .hud-file .radar {
+    height: clamp(105px, 30dvh, 150px);
   }
   .object-probe {
-    width: min(300px, calc(100vw - 32px));
+    width: min(29vw, 275px);
+  }
+}
+
+/* Portrait: keep the full profile in view under the phone. The upper
+   reading and pause button share a row, with room for both touch targets. */
+@media (max-width: 459px), (max-aspect-ratio: 11/10) {
+  .room-menu {
+    bottom: auto;
+    top: 12px;
+    right: 12px;
+  }
+  .room-menu-toggle {
+    grid-row: 1;
+  }
+  .scan-profile {
+    top: auto;
+    bottom: 8px;
+    left: 50%;
+    translate: -50% 0;
+    width: min(460px, 100vw - 24px);
+  }
+  .hud-file {
+    grid-template-columns: minmax(112px, 0.85fr) minmax(0, 1.15fr);
+    gap: 4px;
+    align-items: center;
+    padding: 10px 10px 8px;
+  }
+  .hud-data {
+    padding: 0;
+    border: 0;
+    gap: 6px;
+    font-size: 10px;
+    line-height: 1;
+  }
+  .hud-data svg {
+    width: 27px;
+    height: 27px;
+  }
+  .hud-count {
+    font-size: 24px;
+  }
+  .hud-file dl {
+    gap: 4px;
+  }
+  .hud-file dt,
+  .hud-ad dt {
+    font-size: 11px;
+  }
+  .hud-file dd {
+    font-size: 13px;
+  }
+  .hud-file .hud-interest {
+    display: grid;
+    gap: 1px;
+  }
+  .hud-file .radar {
+    height: 96px;
+  }
+  .scan-feedback {
+    width: min(356px, 100vw - 80px);
+    top: 16px;
+    left: max(12px, (100vw - 356px) / 2 - 28px);
+    right: auto;
+  }
+  .scan-feedback .hud-win {
+    padding: 14px 11px 10px;
+  }
+  .scan-value,
+  .scan-feedback h3 {
+    font-size: 16px;
+  }
+  .scan-line-text,
+  .scan-feedback :is(.hud-reel, .hud-hole, .hud-ad) p:not(.hud-stamp) {
+    font-size: 12px;
+    line-height: 1.2;
+    margin-top: 4px;
+  }
+  .scan-feedback h3 svg {
+    width: 18px;
+    height: 18px;
+  }
+  .scan-feedback .hud-reel strong {
+    margin-top: 5px;
+  }
+  .hud-hole b {
+    display: inline;
+  }
+  .scan-tag .slot-chart {
+    margin-block: 5px 0;
+  }
+  .scan-tag .slot-cols {
+    height: 18px;
+  }
+  .scan-tag .slot-versus li {
+    margin-top: 2px;
+  }
+  .scan-tag .scan-head {
+    gap: 6px;
+  }
+  .scan-feedback :is(.hud-reel, .hud-hole) strong {
+    font-size: 14px;
+  }
+  .hud-ad dl {
+    margin-top: 5px;
+  }
+  .scan-icon {
+    width: 32px;
+    height: 32px;
+  }
+  .object-probe {
+    width: min(320px, 100vw - 32px);
+  }
+}
+@media (min-width: 460px) and (max-width: 759px) and (aspect-ratio > 11/10) {
+  .hud-file dt,
+  .hud-ad dt,
+  .hud-stamp small {
+    font-size: 10px;
+  }
+  .hud-file dd,
+  .hud-stamp span {
+    font-size: 12px;
+  }
+  .hud-stamp {
+    left: 6px;
+    right: 6px;
+    letter-spacing: 0;
+  }
+  .hud-stamp span,
+  .hud-stamp small {
+    letter-spacing: 0;
+    padding-inline: 4px;
+  }
+  .scan-feedback .hud-win {
+    padding: 14px 9px 10px;
+  }
+  .scan-feedback h3,
+  .scan-value,
+  .hud-ad dd {
+    font-size: 15px;
+  }
+  .scan-feedback :is(.hud-reel, .hud-hole, .hud-ad) p:not(.hud-stamp),
+  .scan-line-text,
+  .scan-feedback :is(.hud-reel, .hud-hole) strong {
+    font-size: 12px;
+  }
+  .scan-icon {
+    display: none;
+  }
+  .hud-data {
+    font-size: 11px;
+    gap: 5px;
+  }
+  .hud-data svg {
+    width: 28px;
+    height: 28px;
+  }
+  .hud-ad dl {
+    gap: 5px;
+  }
+  .hud-ad dd {
+    font-size: 14px;
+  }
+  .slot-versus li {
+    grid-template-columns: 55px 1fr 36px;
+    gap: 4px;
+  }
+  .probe-fact {
+    font-size: 12px;
+    line-height: 1.2;
+  }
+  .probe-value {
+    font-size: 16px;
+  }
+}
+@media (min-width: 460px) and (max-width: 579px) and (aspect-ratio > 11/10) {
+  .hud-file .hud-interest {
+    display: grid;
+    gap: 2px;
+  }
+  .hud-file {
+    padding-inline: 8px;
+  }
+  .hud-data {
+    margin-bottom: 4px;
+    padding-bottom: 0;
+  }
+  .hud-stamp span {
+    font-size: 10px;
+  }
+  .hud-stamp small {
+    font-size: 9px;
+  }
+  .scan-feedback h3 svg {
+    display: none;
+  }
+  .hud-ad dl {
+    grid-template-columns: auto;
+  }
+  .hud-ad dl div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .hud-ad dd {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 374px) and (orientation: portrait) {
+  .scan-feedback {
+    width: calc(100vw - 72px);
+  }
+  .scan-feedback h3,
+  .scan-value {
+    font-size: 15px;
+  }
+  .scan-feedback :is(.hud-reel, .hud-hole, .hud-ad) p:not(.hud-stamp),
+  .scan-line-text {
+    font-size: 12px;
+  }
+  .hud-stamp {
+    left: 8px;
+    right: 8px;
+  }
+  .hud-stamp span {
+    font-size: 12px;
+  }
+  .hud-stamp small {
+    font-size: 11px;
+  }
+  .hud-ad dt {
+    font-size: 10px;
   }
 }
