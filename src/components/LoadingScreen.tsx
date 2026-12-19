@@ -128,14 +128,14 @@ function LoadingScreen({
             ref={eyeRef}
             className="loading-eye"
             src={eye}
-            width={60}
-            height={40}
+            width={40}
+            height={27}
             decoding="sync"
             fetchPriority="high"
             alt=""
           />
           <h1 className="loading-title">
-            <img src={wordmark} width={148} height={150} alt="It's For You" />
+            <img src={wordmark} width={96} height={97} alt="It's For You" />
           </h1>
         </div>
         <div className="loading-actions" ref={controls}>
@@ -165,7 +165,16 @@ function LoadingScreen({
           ) : options ? (
             <RoomSettings {...settings} onBack={() => setOptions(false)} />
           ) : (
-            <nav aria-label="Main menu">
+            <nav
+              aria-label="Main menu"
+              onPointerMove={(event) => {
+                if (
+                  event.target instanceof HTMLButtonElement &&
+                  event.target !== document.activeElement
+                )
+                  event.target.focus({ preventScroll: true });
+              }}
+            >
               <button
                 type="button"
                 className="loading-start"

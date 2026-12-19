@@ -11,7 +11,7 @@
 }
 .loading.is-loaded {
   background: linear-gradient(
-    90deg,
+    270deg,
     transparent 36%,
     rgb(0 0 0 / 0.42) 57%,
     rgb(0 0 0 / 0.82)
@@ -46,7 +46,7 @@
 .loading-mast {
   position: absolute;
   top: 48%;
-  left: 73%;
+  left: 27%;
   width: min(42vw, 76dvh, 780px);
   transform: translate(-50%, -50%);
   display: grid;
@@ -64,7 +64,7 @@
 }
 .loading-eye {
   /* Both sprites use the same pixel grid. */
-  width: calc(100% * 60 / 148);
+  width: calc(100% * 40 / 96);
   height: auto;
 }
 .loading-title {
@@ -86,32 +86,34 @@
   width: 100%;
 }
 .loading-actions nav {
+  --choice-height: 2.1em;
+  position: relative;
   display: grid;
-  justify-items: center;
-  gap: clamp(5px, 1.3dvh, 16px);
+  font-size: clamp(23px, min(2.4vw, 4dvh), 46px);
 }
 .loading-actions nav button {
-  position: relative;
+  height: var(--choice-height);
   border: 0;
-  padding: 0.28em 0.8em;
+  padding: 0 0.8em;
   cursor: pointer;
   background: none;
   color: #e7dece;
   font: inherit;
-  font-size: clamp(23px, min(2.4vw, 4dvh), 46px);
+  text-align: left;
   letter-spacing: 0.14em;
   line-height: 1.2;
-  text-indent: 0.14em;
   text-shadow: 0 3px #201929;
 }
-.loading-actions nav button::before {
+.loading-actions nav::before {
   content: "";
   position: absolute;
+  pointer-events: none;
+  background: var(--scan-amber);
   width: 0.44em;
   height: 0.72em;
-  top: 50%;
+  top: 25%;
   left: 0;
-  transform: translateY(-50%);
+  translate: 0 -50%;
   clip-path: polygon(
     0 0,
     33% 0,
@@ -127,19 +129,18 @@
     0 100%
   );
 }
-.loading-actions nav:not(:has(:hover)) button:focus,
-.loading-actions nav button:hover,
-.loading-actions nav:not(:focus-within, :has(:hover)) .loading-start {
+.loading-actions nav button:focus,
+.loading-actions nav:not(:focus-within) .loading-start {
   color: var(--scan-amber);
   outline: none;
 }
-.loading-actions nav:not(:has(:hover)) button:focus::before,
-.loading-actions nav button:hover::before,
-.loading-actions nav:not(:focus-within, :has(:hover)) .loading-start::before {
-  background: currentColor;
+.loading-actions nav:has(button:last-child:focus)::before {
+  transform: translateY(var(--choice-height));
 }
-.loading-actions nav button:active {
-  transform: translateY(2px);
+@media (prefers-reduced-motion: no-preference) {
+  .loading-actions nav::before {
+    transition: transform 160ms ease-in-out;
+  }
 }
 .loading .room-menu-settings {
   width: min(310px, 95%);
@@ -212,16 +213,18 @@
     width: min(85%, 23dvh);
   }
 }
+@media (max-height: 640px) {
+  .loading .room-menu-settings {
+    gap: 7px;
+  }
+}
 @media (max-height: 520px) {
   .loading-actions {
     min-height: 75px;
     margin-top: 3px;
   }
-  .loading-actions nav button {
+  .loading-actions nav {
     font-size: 20px;
-  }
-  .loading .room-menu-settings {
-    gap: 7px;
   }
   .loading-mast:has(.room-menu-settings) .loading-title {
     display: none;
