@@ -157,11 +157,12 @@ export function titleShot(width: number, height: number) {
     -dot(back, eye),
     1,
   ];
-  const portrait = width < height;
+  const portrait = width <= height;
   return {
     eye,
-    view,
-    shift: portrait ? 0 : -0.215,
+    // Keep the lit screen in view as the player faces the menu on the left.
+    view: portrait ? view : multiply(scaling(-1, 1, 1), view),
+    shift: portrait ? 0 : 0.215,
     lift: portrait ? 0.405 : 0,
     focal: portrait
       ? Math.min(1.09, (width / height) * 2.35)
