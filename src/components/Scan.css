@@ -601,6 +601,7 @@ p .hud-category {
 .scan-feedback :is(.hud-reel, .hud-ad) p:not(.hud-stamp) {
   margin-top: 7px;
   color: var(--scan-tan);
+  text-wrap: pretty;
   line-height: 1.35;
   font-size: 15px;
   letter-spacing: 0.01em;
