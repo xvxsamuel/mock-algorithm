@@ -698,14 +698,14 @@ export function useHutScene(
       }
       if (lastPortrait) {
         portraitSeconds += interval;
-        const light = calm
+        const reveal = calm
           ? 1
           : smoothstep(
               0,
               2.45,
               Math.min(endingSeconds - 0.65, portraitSeconds),
             );
-        lastPortrait.draw(beat, dayHour, fire, light);
+        lastPortrait.draw(beat, reveal);
       }
 
       // The scan tags' marks on things in the room: put where the
