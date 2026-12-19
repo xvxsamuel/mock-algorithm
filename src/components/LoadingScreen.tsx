@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import eye from "../assets/title-eye.png";
 import wordmark from "../assets/wordmark.png";
+import straightWordmark from "../assets/wordmark-straight.png";
 import BrightnessCalibration from "./BrightnessCalibration";
 import RoomSettings, { type RoomSettingsProps } from "./RoomSettings";
 import "./LoadingScreen.css";
@@ -26,6 +27,7 @@ function LoadingScreen({
   onStart,
   ...settings
 }: LoadingScreenProps) {
+  const [titleArt, setTitleArt] = useState(wordmark);
   const eyeRef = useRef<HTMLImageElement>(null);
   const onLogoReadyRef = useRef(onLogoReady);
   useEffect(() => {
@@ -135,7 +137,13 @@ function LoadingScreen({
             alt=""
           />
           <h1 className="loading-title">
-            <img src={wordmark} width={96} height={97} alt="It's For You" />
+            <img
+              src={titleArt}
+              onError={() => setTitleArt(straightWordmark)}
+              width={112}
+              height={97}
+              alt="It's For You"
+            />
           </h1>
         </div>
         <div className="loading-actions" ref={controls}>
@@ -175,12 +183,7 @@ function LoadingScreen({
                   event.target.focus({ preventScroll: true });
               }}
             >
-              <button
-                type="button"
-                className="loading-start"
-                ref={play}
-                onClick={onStart}
-              >
+              <button type="button" ref={play} onClick={onStart}>
                 PLAY
               </button>
               <button type="button" ref={more} onClick={() => setOptions(true)}>
