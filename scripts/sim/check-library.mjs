@@ -60,6 +60,8 @@ function checkReelFeedback() {
     watch(6000);
     const introduction = play(0, "explore");
     assert.equal(introduction.title, "TOPIC TEST");
+    assert.match(introduction.reason, /GAMING/);
+    assert.match(introduction.result, /6\.0s/);
     watch(400);
     assert.equal(play(0), introduction);
     assert.equal(watch(8000), undefined);
@@ -84,6 +86,7 @@ function checkReelFeedback() {
     watch(300);
     const stopped = play(1);
     assert.equal(stopped.state, "stopped");
+    assert.match(stopped.watched, /0\.3s/);
     assert.equal(stopped.previous, 2);
     assert.equal(stopped.layer, 3);
     watch(10500);
@@ -92,7 +95,9 @@ function checkReelFeedback() {
     assert.equal(play(1, "interest", "B"), undefined);
     watch(6000);
     feed.telemetry.exp1 = { decision: "kept_B", deltaMs: 1500 };
-    assert.equal(play(1).title, "TEST RESULT");
+    const result = play(1);
+    assert.equal(result.title, "TEST RESULT");
+    assert.match(result.reason, /1\.5s longer/);
     watch(8000);
     const [left, right] = app.politics.SIDES_TEST;
     assert.equal(play(left, "pushed"), undefined);
@@ -107,6 +112,34 @@ function checkReelFeedback() {
     assert.equal(play(0).state, "reached");
   } finally {
     player.unmount();
+  }
+}
+
+// The price comparison is against this bidder's untargeted price.
+function checkAdCosts() {
+  const bidder = app.ads.ADVERTISERS.find((ad) => ad.category === "cooking");
+  assert.ok(bidder);
+  for (const interest of [false, true]) {
+    for (const premium of [false, true]) {
+      const auction = app.market.runAuction({
+        advertisers: [bidder],
+        topics: interest ? new Map([["cooking", 1]]) : new Map(),
+        weaknesses: premium ? new Set([bidder.extra.weakness]) : new Set(),
+        seen: 10,
+        slot: 1,
+      });
+      const bid = app.market.winnerOf(auction);
+      const line = app.useStory.adExtra(bid);
+      if (!interest && !premium) {
+        assert.equal(line, undefined);
+        continue;
+      }
+      const percent = Math.round((100 * app.market.yourPart(bid)) / bid.anyone);
+      assert.ok(line.includes(`${percent}% more`));
+      assert.equal(line.includes("COOKING"), interest);
+      assert.equal(line.includes("buy"), premium);
+      assert.doesNotMatch(line, /likely|simulated/i);
+    }
   }
 }
 
@@ -399,6 +432,7 @@ try {
     }) > 0.9,
   );
   checkReelFeedback();
+  checkAdCosts();
   console.log(
     "Library filters, skipped probes, reel feedback and ad rotation passed.",
   );
