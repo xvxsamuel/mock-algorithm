@@ -2,7 +2,6 @@ import { useState } from "react";
 import { cappedWatchRatio, type Impression } from "../algorithm/impression";
 import { winnerOf, type Bid } from "../algorithm/market";
 import { leanOf, rabbitHoleOf } from "../algorithm/rabbitHole";
-import { isHit } from "../algorithm/retention";
 import { QUICK_SKIP_MS } from "../algorithm/signals";
 import { STAY_RATIO, storylinesOf, tierOf } from "../algorithm/storyline";
 import { isOrganicCategory, type Category } from "../data/categories";
@@ -22,11 +21,9 @@ type StepChange = {
   to: string;
 };
 
-export type Descent = StepChange & {
-  kind: "layer";
-  state: "testing" | "reached" | "stopped";
-  progress: number;
-};
+export type Descent = StepChange & { kind: "layer"; progress: number } & (
+    { state: "testing" } | { state: "reached" | "stopped"; watched: string }
+  );
 
 export type Feedback =
   | Descent
@@ -41,7 +38,10 @@ export type Feedback =
 
 /** Compare with the last step actually held in this topic. A first look,
     a repeat and the two clips used to pick a side are not descents. */
-function stepChange(clip: Impression, before: Impression[]): StepChange | null {
+export function stepChange(
+  clip: Impression,
+  before: Impression[],
+): StepChange | null {
   if (clip.revisit || clip.source === "ad" || clip.expVariant) return null;
   const { video } = clip;
   const rung = rungOf(video);
@@ -81,6 +81,14 @@ function stepChange(clip: Impression, before: Impression[]): StepChange | null {
   };
 }
 
+function watchResult(clip: Impression): string {
+  const seconds = (clip.watchMs / 1000).toFixed(1);
+  if (clip.interactions.notInterested) return "You chose “Not interested”.";
+  return clip.watchMs < QUICK_SKIP_MS
+    ? `You skipped after ${seconds}s.`
+    : `You watched for ${seconds}s.`;
+}
+
 /** A finished reel can confirm a step, stop the test or leave it undecided.
     Never count the new reel's watch time in the previous one's result. */
 function outcome(
@@ -102,6 +110,7 @@ function outcome(
     ...change,
     kind: "layer",
     state: reached ? "reached" : "stopped",
+    watched: watchResult(last),
     progress: reached ? 1 : 0,
   };
 }
@@ -144,15 +153,11 @@ function feedbackOf(
   if (layer) return layer;
 
   const topic = last.video.category;
-  const seconds = (last.watchMs / 1000).toFixed(1);
-  const watched = last.interactions.notInterested
-    ? "Not interested"
-    : last.watchMs < QUICK_SKIP_MS
-      ? `Skipped after ${seconds}s`
-      : isHit(last)
-        ? `Held attention · ${seconds}s`
-        : `Watched · ${seconds}s`;
-  const reel = (title: string, reason: string, result = watched): Feedback => ({
+  const reel = (
+    title: string,
+    reason: string,
+    result = watchResult(last),
+  ): Feedback => ({
     kind: "reel",
     topic,
     title,
@@ -167,9 +172,11 @@ function feedbackOf(
       return reel(
         "TEST RESULT",
         decision === "inconclusive"
-          ? "Intense reels barely changed watch time."
-          : `Average watch time rose by ${difference}s ${decision === "kept_B" ? "with" : "without"} the boost.`,
-        decision === "kept_B" ? "Intensity boost kept" : "No extra boost",
+          ? "Favouring intense videos barely changed how long you watched."
+          : `When the feed favoured intense videos, you watched ${difference}s ${decision === "kept_B" ? "longer" : "less"} per reel on average.`,
+        decision === "kept_B"
+          ? "The feed kept that change."
+          : "The feed dropped that change.",
       );
     }
     // Explaining the test midway would influence the remaining samples.
@@ -177,17 +184,33 @@ function feedbackOf(
   }
   switch (last.source) {
     case "explore":
-      return reel("TOPIC TEST", "The feed tried a new topic to test interest.");
+      return reel(
+        "TOPIC TEST",
+        `The feed tried ${topicLabel(topic)} to see if you’d keep watching.`,
+      );
     case "interest": {
       const other = item.cause?.instead.video.category;
       if (!other || other === topic) return null;
       return reel(
         "RECOMMENDATION",
-        `Past views ranked ${topicLabel(topic).toLowerCase()} above ${topicLabel(other).toLowerCase()}.`,
+        `What you watched led the feed to pick ${topicLabel(topic)} over ${topicLabel(other)}.`,
       );
     }
-    case "rescue":
-      return reel("RETENTION PICK", "The feed tried to prevent an early exit.");
+    case "rescue": {
+      const reason = item.reasonWhenQueued;
+      const why =
+        reason === "skipping"
+          ? "You were skipping videos."
+          : reason === "nothing held you"
+            ? "You hadn’t stayed on a video in a while."
+            : reason === "over your plan"
+              ? "You stayed longer than you planned."
+              : "The feed thought you might leave.";
+      return reel(
+        "ONE MORE REEL",
+        `${why} The feed tried ${topicLabel(topic)} to keep you here.`,
+      );
+    }
     case "bridge":
     case "pushed":
     case "ad":
@@ -226,6 +249,11 @@ export function useReelFeedback(feed: FeedController): Reading | null {
       setReading(EMPTY);
     } else if (
       !feedback ||
+      // On a jump, earlier reel explanations have already played.
+      (import.meta.env.DEV &&
+        reading === EMPTY &&
+        index > 1 &&
+        feedback.kind === "reel") ||
       (feedback.kind === "reel" &&
         (reading.explained.includes(feedback.title) ||
           (feedback.title !== "TEST RESULT" &&

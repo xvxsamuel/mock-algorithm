@@ -17,7 +17,7 @@
   }
 }
 
-.end:focus {
+.end-inner:focus {
   outline: none;
 }
 

@@ -944,10 +944,8 @@ function createRendererHandle(
       inputs.number("uTime", frame.time);
     };
 
-    // Everything solid, with the program in use. The hut's corners jump to
-    // whole pixels. The hand's do not: the real phone moves smoothly, and
-    // the hole has to stay on it.
-    const drawSolids = (
+    // The hut's corners jump to whole pixels.
+    const drawRoom = (
       inputs: Inputs,
       drawOne: (layer: Layer) => void,
     ): void => {
@@ -961,36 +959,40 @@ function createRendererHandle(
       drawOne(tv);
       inputs.matrix("uModel", tableModel);
       drawOne(table);
-      inputs.matrix("uModel", phone);
-      inputs.pair("uSnap", 0, 0);
-      inputs.number("uHeld", 1);
-      drawOne(hand);
     };
 
+    // Paint the unsnapped phone and hand once, up front. A separate depth
+    // pass can leave black pixels in the transparent glass as it moves.
+    // Their depth still keeps us from shading the room behind them.
+    const paintsHand = (program: number) =>
+      hand.starts[program] !== hand.starts[program + 1];
+    painters.forEach((painter, program) => {
+      if (!paintsHand(program)) return;
+      gl.useProgram(painter.program);
+      describe(painter);
+      painter.inputs.matrix("uModel", phone);
+      painter.inputs.pair("uSnap", 0, 0);
+      painter.inputs.number("uHeld", 1);
+      drawPart(gl, hand, program);
+    });
+
     // Colouring one pixel of the hut is a lot of work, and most of the hut
-    // is behind something else. So everything is drawn twice. First only
+    // is behind something else. So draw the room twice. First only
     // how far away it is, which is cheap, and a hair further than it is.
     // Then for real, each program painting its own materials: now whatever
     // is hidden fails the depth test before any of that work is done on it.
     gl.useProgram(depthProgram);
     depthInputs.matrix("uCamera", camera);
-    depthInputs.four(
-      "uPhoneSize",
-      PHONE.width / 2,
-      PHONE.height / 2,
-      PHONE_CORNER,
-      PHONE_RIM,
-    );
     gl.colorMask(false, false, false, false);
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(1, 4);
-    drawSolids(depthInputs, (layer) => drawLayer(gl, layer));
+    drawRoom(depthInputs, (layer) => drawLayer(gl, layer));
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.colorMask(true, true, true, true);
     painters.forEach((painter, program) => {
       gl.useProgram(painter.program);
-      describe(painter);
-      drawSolids(painter.inputs, (layer) => drawPart(gl, layer, program));
+      if (!paintsHand(program)) describe(painter);
+      drawRoom(painter.inputs, (layer) => drawPart(gl, layer, program));
     });
 
     // The panes go on top of what is behind them, and hide nothing. The

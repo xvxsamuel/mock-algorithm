@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -23,6 +25,7 @@ import {
   setVolume,
   unlockSound,
 } from "../hooks/sound";
+import { usePopup } from "../hooks/usePopup";
 import { useFeed } from "../hooks/useFeed";
 import {
   useHutScene,
@@ -35,7 +38,6 @@ import {
   ROOM_MARK_ANCHORS,
   useStory,
   type Anchor,
-  type Inspection,
   type RoomMarkAnchor,
 } from "../hooks/useStory";
 import { useStorySound } from "../hooks/useStorySound";
@@ -57,6 +59,11 @@ import SignalTicks from "./SignalTicks";
 import WallPlaques from "./WallPlaques";
 import "./RoomScene.css";
 import "./Scan.css";
+
+const ScreenshotMenu =
+  import.meta.env.DEV && new URLSearchParams(location.search).has("shots")
+    ? lazy(() => import("./ScreenshotMenu"))
+    : null;
 
 /** Degrees the view turns for each px you drag. */
 const LOOK_SPEED = 0.12;
@@ -169,7 +176,8 @@ function RoomScene() {
   const realMedia = library.attached > 0;
   const shades = realMedia ? REAL_SHADES : SHADES;
   const feed = useFeed(run, library);
-  const preview = usePortraitPreview();
+  const { preview, select } = usePortraitPreview();
+  const [frozen, setFrozen] = useState(false);
 
   // Show real load progress, then the cabin reveal. Play unlocks the audio.
   const [logoReady, setLogoReady] = useState(false);
@@ -182,24 +190,33 @@ function RoomScene() {
   const [sessionId, setSessionId] = useState(0);
 
   // Hover/focus inspection of the 8 3D hut objects + 20 s anti-deadlock pause cap.
-  const [inspection, setInspection] = useState<Inspection | null>(null);
+  const [popup, setPopup] = usePopup();
+  const inspection = typeof popup === "object" ? popup : null;
+  const menuOpen = popup === "menu" || popup === "settings";
+  const paused = menuOpen || (import.meta.env.DEV && frozen);
+  const sources = popup === "sources";
+  const sheetOpen = popup === "comments" || popup === "share";
   const hoveredAnchor = inspection?.anchor ?? null;
   const [hoverTimedOutFor, setHoverTimedOutFor] =
     useState<RoomMarkAnchor | null>(null);
   const [hasInspectedOnce, setHasInspectedOnce] = useState(false);
   const [cue, setCue] = useState<Cue>(NO_CUE);
-  // The ending: which card the phone is on (null is the dark glass), and
-  // whether the list of sources is open.
+  // The ending: which card the phone is on (null is the dark glass).
   const [shown, setShown] = useState<RecapShown | null>(null);
-  const [sources, setSources] = useState(false);
 
   // Set once you drag; let go and the view stays where you left it.
   const [free, setFree] = useState<Look | null>(null);
   const [dragging, setDragging] = useState(false);
+  // A run can finish while the phone is out of sight. Ease back to the
+  // reflection once, after any drag or inspection, then allow a new look.
+  const [wasEnded, setWasEnded] = useState(feed.ended);
+  if (wasEnded !== feed.ended && !dragging && !inspection) {
+    setWasEnded(feed.ended);
+    setFree(null);
+  }
   const { brightness, changeBrightness } = useBrightness();
+  const calibrating = brightness === null && !ScreenshotMenu;
   const [volume, setVolumeShown] = useState(getVolume);
-  // The same pause covers the menu and leaving the browser.
-  const [menuOpen, setMenuOpen] = useState(false);
   const reading = useReelFeedback(feed);
   const feedback = reading?.feedback;
   const drag = useRef<{
@@ -222,6 +239,9 @@ function RoomScene() {
     return () => window.clearTimeout(timer);
   }, [hoveredAnchor, feed.ended, menuOpen]);
 
+  if (hoverTimedOutFor !== null && hoverTimedOutFor !== hoveredAnchor)
+    setHoverTimedOutFor(null);
+
   const hoverPauseActive =
     hoveredAnchor !== null && !feed.ended && hoverTimedOutFor !== hoveredAnchor;
 
@@ -230,12 +250,15 @@ function RoomScene() {
     run,
     !entered,
     hoverPauseActive,
-    menuOpen,
+    paused ||
+      sources ||
+      sheetOpen ||
+      (hoveredAnchor === "tv" && (feed.ended || hoverPauseActive)),
     !!feedback,
   );
   useStorySound(story, {
     entered,
-    paused: menuOpen,
+    paused,
     ended: feed.ended,
     pulls: feed.history.length,
     look,
@@ -272,16 +295,9 @@ function RoomScene() {
     if (preview) feed.end();
   }
 
-  const handleInspect = useCallback((next: Inspection | null) => {
-    setInspection(next);
-    if (next) setHasInspectedOnce(true);
-    else setHoverTimedOutFor(null);
-  }, []);
-
   const handlePhoneInteract = useCallback(() => {
-    setInspection(null);
-    setHoverTimedOutFor(null);
-  }, []);
+    setPopup((current) => (typeof current === "object" ? null : current));
+  }, [setPopup]);
 
   const { reset: resetFeed } = feed;
   const { resetStory } = story;
@@ -292,13 +308,12 @@ function RoomScene() {
     feedAt.current = 0;
     setCue(NO_CUE);
     setShown(null);
-    setSources(false);
+    setPopup(null);
     setSessionId((n) => n + 1);
-    setInspection(null);
     setHoverTimedOutFor(null);
     setFree(null);
     setHasInspectedOnce(false);
-  }, [resetFeed, resetStory]);
+  }, [resetFeed, resetStory, setPopup]);
 
   // Back to the title screen, to pick the phone up again from the start.
   const handleTitle = useCallback(() => {
@@ -323,7 +338,7 @@ function RoomScene() {
 
   // Kiosk mode: auto-reset after 90 s of inactivity on MirrorEnd.
   useEffect(() => {
-    if (!kiosk || !feed.ended || menuOpen) return;
+    if (!kiosk || !feed.ended || paused) return;
     let timer = window.setTimeout(handleRestart, KIOSK_RESET_MS);
     const bump = () => {
       window.clearTimeout(timer);
@@ -336,7 +351,7 @@ function RoomScene() {
       window.removeEventListener("pointerdown", bump);
       window.removeEventListener("keydown", bump);
     };
-  }, [kiosk, feed.ended, menuOpen, handleRestart]);
+  }, [kiosk, feed.ended, paused, handleRestart]);
 
   const projection = useRef<PhoneProjection | null>(null);
   const caseNumber = room.caseIndex === null ? 0 : room.caseIndex + 1;
@@ -368,10 +383,11 @@ function RoomScene() {
       heat: feed.ended ? 0 : room.heat,
       aside: false,
       logoReady,
-      calibrating: brightness === null,
+      calibrating,
       gamma: displayGamma(brightness ?? DEFAULT_BRIGHTNESS),
       title: !entered,
-      paused: menuOpen,
+      paused,
+      ...(ScreenshotMenu && { shot: sessionId }),
       onProgress: setLoadProgress,
       onReady: () => setMenuReady(true),
     },
@@ -502,7 +518,7 @@ function RoomScene() {
       <div
         className="room-stage"
         ref={stage}
-        inert={!entered || menuOpen}
+        inert={!entered || menuOpen || sources}
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
@@ -510,12 +526,17 @@ function RoomScene() {
       >
         <WallPlaques
           ref={anchors}
-          interactive={entered && (watching || feed.ended)}
-          inspection={inspection}
+          interactive={
+            entered &&
+            !sheetOpen &&
+            !menuOpen &&
+            !sources &&
+            (watching || feed.ended)
+          }
           pings={story.pings}
           now={story.now}
           showBodyMark={look.pitch < -28 || feed.ended}
-          onInspect={handleInspect}
+          onInspect={() => setHasInspectedOnce(true)}
         />
 
         {/* In your hand. The hut moves it there every frame. It keeps its
@@ -551,7 +572,7 @@ function RoomScene() {
                 feed={feed}
                 resistance={story.scrollResistance}
                 volume={gainOf(volume)}
-                paused={menuOpen}
+                paused={paused}
                 duckAudio={hoveredAnchor !== null}
                 onInteract={handlePhoneInteract}
                 onScrolled={(videosScrolled) => {
@@ -581,15 +602,15 @@ function RoomScene() {
                 feed={feed}
                 persona={reflection.persona.id}
                 preview={preview !== null}
-                menuOpen={menuOpen}
-                paused={preview !== null || hoveredAnchor !== null || sources}
+                menuOpen={paused || sources}
+                paused={preview !== null || hoveredAnchor !== null || dragging}
                 onShown={setShown}
                 onScrolled={(cards) => {
                   // The thumb swipes these as it swiped the videos.
                   scrolled.current = Math.round(feedAt.current) + cards;
                 }}
                 onRestart={handleRestart}
-                onSources={() => setSources(true)}
+                onSources={() => setPopup("sources")}
               />
             )}
           </section>
@@ -639,7 +660,7 @@ function RoomScene() {
 
       {entered && !feed.ended && (
         <ScanLayer
-          paused={menuOpen}
+          paused={menuOpen || sheetOpen}
           projection={projection}
           probe={activeProbe}
           lead={lead}
@@ -657,7 +678,29 @@ function RoomScene() {
                 feedback={feedback}
               />
             ) : note ? (
-              <ScanTag key={note.key} tag={note} />
+              <ScanTag
+                key={note.key}
+                tag={note}
+                onReport={
+                  note.key === "steer"
+                    ? (event) => {
+                        const trigger =
+                          anchors.current?.querySelector<HTMLButtonElement>(
+                            '[data-mark="tv"]',
+                          );
+                        if (!trigger) return;
+                        setHasInspectedOnce(true);
+                        trigger.focus({ preventScroll: true });
+                        setPopup({
+                          anchor: "tv",
+                          input: event.detail === 0 ? "keyboard" : "mouse",
+                          expanded: true,
+                          trigger,
+                        });
+                      }
+                    : undefined
+                }
+              />
             ) : null
           }
         />
@@ -680,11 +723,11 @@ function RoomScene() {
           cases={story.cases}
           bulletins={story.bulletins}
           sources={sources}
-          onCloseSources={() => setSources(false)}
+          onCloseSources={() => setPopup(null)}
         />
       )}
 
-      {entered && (
+      {entered && !sources && (
         <RoomMenu
           brightness={brightness ?? DEFAULT_BRIGHTNESS}
           onBrightness={changeBrightness}
@@ -693,12 +736,11 @@ function RoomScene() {
           demo={run.mode === "demo"}
           onDemo={handleDemo}
           onTitle={handleTitle}
-          onOpen={setMenuOpen}
         />
       )}
 
       <LoadingScreen
-        calibrating={brightness === null}
+        calibrating={calibrating}
         brightness={brightness ?? DEFAULT_BRIGHTNESS}
         onBrightness={changeBrightness}
         volume={volume}
@@ -711,6 +753,35 @@ function RoomScene() {
         onLogoReady={() => setLogoReady(true)}
         onStart={handleStart}
       />
+      {import.meta.env.DEV && ScreenshotMenu && (
+        <Suspense fallback={null}>
+          <ScreenshotMenu
+            ready={menuReady}
+            run={run}
+            library={library}
+            frozen={frozen}
+            onFreeze={setFrozen}
+            onReset={() => {
+              select(null);
+              handleTitle();
+              feed.hold(true);
+            }}
+            onJump={(state, tv, face) => {
+              setEntered(true);
+              if (tv) setFree({ yaw: 23, pitch: 0 });
+              if (face) {
+                select(face.id);
+                feed.end();
+              }
+              if (state) {
+                feed.loadSnapshot?.(state);
+                resetStory(true);
+                setSessionId((id) => id + 1);
+              }
+            }}
+          />
+        </Suspense>
+      )}
     </main>
   );
 }

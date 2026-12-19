@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { ExitMode } from "../algorithm/impression";
 import type { FeedController, ReactionKind } from "../hooks/useFeed";
+import { usePopup, usePopupSurface } from "../hooks/usePopup";
 import AdSheet from "./AdSheet";
 import CommentsSheet from "./CommentsSheet";
 import Icon from "./Icon";
@@ -44,8 +45,6 @@ type Drag = {
   swiping: boolean;
 };
 
-type Sheet = "comments" | "share" | "ad" | null;
-
 type PhoneFeedProps = {
   feed: FeedController;
   /** Scroll resistance factor (1 = normal, < 1 = damped climax reels). */
@@ -59,7 +58,7 @@ type PhoneFeedProps = {
   /** Called whenever the user interacts with the phone (clears room probe). */
   onInteract?: () => void;
   /** Only the legacy split view opens ad explanations on the phone. */
-  onInspectAd?: (open: boolean) => void;
+  showAdDetails?: boolean;
   /** Told how far the feed is scrolled, in videos, whenever that changes:
       1.5 is half way from the second video to the third. */
   onScrolled?: (videos: number) => void;
@@ -75,12 +74,20 @@ function PhoneFeed({
   duckAudio = false,
   paused = false,
   onInteract,
-  onInspectAd,
+  showAdDetails,
   onScrolled,
   children,
 }: PhoneFeedProps) {
   const scroller = useRef<HTMLDivElement>(null);
-  const [sheet, setSheet] = useState<Sheet>(null);
+  const [popup, setPopup] = usePopup();
+  const sheet =
+    !feed.ended && (popup === "comments" || popup === "share" || popup === "ad")
+      ? popup
+      : null;
+  const dialog = usePopupSurface({
+    active: sheet !== null,
+    onDismiss: () => setPopup(null),
+  });
   const [toast, setToast] = useState<string | null>(null);
   // Comments the user posted, per video id. Kept only in this page.
   const [myComments, setMyComments] = useState<Record<string, string[]>>({});
@@ -107,12 +114,6 @@ function PhoneFeed({
   useEffect(() => {
     shownIndex.current = activeIndex;
   }, [activeIndex]);
-
-  useEffect(() => {
-    if (!inspectingAd || !onInspectAd) return;
-    onInspectAd(true);
-    return () => onInspectAd(false);
-  }, [inspectingAd, onInspectAd]);
 
   // Track dwell time spent inside the comments sheet for Firebrand / engagement scoring.
   useEffect(() => {
@@ -166,14 +167,7 @@ function PhoneFeed({
   // Arrow keys move between videos, like TikTok on desktop.
   useEffect(() => {
     function handleKey(event: KeyboardEvent) {
-      if (paused) return;
-      if (sheet !== null) {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          setSheet(null);
-        }
-        return;
-      }
+      if (paused || sheet !== null) return;
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       if (!feed.started || feed.ended || feed.held) return;
       event.preventDefault();
@@ -182,10 +176,8 @@ function PhoneFeed({
       const step = event.key === "ArrowDown" ? 1 : -1;
       scrollToCard(scroller.current, activeIndex + step);
     }
-    // Let Escape dismiss an open sheet before the room handles pause.
-    const capture = sheet !== null;
-    window.addEventListener("keydown", handleKey, capture);
-    return () => window.removeEventListener("keydown", handleKey, capture);
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
   }, [
     activeIndex,
     sheet,
@@ -206,16 +198,16 @@ function PhoneFeed({
   // behind the pause menu or count as a swipe.
   useEffect(() => {
     const element = scroller.current;
-    if (paused && element) {
+    if ((paused || sheet !== null) && element) {
       element.scrollTo({
         top: activeIndex * element.clientHeight,
         behavior: "instant",
       });
     }
-  }, [paused, activeIndex]);
+  }, [paused, sheet, activeIndex]);
 
   function handleScroll() {
-    if (paused) return;
+    if (paused || sheet !== null) return;
     const element = scroller.current;
     if (!element) return;
     // A resize moved the cards, not a swipe.
@@ -322,18 +314,18 @@ function PhoneFeed({
 
   function openComments() {
     onInteract?.();
-    setSheet("comments");
+    setPopup("comments");
     feed.react("comments");
   }
 
   function openShare() {
     onInteract?.();
-    setSheet("share");
+    setPopup("share");
   }
 
   function openAd() {
     onInteract?.();
-    setSheet("ad");
+    setPopup("ad");
   }
 
   function postComment(text: string) {
@@ -343,13 +335,13 @@ function PhoneFeed({
   }
 
   function share(message: string) {
-    setSheet(null);
+    setPopup(null);
     setToast(message);
     feed.react("share");
   }
 
   function notInterested() {
-    setSheet(null);
+    setPopup(null);
     onInteract?.();
     pendingExit.current = { mode: "swipe", velocity: 900 };
     feed.react("notInterested");
@@ -357,7 +349,7 @@ function PhoneFeed({
   }
 
   function placeholder(message: string) {
-    setSheet(null);
+    setPopup(null);
     setToast(message);
   }
 
@@ -372,7 +364,7 @@ function PhoneFeed({
       </div>
 
       <div
-        inert={inspectingAd}
+        inert={sheet !== null || popup === "pause"}
         className={[
           "phone-feed",
           feed.started ? "" : "is-locked",
@@ -390,7 +382,11 @@ function PhoneFeed({
         onDragStart={(event) => event.preventDefault()}
       >
         {items.map((item, index) => (
-          <div className="phone-slot" key={item.key}>
+          <div
+            className="phone-slot"
+            key={item.key}
+            inert={index !== activeIndex}
+          >
             {Math.abs(index - activeIndex) <= RENDER_DISTANCE && (
               <VideoCard
                 video={item.video}
@@ -411,7 +407,7 @@ function PhoneFeed({
                 onOpenComments={openComments}
                 onOpenShare={openShare}
                 sponsored={item.auction !== null}
-                onOpenAd={item.auction && onInspectAd ? openAd : undefined}
+                onOpenAd={item.auction && showAdDetails ? openAd : undefined}
               />
             )}
           </div>
@@ -442,40 +438,39 @@ function PhoneFeed({
 
       {sheet !== null && (
         <>
-          <button
-            type="button"
-            className="phone-backdrop"
-            aria-label="Close"
-            onClick={() => setSheet(null)}
-          />
+          <div className="phone-backdrop" aria-hidden="true" />
           <div
-            className={
+            {...dialog}
+            aria-label={
               inspectingAd
-                ? "phone-sheet is-ad"
+                ? "Why this ad?"
                 : sheet === "comments"
-                  ? "phone-sheet is-tall"
-                  : "phone-sheet"
+                  ? "Comments"
+                  : "Share"
+            }
+            className={
+              sheet === "comments" ? "phone-sheet is-tall" : "phone-sheet"
             }
           >
             {inspectingAd ? (
               <AdSheet
                 video={activeVideo}
                 auction={auction}
-                onClose={() => setSheet(null)}
+                onClose={() => setPopup(null)}
               />
             ) : sheet === "comments" ? (
               <CommentsSheet
                 video={activeVideo}
                 myComments={myComments[activeVideo.id] ?? []}
                 onPost={postComment}
-                onClose={() => setSheet(null)}
+                onClose={() => setPopup(null)}
               />
             ) : (
               <ShareSheet
                 onShare={share}
                 onNotInterested={notInterested}
                 onPlaceholder={placeholder}
-                onClose={() => setSheet(null)}
+                onClose={() => setPopup(null)}
               />
             )}
           </div>

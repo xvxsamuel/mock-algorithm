@@ -125,6 +125,7 @@ type HutInput = {
   /** Use the view from across the couch until Play is pressed. */
   title: boolean;
   paused: boolean;
+  shot?: number;
   /** Real startup progress, from 0 to 1. */
   onProgress: (progress: number) => void;
   /** Show the menu once the phone has lit the face (or WebGL is unavailable). */
@@ -293,6 +294,7 @@ export function useHutScene(
     let height = stageElement.clientHeight;
     const stacked = window.matchMedia(COMPACT_ROOM);
     let reach: number = ARM;
+    let recapReach: number = ARM;
     let angle: number = HOLD_DEG;
     // Where the panel starts, from the left of the page.
     let panelLeft = panelElement?.offsetLeft ?? width;
@@ -317,6 +319,16 @@ export function useHutScene(
         (availableWidth * PHONE.height) / PHONE.width,
       );
       reach = (PHONE.height * depth) / Math.max(1, fitted);
+      // The HUD has gone at the ending. Use that space for the reflection
+      // and the small type on the recap, keeping the pause button clear.
+      const recapHeight = Math.min(
+        height * 0.8,
+        height - 136,
+        ((width - 56) * PHONE.height) / PHONE.width,
+      );
+      recapReach = stacked.matches
+        ? (PHONE.height * depth) / Math.max(1, fitted, recapHeight)
+        : reach;
       angle = stacked.matches
         ? -HELD_AT - 0.25
         : lerp(HOLD_DEG, -HELD_AT, smoothstep(0.7, 0.88, fitted / height));
@@ -369,6 +381,7 @@ export function useHutScene(
     let tappedAt = -Infinity;
     let before = performance.now();
     let pausedMs = 0;
+    let lastShot: number | undefined;
 
     // A press on the screen (a button, a video) is a tap of the thumb, where
     // it was pressed. The phone is held almost face on, so its box on the
@@ -476,7 +489,10 @@ export function useHutScene(
       const elapsed = Math.min(interval, 0.1);
       before = now;
       const want = latest.current;
-      const calm = still.matches;
+      // Settle the camera and daylight on the first frame of a jump.
+      const jumped = import.meta.env.DEV && want.shot !== lastShot;
+      const calm = still.matches || jumped;
+      if (import.meta.env.DEV) lastShot = want.shot;
 
       const ease = want.dragging || calm ? 1 : 1 - Math.exp(-elapsed * EASE);
       yaw += (want.look.yaw - yaw) * ease;
@@ -498,6 +514,7 @@ export function useHutScene(
       darkness += (room.darkness - darkness) * driftEase;
       pressure += (room.pressure - pressure) * driftEase;
       if (want.title) sunriseSeconds = 0;
+      else if (jumped) sunriseSeconds = 5;
       else sunriseSeconds += elapsed;
       endingSeconds = room.ended ? (calm ? 4 : endingSeconds + interval) : 0;
       recapLight = room.ended
@@ -545,7 +562,12 @@ export function useHutScene(
         : clamp((pitch - HELD_AT) / (DROPPED_AT - HELD_AT), 0, 1);
       handDrop += (wantDrop - handDrop) * ease;
       const dip = radians(lerp(angle, REST_DEG, handDrop));
-      const arm = lerp(reach, ARM, handDrop);
+      const distance = lerp(
+        reach,
+        recapReach,
+        smoothstep(0, 1.2, endingSeconds),
+      );
+      const arm = lerp(distance, ARM, handDrop);
       // A hand is never quite still.
       const runningSeconds = (now - pausedMs) / 1000;
       const beat = calm ? 0 : runningSeconds;
@@ -630,7 +652,7 @@ export function useHutScene(
       };
       phoneElement.style.left = `${(50 + shift * 100).toFixed(3)}%`;
       phoneElement.style.transform = project(size);
-      const unit = reach / depth;
+      const unit = distance / depth;
       want.projection.current = {
         transform: project(unit),
         depth,
@@ -729,14 +751,14 @@ export function useHutScene(
       }
       if (lastPortrait) {
         portraitSeconds += interval;
-        const light = calm
+        const reveal = calm
           ? 1
           : smoothstep(
               0,
               2.45,
               Math.min(endingSeconds - 0.65, portraitSeconds),
             );
-        lastPortrait.draw(beat, dayHour, fire, light);
+        lastPortrait.draw(beat, reveal);
       }
 
       // The scan tags' marks on things in the room: put where the

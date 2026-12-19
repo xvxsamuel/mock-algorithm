@@ -1,9 +1,6 @@
 import { forwardRef } from "react";
-import {
-  ROOM_MARK_ANCHORS,
-  type Inspection,
-  type RoomMarkAnchor,
-} from "../hooks/useStory";
+import { ROOM_MARK_ANCHORS, type RoomMarkAnchor } from "../hooks/useStory";
+import { usePopup } from "../hooks/usePopup";
 import { CLOCK, EYE, STOVE, TALLY } from "../scene/layout";
 import "./WallPlaques.css";
 
@@ -26,7 +23,7 @@ const MARKS: Record<RoomMarkAnchor, MarkSpec> = {
   tally: {
     at: [TALLY.x + TALLY.gap, TALLY.y - 26, CLOCK[2] + 20],
     size: [150, 110],
-    label: "The tally marks: videos you have watched",
+    label: "The tally marks: videos you’ve seen, including ads",
   },
   tv: {
     at: [355, 250, -600],
@@ -36,12 +33,12 @@ const MARKS: Record<RoomMarkAnchor, MarkSpec> = {
   window: {
     at: [-512, 562, -905],
     size: [190, 110],
-    label: "The window: data points collected by the feed",
+    label: "The window: data points from views, actions and guesses",
   },
   fire: {
     at: [STOVE[0] + 30, 140, STOVE[2] + 10],
     size: [210, 220],
-    label: "The stove: your attention span",
+    label: "The stove: how long you watch each video",
   },
   scale: {
     at: [815, 268, -765],
@@ -64,11 +61,10 @@ const PING_MS = 1600;
 
 type WallPlaquesProps = {
   interactive: boolean;
-  inspection: Inspection | null;
   pings: Partial<Record<RoomMarkAnchor, number>>;
   now: number;
   showBodyMark: boolean;
-  onInspect: (next: Inspection | null) => void;
+  onInspect: () => void;
 };
 
 /**
@@ -78,9 +74,11 @@ type WallPlaquesProps = {
  */
 const WallPlaques = forwardRef<HTMLDivElement, WallPlaquesProps>(
   function WallPlaques(
-    { interactive, inspection, pings, now, showBodyMark, onInspect },
+    { interactive, pings, now, showBodyMark, onInspect },
     ref,
   ) {
+    const [popup, setPopup] = usePopup();
+    const inspection = typeof popup === "object" ? popup : null;
     return (
       <div
         className={interactive ? "wall-plaques is-live" : "wall-plaques"}
@@ -114,48 +112,56 @@ const WallPlaques = forwardRef<HTMLDivElement, WallPlaquesProps>(
               style={{ width: mark.size[0], height: mark.size[1] }}
               onPointerDown={(event) => event.stopPropagation()}
               onPointerEnter={(event) => {
-                if (event.pointerType === "mouse" && interactive && !hiddenBody)
-                  onInspect({ anchor, input: "mouse", expanded: false });
-              }}
-              onPointerLeave={(event) => {
-                if (event.pointerType === "mouse" && active) onInspect(null);
+                if (
+                  event.pointerType !== "mouse" ||
+                  !interactive ||
+                  hiddenBody ||
+                  inspection?.expanded ||
+                  inspection?.input === "keyboard"
+                )
+                  return;
+                onInspect();
+                setPopup({
+                  anchor,
+                  input: "mouse",
+                  expanded: false,
+                  trigger: event.currentTarget,
+                });
               }}
               onFocus={(event) => {
                 if (
-                  event.currentTarget.matches(":focus-visible") &&
-                  interactive &&
-                  !hiddenBody
+                  !interactive ||
+                  hiddenBody ||
+                  !event.currentTarget.matches(":focus-visible")
                 )
-                  onInspect({ anchor, input: "keyboard", expanded: false });
-              }}
-              onBlur={() => {
-                if (active) onInspect(null);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && active) {
-                  event.preventDefault();
-                  onInspect(null);
-                }
+                  return;
+                onInspect();
+                setPopup({
+                  anchor,
+                  input: "keyboard",
+                  expanded: false,
+                  trigger: event.currentTarget,
+                });
               }}
               onClick={(event) => {
-                event.stopPropagation();
                 if (!interactive || hiddenBody) return;
-                // Touch has no hover. Tap for a reading, again for details,
-                // and once more to close. Mouse and keyboard already have a preview.
+                onInspect();
                 const input =
                   event.detail === 0
                     ? "keyboard"
-                    : "pointerType" in event.nativeEvent &&
-                        event.nativeEvent.pointerType !== "mouse"
-                      ? "touch"
-                      : (inspection?.input ?? "touch");
-                if (input === "touch" && expanded) onInspect(null);
-                else
-                  onInspect({
-                    anchor,
-                    input,
-                    expanded: !expanded && (active || input !== "touch"),
-                  });
+                    : inspection?.input === "mouse"
+                      ? "mouse"
+                      : "touch";
+                setPopup(
+                  expanded
+                    ? null
+                    : {
+                        anchor,
+                        input,
+                        expanded: true,
+                        trigger: event.currentTarget,
+                      },
+                );
               }}
             >
               <span className="room-mark-dot" aria-hidden="true" />

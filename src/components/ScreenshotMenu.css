@@ -1,0 +1,71 @@
+.shot-menu {
+  position: fixed;
+  inset: 12px auto auto 12px;
+  z-index: 200;
+  width: min(352px, 100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 14px;
+  background: var(--scan-well);
+  border: 2px solid var(--scan-frame);
+  color: var(--scan-text);
+  font-size: 15px;
+  box-shadow: 4px 4px 0 #0009;
+}
+.shot-menu header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--scan-amber);
+  font-size: 22px;
+}
+.shot-menu fieldset,
+.shot-menu footer {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+  margin: 10px 0;
+  padding: 0;
+  border: none;
+}
+.shot-menu legend,
+.shot-menu small {
+  color: var(--scan-tan);
+  padding-bottom: 4px;
+  font-size: 14px;
+}
+.shot-menu button {
+  min-height: 40px;
+  padding: 8px 2px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: var(--scan-panel);
+  border: 1px solid var(--scan-off);
+}
+.shot-menu button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.shot-menu button:hover:enabled,
+.shot-menu button:focus-visible,
+.shot-menu button[aria-pressed="true"] {
+  color: var(--scan-ink);
+  background: var(--scan-green);
+}
+.room:has(.shot-menu[hidden]),
+.room:has(.shot-menu[hidden]) * {
+  cursor: none !important;
+}
+/* Hiding the panel can put the pointer directly over a room object. */
+.room:has(.shot-menu[hidden]) .room-mark:not(.is-hovered) {
+  pointer-events: none;
+}
+.room:has(.shot-menu[data-frozen="true"]) *,
+.room:has(.shot-menu[data-frozen="true"]) *::before,
+.room:has(.shot-menu[data-frozen="true"]) *::after {
+  animation-play-state: paused !important;
+}
+.room:has(.shot-menu[data-frozen="true"]) .card-paused {
+  display: none;
+}

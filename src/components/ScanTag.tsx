@@ -1,5 +1,6 @@
-import { forwardRef } from "react";
+import { forwardRef, type MouseEventHandler } from "react";
 import type { ScanTag as ScanTagData } from "../hooks/useStory";
+import InterestText from "./InterestText";
 import PixelIcon from "./PixelIcon";
 import SlotChart from "./SlotChart";
 
@@ -25,6 +26,7 @@ export function Meter({
 
 type ScanTagProps = {
   tag: ScanTagData;
+  onReport?: MouseEventHandler<HTMLButtonElement>;
   className?: string;
 };
 
@@ -33,7 +35,7 @@ type ScanTagProps = {
  * big words, the evidence as a chart, and at most one short sentence.
  */
 const ScanTag = forwardRef<HTMLDivElement, ScanTagProps>(function ScanTag(
-  { tag, className },
+  { tag, className, onReport },
   ref,
 ) {
   const red = tag.tone === "red";
@@ -56,7 +58,9 @@ const ScanTag = forwardRef<HTMLDivElement, ScanTagProps>(function ScanTag(
             <PixelIcon name={tag.icon} size={32} />
           </span>
         )}
-        <strong className="scan-value">{tag.value}</strong>
+        <strong className="scan-value">
+          <InterestText>{tag.value}</InterestText>
+        </strong>
       </div>
       {tag.meter !== undefined && <Meter value={tag.meter} red={red} />}
       {tag.chart && <SlotChart chart={tag.chart} />}
@@ -70,7 +74,16 @@ const ScanTag = forwardRef<HTMLDivElement, ScanTagProps>(function ScanTag(
           ))}
         </dl>
       )}
-      {tag.line && <p className="scan-line-text">{tag.line}</p>}
+      {tag.line && (
+        <p className="scan-line-text">
+          <InterestText>{tag.line}</InterestText>
+        </p>
+      )}
+      {onReport && (
+        <button className="probe-action" type="button" onClick={onReport}>
+          Read TV report
+        </button>
+      )}
     </div>
   );
 });

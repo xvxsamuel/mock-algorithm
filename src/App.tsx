@@ -11,13 +11,25 @@ import SheetHandle from "./components/SheetHandle";
 import { useFeed } from "./hooks/useFeed";
 import { useHash } from "./hooks/useHash";
 import { notesOf, useLinks } from "./hooks/useLinks";
+import { PopupContext, usePopupSurface, type Popup } from "./hooks/usePopup";
+import { useMedia } from "./hooks/useMedia";
 import { useReveal } from "./hooks/useReveal";
 import { useSession } from "./hooks/useSession";
 
 function App() {
   // The feed from your own eyes, in a 3D room. The flat view it grew out of
   // is still at #split.
-  return useHash() === "#split" ? <SplitView /> : <RoomScene />;
+  const split = useHash() === "#split";
+  return <View key={String(split)} split={split} />;
+}
+
+function View({ split }: { split: boolean }) {
+  const popup = useState<Popup>(null);
+  return (
+    <PopupContext value={popup}>
+      {split ? <SplitView /> : <RoomScene />}
+    </PopupContext>
+  );
 }
 
 /** The phone on the left, what the algorithm sees on the right. */
@@ -25,8 +37,12 @@ function SplitView() {
   const feed = useFeed();
   // Lines from the phone to whatever part of the panel just changed.
   const { links, feedArea, trackPress, liveOf, removeLink } = useLinks(feed);
-  const [readingAd, setReadingAd] = useState(false);
-  const session = useSession(feed, readingAd);
+  const session = useSession(feed);
+  const narrow = useMedia("(max-width: 900px)");
+  const panel = usePopupSurface<HTMLElement>({
+    active: session.sheetOpen,
+    onDismiss: session.toggleSheet,
+  });
   const reveal = useReveal(feed);
   const { current } = feed;
 
@@ -35,11 +51,11 @@ function SplitView() {
       <section
         className="app-feed"
         aria-label="Video feed"
-        inert={feed.ended}
+        inert={feed.ended || session.sheetOpen}
         ref={feedArea}
         onPointerDownCapture={trackPress}
       >
-        <PhoneFeed feed={feed} onInspectAd={setReadingAd}>
+        <PhoneFeed feed={feed} showAdDetails>
           {session.planBreak && (
             <PlanBreak
               feed={feed}
@@ -58,9 +74,10 @@ function SplitView() {
         </PhoneFeed>
       </section>
       <section
+        {...panel}
         className={session.sheetOpen ? "app-panel is-open" : "app-panel"}
         aria-label="What the algorithm sees"
-        inert={feed.ended}
+        inert={feed.ended || session.phoneOpen}
       >
         <SheetHandle
           feed={feed}
@@ -68,6 +85,7 @@ function SplitView() {
           onToggle={session.toggleSheet}
         />
         <AlgorithmPanel
+          hidden={narrow && !session.sheetOpen}
           feed={feed}
           notes={notesOf(links)}
           reveal={reveal}

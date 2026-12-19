@@ -28,7 +28,9 @@ export const STORY_CASES: Record<OrganicCategory, CaseFile> = {
       "COUNTED BY A CAMPAIGN GROUP",
     ],
     stamp: null,
-    source: "CCDH, THE LOOKS TRAP",
+    source: "CCDH, The Looks Trap",
+    detail:
+      "In hour two, one in four posts shown to six teen test accounts broke TikTok’s rules.",
     url: "https://www.counterharm.com/research/the-looks-trap",
   },
   fitness: {
@@ -47,7 +49,8 @@ export const STORY_CASES: Record<OrganicCategory, CaseFile> = {
       "WHOLE HASHTAGS COUNTED: NOT EVERY VIDEO SELLS",
     ],
     stamp: null,
-    source: "CCDH, TIKTOK'S TOXIC TRADE",
+    source: "CCDH, TikTok’s Toxic Trade",
+    detail: "Steroid-related hashtags drew up to 587 million views in the US.",
     url: "https://counterhate.com/wp-content/uploads/2023/09/TikToks-Toxic-Trade-Steroids-and-Steroid-Like-Drugs.pdf",
   },
   cooking: {
@@ -66,7 +69,9 @@ export const STORY_CASES: Record<OrganicCategory, CaseFile> = {
       "BIG WELLNESS ACCOUNTS, NOT ALL FOOD VIDEOS",
     ],
     stamp: null,
-    source: "JMIR, VIA EURONEWS",
+    source: "JMIR Formative Research, via Euronews",
+    detail:
+      "About 78% of 1,000 wellness posts contained misleading nutrition claims.",
     url: "https://www.euronews.com/2026/12/04/popular-wellness-influencers-spread-nutrition-misinformation-on-tiktok-and-instagram-study",
   },
   finance: {
@@ -86,7 +91,9 @@ export const STORY_CASES: Record<OrganicCategory, CaseFile> = {
       "THEIR OWN ANSWERS",
     ],
     stamp: null,
-    source: "WIJZER IN GELDZAKEN",
+    source: "Wijzer in geldzaken",
+    detail:
+      "Of teens who reported a financial change after following influencer advice, 29% lost money.",
     url: "https://www.wijzeringeldzaken.nl/platform-wijzeringeldzaken/publicaties/onderzoek-hoe-blijf-jij-je-geld-de-baas-11-3-2024.pdf",
   },
   gaming: {
@@ -103,7 +110,9 @@ export const STORY_CASES: Record<OrganicCategory, CaseFile> = {
       "ADVERTS THAT TOLD CHILDREN TO BUY",
     ],
     stamp: null,
-    source: "ACM",
+    source: "Dutch consumer authority (ACM)",
+    detail:
+      "Epic Games was fined €1.1 million for pressuring children to buy items.",
     url: "https://www.acm.nl/en/publications/acm-imposes-fine-epic-unfair-commercial-practices-aimed-children-fortnite-game",
   },
   travel: {
@@ -123,6 +132,8 @@ export const STORY_CASES: Record<OrganicCategory, CaseFile> = {
     ],
     stamp: "AN ESTIMATE",
     source: "NOS",
+    detail:
+      "About 10,000 people visited an Italian ski village in one day after a TikTok post.",
     url: "https://nos.nl/artikel/2553839-italiaans-skidorp-overspoeld-met-dagjesmensen-na-aanbeveling-tiktokker",
   },
   animals: {
@@ -139,7 +150,9 @@ export const STORY_CASES: Record<OrganicCategory, CaseFile> = {
       "NOT A RANDOM SAMPLE",
     ],
     stamp: null,
-    source: "SMACC, SPOT THE SCAM",
+    source: "SMACC, Spot the Scam",
+    detail:
+      "Animal welfare groups found 1,022 staged rescue videos with 572 million views.",
     url: "https://www.asiaforanimals.com/post/spot-the-scam-fake-animal-rescues",
   },
   comedy: {
@@ -158,7 +171,9 @@ export const STORY_CASES: Record<OrganicCategory, CaseFile> = {
       "THE VIDEOS HAD MILLIONS OF VIEWS",
     ],
     stamp: null,
-    source: "BRUT, WITH AFP",
+    source: "Brut and AFP",
+    detail:
+      "A Paris court sentenced a creator to six months in prison for filmed attacks.",
     url: "https://www.brut.media/fr/articles/france/justice-faits-divers/six-mois-ferme-pour-le-piqueur-fou-qui-sen-prenait-aux-passants-avec-une-seringue",
   },
 };
@@ -185,7 +200,9 @@ export const OUTCOME_CASES = {
       "79 OF THEM SWITCHED IT BACK ON",
     ],
     stamp: "88 PEOPLE",
-    source: "UNIVERSITY OF AMSTERDAM",
+    source: "University of Amsterdam",
+    detail:
+      "Daily TikTok use averaged 87 minutes with personalisation and 47 with less of it.",
     url: "https://pure.uva.nl/ws/files/250001399/For_you_vs._for_everyone.pdf",
   },
   // You stayed on the angry videos.
@@ -203,7 +220,9 @@ export const OUTCOME_CASES = {
       "A SMALL EFFECT, MEASURED ON X",
     ],
     stamp: null,
-    source: "PICCARDI ET AL.",
+    source: "Piccardi and colleagues",
+    detail:
+      "Changing the number of hostile posts on X shifted feelings about the other party.",
     url: "https://arxiv.org/abs/2411.14652",
   },
   // You kept to the topic you already liked.
@@ -223,7 +242,9 @@ export const OUTCOME_CASES = {
       "ACCOUNTS BUILT TO ACT LIKE TEENAGE BOYS",
     ],
     stamp: "TEST ACCOUNTS",
-    source: "UCL AND UNIVERSITY OF KENT",
+    source: "UCL and University of Kent",
+    detail:
+      "Misogynistic videos rose from 13% to 56% of recommendations on test accounts.",
     url: "https://www.kent.ac.uk/news/cyber-security-digital-technology-and-communication/34514/social-media-algorithms-amplify-misogynistic-content-to-teens",
   },
   // You watched the ads.
@@ -244,6 +265,8 @@ export const OUTCOME_CASES = {
     ],
     stamp: "ESTIMATE",
     source: "ECDB",
+    detail:
+      "Analysts estimated €4 billion in European TikTok Shop sales in 2025.",
     url: "https://ecdb.com/blog/the-uk-is-tiktok-shop-s-most-important-market/5265",
   },
   // You swiped on before videos had started.
@@ -261,7 +284,9 @@ export const OUTCOME_CASES = {
       "THEY CANNOT SHOW WHICH CAME FIRST",
     ],
     stamp: null,
-    source: "PSYPOST",
+    source: "PsyPost",
+    detail:
+      "A review of 71 studies linked more short-video use with weaker attention.",
     url: "https://www.psypost.org/large-meta-analysis-links-tiktok-and-instagram-reels-to-poorer-cognitive-and-mental-health/",
   },
   // You kept coming back to the same videos.
@@ -282,7 +307,9 @@ export const OUTCOME_CASES = {
       "NO COMPARISON GROUP",
     ],
     stamp: null,
-    source: "THE WASHINGTON POST",
+    source: "The Washington Post",
+    detail:
+      "Light TikTok users in a reader sample went from 32 to 45 minutes a day in a week.",
     url: "https://www.adn.com/nation-world/2025/10/07/how-tiktok-keeps-its-users-scrolling-for-hours-a-day/",
   },
   // You refused what was pushed at you.
@@ -300,7 +327,8 @@ export const OUTCOME_CASES = {
       "THE PENALTY FOR NOT DOING SO WAS RAISED TO €10 MILLION",
     ],
     stamp: null,
-    source: "BITS OF FREEDOM, VIA EDRI",
+    source: "Bits of Freedom, via EDRi",
+    detail: "A Dutch court ordered Meta to offer a feed without profiling.",
     url: "https://edri.org/our-work/court-again-rules-in-favour-of-bits-of-freedom-freedom-of-choice-for-instagram-and-facebook-users-remains-intact/",
   },
 } as const satisfies Record<string, CaseFile>;
@@ -320,6 +348,8 @@ export const RULES_CASE: CaseFile = {
     "TIKTOK MUST CHANGE ITS DESIGN: ITS PLAN IS DUE BY THE END OF MAY 2027",
   ],
   stamp: null,
-  source: "EUROPEAN COMMISSION",
+  source: "European Commission",
+  detail:
+    "The EU fined TikTok €1.9 billion over features including endless scrolling.",
   url: "https://ec.europa.eu/commission/presscorner/api/files/document/print/en/ip_26_2854/IP_26_2854_EN.pdf",
 };

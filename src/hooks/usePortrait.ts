@@ -3,15 +3,17 @@ import type { PersonaId } from "../algorithm/reflection";
 import { PORTRAITS, type Portrait } from "../data/portraits";
 import type { PortraitRenderer } from "../scene/portrait";
 
-const samples = [
-  { persona: "firebrand", pressure: 1 },
-  { persona: "customer", pressure: 0.62 },
-  { persona: "regular", pressure: 0.54 },
-  { persona: "moth", pressure: 0.73 },
-  { persona: "skimmer", pressure: 0.46 },
-  { persona: "skeptic", pressure: 0.34 },
-  { persona: "hermit", pressure: 0.4 },
-] satisfies { persona: PersonaId; pressure: number }[];
+const samples = import.meta.env.DEV
+  ? ([
+      { persona: "firebrand", pressure: 1 },
+      { persona: "customer", pressure: 0.62 },
+      { persona: "regular", pressure: 0.54 },
+      { persona: "moth", pressure: 0.73 },
+      { persona: "skimmer", pressure: 0.46 },
+      { persona: "skeptic", pressure: 0.34 },
+      { persona: "hermit", pressure: 0.4 },
+    ] satisfies { persona: PersonaId; pressure: number }[])
+  : [];
 
 let code: Promise<typeof import("../scene/portrait")> | undefined;
 const models = new Map<Portrait["id"], Promise<ArrayBuffer>>();
@@ -61,7 +63,19 @@ export function usePortraitPreview() {
     );
   });
 
+  function select(id: string | null) {
+    if (!import.meta.env.DEV) return;
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("reflection", id);
+    else url.searchParams.delete("reflection");
+    window.history.replaceState(window.history.state, "", url);
+    setPreview(
+      samples.find(({ persona }) => PORTRAITS[persona].id === id) ?? null,
+    );
+  }
+
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     if (!preview) return;
     const current = samples.indexOf(preview);
     function choose(event: KeyboardEvent) {
@@ -70,20 +84,13 @@ export function usePortraitPreview() {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       const step = event.key === "ArrowRight" ? 1 : -1;
       const next = samples[(current + step + samples.length) % samples.length];
-      const url = new URL(window.location.href);
-      url.searchParams.set("reflection", PORTRAITS[next.persona].id);
-      window.history.replaceState(window.history.state, "", url);
-      setPreview(next);
+      select(PORTRAITS[next.persona].id);
     }
     window.addEventListener("keydown", choose);
     return () => window.removeEventListener("keydown", choose);
   }, [preview]);
 
-  if (!preview) return null;
-  const override = new URLSearchParams(window.location.search).get("darkness");
-  return override && Number(override) >= 0 && Number(override) <= 1
-    ? { ...preview, darkness: Number(override) }
-    : preview;
+  return { preview, select };
 }
 
 export function usePortrait(

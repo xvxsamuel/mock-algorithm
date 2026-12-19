@@ -28,12 +28,9 @@ function PushLadder({ descent }: { descent: Descent }) {
       label={`${topic} rabbit hole, step ${selected} of ${total}`}
       className={`hud-hole is-${state}`}
     >
-      <div className="hole-category">
-        <span className="hud-k">CATEGORY</span>
-        <span className="hud-category">{topic}</span>
-      </div>
       <p className="hole-definition">
-        The longer a topic holds attention, the more extreme the clips can get.
+        When you keep watching <span className="hud-category">{topic}</span>,
+        the feed can try more extreme clips.
       </p>
       <svg
         className="hud-funnel"
@@ -115,17 +112,13 @@ function PushLadder({ descent }: { descent: Descent }) {
               : "MOVED DEEPER"}
         </div>
         <p>
-          {state === "stopped" ? (
+          {state === "testing" ? (
             <>
-              The feed tried <b>{to}</b> twice, then stopped.
-            </>
-          ) : state === "testing" ? (
-            <>
-              After <b>{from}</b>, the feed is testing <b>{to}</b>.
+              You watched <b>{from}</b>. Now the feed is trying <b>{to}</b>.
             </>
           ) : (
             <>
-              The feed went from <b>{from}</b> to <b>{to}</b>.
+              The feed tried <b>{to}</b>. {descent.watched}
             </>
           )}
         </p>

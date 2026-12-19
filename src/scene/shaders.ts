@@ -1476,22 +1476,12 @@ precision highp float;
 
 ${MATERIAL_NAMES}
 
-in vec3 vLocal;
 flat in int vMaterial;
-
-// Half the phone's width and height, and the radius of its corners.
-uniform vec4 uPhoneSize;
 
 out vec4 outColor;
 
 void main() {
   if (vMaterial == M_WEB || vMaterial == M_JAR) discard;
-  if (vMaterial == M_SCREEN) {
-    // The same rounded box as the hut programs cut the phone's front to.
-    vec2 q = abs(vLocal.xy) - uPhoneSize.xy + uPhoneSize.z;
-    float edge = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uPhoneSize.z;
-    if (edge > 0.0) discard;
-  }
   outColor = vec4(0.0);
 }
 `;

@@ -18,8 +18,7 @@ export const INFLUENCE_CASES = {
     stamp: null,
     source: "CIReN",
     url: "https://ciren.cy/fact-check/mep-fidias-panayiotou-falsely-claims-that-western-imposed-sanctions-have-not-affected-russia-at-all/",
-    detail:
-      "On his podcast, Fidias Panayiotou said sanctions had not hurt Russia at all. CIReN found that some imports had become harder and more expensive to obtain.",
+    detail: "A fact-check found sanctions made some Russian imports costlier.",
   },
   tenet: {
     place: "TENET MEDIA, USA",
@@ -37,9 +36,11 @@ export const INFLUENCE_CASES = {
     source: "WIRED",
     url: "https://www.wired.com/story/influencers-tenet-benny-johnson-tim-pool-russia-propaganda-videos/",
     detail:
-      "US prosecutors alleged two employees of Russian state media outlet RT secretly funded a US media firm. WIRED identified Tenet. Tim Pool denied knowing the source and was not charged.",
+      "US prosecutors alleged that RT employees secretly funded a US media firm.",
     furtherReading: {
-      name: "The Guardian on the commentators’ responses",
+      name: "The Guardian",
+      detail:
+        "Tenet commentators said they were misled about the source of the funding.",
       url: "https://www.theguardian.com/us-news/article/2024/sep/05/tim-pool-benny-johnson-influencers-russia-disinformation",
     },
   },
@@ -59,9 +60,11 @@ export const INFLUENCE_CASES = {
     source: "DOHA FORUM PROGRAM",
     url: "https://dohaforum.org/program",
     detail:
-      "The Doha Forum listed Hasan Piker and Tucker Carlson in separate sessions. The program tells us who had a platform. It gives no evidence that Qatar paid either for an opinion.",
+      "The Doha Forum listed Hasan Piker and Tucker Carlson in separate sessions.",
     furtherReading: {
-      name: "Jewish Insider on the two sessions and the forum’s sponsor",
+      name: "Jewish Insider",
+      detail:
+        "The report identifies the Doha Forum’s sponsor and invited speakers.",
       url: "https://jewishinsider.com/2026/12/doha-forum-2026-tucker-carlson-hasan-piker/",
     },
   },
@@ -81,9 +84,11 @@ export const INFLUENCE_CASES = {
     source: "ESPORTS WORLD CUP FOUNDATION",
     url: "https://esportsworldcup.com/en/news/ewcf-club-partner-program-2025",
     detail:
-      "The Saudi foundation offered clubs money for fan videos and events. Critics call this sportswashing because they say it draws attention away from human rights abuses.",
+      "The foundation offered 40 clubs a share of $20 million for fan outreach.",
     furtherReading: {
-      name: "Esports Insider on Saudi Arabia and sportswashing",
+      name: "Esports Insider",
+      detail:
+        "Critics say the event distracts from human rights abuses in Saudi Arabia.",
       url: "https://esportsinsider.com/2026/05/esports-world-cup-paris-move",
     },
   },

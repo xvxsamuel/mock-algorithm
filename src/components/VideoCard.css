@@ -25,6 +25,35 @@
   text-shadow: 0 2px 6px rgb(0 0 0 / 0.85);
 }
 
+/* Keep white captions and controls readable over bright footage. */
+.room .card.has-media::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(to top, rgb(0 0 0 / 68%), transparent 32%),
+    linear-gradient(to left, rgb(0 0 0 / 24%), transparent 23%);
+}
+
+.room .card-info {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 459px), (max-aspect-ratio: 11/10) {
+  .room .card-creator {
+    font-size: 19px;
+  }
+  .room .card-caption {
+    font-size: 17px;
+    line-height: 1.24;
+  }
+  .room .card-sound,
+  .room .card-tag {
+    font-size: 15px;
+  }
+}
+
 /* A real clip's caption can run long: two lines, like the apps show it. */
 .card.has-media .card-caption {
   display: -webkit-box;

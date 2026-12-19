@@ -1,11 +1,5 @@
-import {
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
+import { usePopupSurface } from "../hooks/usePopup";
+import { useMemo, useState, type RefObject } from "react";
 import { formatClock } from "../algorithm/clock";
 import { forkAhead, type Lever } from "../algorithm/fork";
 import type { Impression } from "../algorithm/impression";
@@ -66,24 +60,11 @@ type SessionEndProps = {
  */
 function SessionEnd({ feed, onBack, onRestart, returnTo }: SessionEndProps) {
   const { sessionMs, intentMs, market, influence, traits } = feed;
-  const dialog = useRef<HTMLDivElement>(null);
-
-  // A dialog over an inert app: focus starts on the dialog itself (a stray
-  // Enter must not wipe the session), Escape goes back, and focus returns
-  // to Leave when it closes.
-  const goBack = useEffectEvent(onBack);
-  useEffect(() => {
-    const back = returnTo.current;
-    dialog.current?.focus({ preventScroll: true });
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") goBack();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      back?.focus({ preventScroll: true });
-    };
-  }, [returnTo]);
+  const dialog = usePopupSurface({
+    onDismiss: onBack,
+    returnTo,
+    focusPanel: true,
+  });
 
   const { history, current } = feed;
   const seen: Impression[] = useMemo(
@@ -109,15 +90,8 @@ function SessionEnd({ feed, onBack, onRestart, returnTo }: SessionEndProps) {
   const sponsors = seen.flatMap((i) => paidPostOf(i.video) ?? []);
 
   return (
-    <div
-      ref={dialog}
-      className="end"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="end-title"
-      tabIndex={-1}
-    >
-      <div className="end-inner">
+    <div className="end">
+      <div {...dialog} className="end-inner" aria-labelledby="end-title">
         <div className="end-head">
           <h2 id="end-title" className="end-title">
             What you gave
@@ -233,7 +207,9 @@ function SessionEnd({ feed, onBack, onRestart, returnTo }: SessionEndProps) {
             <h3 className="eyebrow">What it keeps and guesses</h3>
             <p className="end-points">
               {feed.counters.dataPoints.toLocaleString("en")}
-              <span>data points</span>
+              <span>
+                {feed.counters.dataPoints === 1 ? "data point" : "data points"}
+              </span>
             </p>
             <ul className="end-chips">
               {traits.map((trait) => (
