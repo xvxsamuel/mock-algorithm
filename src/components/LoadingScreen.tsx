@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { usePopup, usePopupSurface } from "../hooks/usePopup";
 import eye from "../assets/title-eye.png";
 import wordmark from "../assets/wordmark.png";
 import straightWordmark from "../assets/wordmark-straight.png";
@@ -78,20 +79,23 @@ function LoadingScreen({
     };
   }, []);
 
-  const [options, setOptions] = useState(false);
-  const controls = useRef<HTMLDivElement>(null);
+  const [popup, setPopup] = usePopup();
+  const options = popup === "options";
   const play = useRef<HTMLButtonElement>(null);
   const more = useRef<HTMLButtonElement>(null);
+  const controls = usePopupSurface({
+    active: options,
+    onDismiss: () => setPopup(null),
+    returnTo: more,
+  });
   useEffect(() => {
-    if (calibrating || !menuReady || started) return;
-    if (options)
-      controls.current?.querySelector("input")?.focus({ preventScroll: true });
-    else play.current?.focus({ preventScroll: true });
+    if (!calibrating && menuReady && !started)
+      play.current?.focus({ preventScroll: true });
+  }, [calibrating, menuReady, started]);
+
+  useEffect(() => {
+    if (calibrating || !menuReady || started || options) return;
     const key = (event: KeyboardEvent) => {
-      if (options) {
-        if (event.key === "Escape") setOptions(false);
-        return;
-      }
       if (event.key === "ArrowUp" || event.key === "ArrowDown") {
         event.preventDefault();
         (document.activeElement === more.current
@@ -146,7 +150,7 @@ function LoadingScreen({
             />
           </h1>
         </div>
-        <div className="loading-actions" ref={controls}>
+        <div className="loading-actions">
           {!menuReady ? (
             <div className="loading-progress">
               <div
@@ -171,7 +175,9 @@ function LoadingScreen({
               <p className="loading-text">{`Loading ${percent}%`}</p>
             </div>
           ) : options ? (
-            <RoomSettings {...settings} onBack={() => setOptions(false)} />
+            <div {...controls} className="loading-options" aria-label="Options">
+              <RoomSettings {...settings} onBack={() => setPopup(null)} />
+            </div>
           ) : (
             <nav
               aria-label="Main menu"
@@ -186,7 +192,12 @@ function LoadingScreen({
               <button type="button" ref={play} onClick={onStart}>
                 PLAY
               </button>
-              <button type="button" ref={more} onClick={() => setOptions(true)}>
+              <button
+                type="button"
+                ref={more}
+                aria-haspopup="dialog"
+                onClick={() => setPopup("options")}
+              >
                 OPTIONS
               </button>
             </nav>

@@ -1,4 +1,4 @@
-import { forwardRef } from "react";
+import { forwardRef, type MouseEventHandler } from "react";
 import type { ScanTag as ScanTagData } from "../hooks/useStory";
 import InterestText from "./InterestText";
 import PixelIcon from "./PixelIcon";
@@ -26,6 +26,7 @@ export function Meter({
 
 type ScanTagProps = {
   tag: ScanTagData;
+  onReport?: MouseEventHandler<HTMLButtonElement>;
   className?: string;
 };
 
@@ -34,7 +35,7 @@ type ScanTagProps = {
  * big words, the evidence as a chart, and at most one short sentence.
  */
 const ScanTag = forwardRef<HTMLDivElement, ScanTagProps>(function ScanTag(
-  { tag, className },
+  { tag, className, onReport },
   ref,
 ) {
   const red = tag.tone === "red";
@@ -77,6 +78,11 @@ const ScanTag = forwardRef<HTMLDivElement, ScanTagProps>(function ScanTag(
         <p className="scan-line-text">
           <InterestText>{tag.line}</InterestText>
         </p>
+      )}
+      {onReport && (
+        <button className="probe-action" type="button" onClick={onReport}>
+          Read TV report
+        </button>
       )}
     </div>
   );

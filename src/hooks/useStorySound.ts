@@ -74,7 +74,7 @@ function cue(last: Snapshot, next: Snapshot): void {
     play("pickup");
   }
   if (next.ended && !last.ended) die();
-  // The TV switches to the real cases: once in the run, once at the end.
+  // A single channel change introduces the reports, including after the recap.
   if (next.cases && !last.cases) {
     play("static", { at: tv, take: 0 });
     play("relay", { at: tv, delay: 0.02 });

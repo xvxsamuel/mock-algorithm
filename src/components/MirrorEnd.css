@@ -6,83 +6,129 @@
   font-family: var(--font-pixel);
 }
 
-.mirror-sources {
-  position: absolute;
-  left: 50%;
-  bottom: 24px;
-  z-index: 38;
-  translate: -50% 0;
-  width: min(560px, calc(100vw - 32px));
-  max-height: min(64vh, 460px);
-  overflow-y: auto;
-  margin: 0;
-  padding: 26px 26px 30px;
-  filter: var(--panel-shadow);
-  background: var(--finder);
-  scrollbar-color: var(--scan-frame) var(--scan-panel);
-  scrollbar-width: thin;
-  color: var(--scan-text);
-  font-family: var(--font-pixel);
-  font-size: 14px;
-  line-height: 1.5;
-  pointer-events: auto;
-  list-style: none;
+.mirror:has(.mirror-shade) {
+  z-index: 45;
 }
 
-.mirror-sources ul {
+.mirror-shade {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 6 / 58%);
+  pointer-events: auto;
+}
+
+.mirror-sources.hud-win {
+  display: flex;
+  flex-direction: column;
+  width: min(600px, 100vw - 32px);
+  max-height: min(740px, 100dvh - 48px);
+  padding: 0 clamp(16px, 4vw, 30px) 32px;
+  color: var(--scan-text);
+}
+
+.mirror-sources .hud-stamp {
+  font-size: 22px;
+  font-weight: 400;
+  margin-bottom: 18px;
+}
+
+@media (max-width: 360px) {
+  .mirror-sources .hud-stamp > span {
+    margin-left: 6px;
+  }
+}
+
+.sources-close {
+  align-self: flex-end;
+  position: absolute;
+  top: 4px;
+  right: clamp(12px, 4vw, 32px);
+  z-index: 1;
+  padding: 0 12px;
+  min-height: 44px;
+  border: none;
+  background: var(--focus-corners), var(--scan-well);
+  background-repeat: no-repeat;
+  color: var(--scan-amber);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.sources-close:is(:hover, :focus-visible) {
+  background-color: var(--scan-off);
+}
+
+.sources-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--scan-frame) var(--scan-well);
+  scrollbar-width: thin;
+  scroll-padding-block: 6px;
+  padding: 5px;
+}
+
+.sources-scroll h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 6px;
+  min-height: 44px;
+  color: var(--scan-green);
+  font-size: 18px;
+  font-weight: 400;
+}
+
+.sources-scroll section + section {
+  margin-top: 16px;
+}
+
+.sources-scroll ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.mirror-sources button {
-  float: right;
-  margin: 0 0 8px 12px;
-  padding: 6px 10px 5px;
-  border: 0;
-  background: var(--focus-corners), var(--scan-well);
-  background-repeat: no-repeat;
-  color: var(--scan-amber);
-  font-family: var(--font-pixel);
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  cursor: pointer;
+.sources-scroll li {
+  border-top: 1px solid var(--scan-off);
 }
 
-.mirror-sources button:hover,
-.mirror-sources button:focus-visible {
-  background: var(--scan-off);
-  outline: none;
-}
-
-.mirror-sources li {
+.sources-scroll a {
   display: grid;
-  margin-bottom: 10px;
-}
-
-.mirror-sources a {
-  display: grid;
-  color: var(--scan-text);
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 14px;
+  padding: 13px 8px;
+  font: 15px/1.4 var(--font-app);
+  letter-spacing: normal;
+  -webkit-font-smoothing: antialiased;
   text-decoration: none;
+  overflow-wrap: anywhere;
+  color: var(--scan-tan);
 }
 
-.mirror-sources a:is(:hover, :focus-visible) {
+.sources-scroll strong {
+  font-size: 16px;
+  color: var(--scan-text);
+}
+
+.sources-scroll a svg {
+  grid-area: 1 / 2;
+  margin-top: 3px;
+  color: var(--scan-amber);
+}
+
+.sources-scroll a:is(:hover, :focus-visible) {
   background: var(--selection);
 }
-.mirror-sources a:is(:hover, :focus-visible) strong {
-  text-decoration: underline;
-}
 
-.mirror-sources strong {
+.sources-scroll a:is(:hover, :focus-visible) strong {
   color: var(--scan-amber);
-  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-.mirror-sources span {
-  opacity: 0.8;
-}
-
-.mirror-sources span small {
-  margin-left: 8px;
-  opacity: 0.72;
+.mirror-sources :focus-visible {
+  outline: 2px solid var(--scan-amber);
+  outline-offset: 2px;
 }

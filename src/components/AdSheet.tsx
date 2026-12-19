@@ -12,7 +12,7 @@ type AdSheetProps = {
 function AdSheet({ video, auction, onClose }: AdSheetProps) {
   const winner = winnerOf(auction);
   return (
-    <section className="ad-sheet" role="dialog" aria-label="Why this ad?">
+    <section className="ad-sheet">
       <h2>Why this ad?</h2>
       <AdCost bid={winner} showBidder />
       {video.sponsorName && (
@@ -25,7 +25,7 @@ function AdSheet({ video, auction, onClose }: AdSheetProps) {
       <p className="ad-sheet-note">
         The bidder and price are fictional. No money changes hands.
       </p>
-      <button type="button" onClick={onClose} autoFocus>
+      <button type="button" onClick={onClose}>
         Back to feed
       </button>
     </section>

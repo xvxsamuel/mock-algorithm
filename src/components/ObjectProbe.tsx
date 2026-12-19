@@ -7,6 +7,7 @@ import SlotChart from "./SlotChart";
 
 type ObjectProbeProps = {
   probe: ProbeData;
+  onToggle: () => void;
   style?: CSSProperties;
 };
 
@@ -21,12 +22,10 @@ const ICONS: Record<RoomMarkAnchor, PixelIconName> = {
   window: "window",
 };
 
-const CONTROL = { keyboard: "ENTER", touch: "TAP AGAIN" };
-
-/** The projected object handles input so moving over the reading never
-    blocks a swipe or grabs focus away from the object. */
+/** The object is the keyboard trigger. Its reading offers the same
+    action to a pointer without adding a second stop in the Tab order. */
 const ObjectProbe = forwardRef<HTMLDivElement, ObjectProbeProps>(
-  function ObjectProbe({ probe, style }, ref) {
+  function ObjectProbe({ probe, style, onToggle }, ref) {
     return (
       <div
         ref={ref}
@@ -61,21 +60,26 @@ const ObjectProbe = forwardRef<HTMLDivElement, ObjectProbeProps>(
               <SlotChart chart={probe.chart} />
             </div>
           )}
-          {probe.expanded && <p className="probe-fact">{probe.fact}</p>}
-          <div className="probe-action">
-            <span>
-              {probe.input && probe.input !== "mouse"
-                ? CONTROL[probe.input]
-                : `CLICK ${probe.title.replace(/^(THE|YOUR) /, "")}`}
-            </span>
+          {probe.expanded && probe.fact && (
+            <p className="probe-fact">{probe.fact}</p>
+          )}
+          {probe.expanded && probe.source && (
+            <p className="probe-fact probe-source">Source · {probe.source}</p>
+          )}
+          <button
+            type="button"
+            className="probe-action"
+            tabIndex={-1}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={onToggle}
+          >
+            {probe.input === "keyboard" && <span>ENTER</span>}
             {probe.expanded
-              ? probe.input === "touch"
-                ? "CLOSE"
-                : "LESS"
-              : probe.anchor === "tv"
-                ? "SOURCE"
-                : "DETAILS"}
-          </div>
+              ? "Close"
+              : probe.source
+                ? "Show source"
+                : "Show details"}
+          </button>
         </HudWindow>
       </div>
     );

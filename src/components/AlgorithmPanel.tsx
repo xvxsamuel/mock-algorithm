@@ -41,6 +41,7 @@ const FOLD_AT = 40;
 const UNFOLD_AT = 4;
 
 type AlgorithmPanelProps = {
+  hidden: boolean;
   feed: FeedController;
   /** Notes for parts of the panel to show while a line to them is there. */
   notes: LinkNote[];
@@ -59,6 +60,7 @@ type AlgorithmPanelProps = {
  * Elements with `data-link` are where lines from the phone can point to.
  */
 function AlgorithmPanel({
+  hidden,
   feed,
   notes,
   reveal,
@@ -89,7 +91,7 @@ function AlgorithmPanel({
   if (folded) classes.push("is-folded");
 
   return (
-    <div className={classes.join(" ")}>
+    <div className={classes.join(" ")} inert={hidden}>
       <p className="panel-note">Simulated model</p>
       <header className="panel-head">
         {/* Once you pass your plan, the time over it is the headline. */}

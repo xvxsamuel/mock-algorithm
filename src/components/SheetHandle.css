@@ -11,6 +11,8 @@
     align-items: center;
     gap: 3px;
     width: 100%;
+    min-height: 44px;
+    justify-content: center;
     padding: 8px 12px 10px;
     border: 0;
     background: transparent;
