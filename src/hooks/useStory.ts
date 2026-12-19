@@ -1080,6 +1080,7 @@ const EMPTY_SNAP: RoomSnap = {
 };
 
 type Track = {
+  seek?: boolean;
   endedAt: number | null;
   fired: Partial<Record<BeatId, Fired>>;
   board: Fired | null;
@@ -1161,7 +1162,19 @@ export function useStory(
   // second of that note after a long run of swipes and ad receipts.
   let board = covered ? null : track.board;
   let firedChanged = false;
-  if (live && !hoveringRoom) {
+  if (import.meta.env.DEV && track.seek) {
+    // A replay starts after the earlier boards have closed. Open their
+    // profile slots without showing all those explanations at once.
+    for (const beat of BEAT_ORDER) {
+      if (!beatTriggered(beat, feed, arcP, run)) continue;
+      nextFired[beat] = {
+        at: now - feed.sessionMs,
+        boardAt: boardTime - feed.sessionMs,
+        tag: tagOf(beat, feed, side),
+      };
+    }
+    firedChanged = true;
+  } else if (live && !hoveringRoom) {
     // One board at a time, with room to read it before the next. Someone
     // who races through the feed would otherwise run out of session before
     // the last boards, so once two are past their latest moment a board
@@ -1532,8 +1545,9 @@ export function useStory(
   const report = reportFor(feed.history.length, profile.push, lead);
   const probes = buildProbes(feed, room, feed.sessionMs, report);
 
-  const resetStory = useCallback(() => {
+  const resetStory = useCallback((seek = false) => {
     setTrack({
+      ...(import.meta.env.DEV && { seek }),
       endedAt: null,
       fired: {},
       board: null,

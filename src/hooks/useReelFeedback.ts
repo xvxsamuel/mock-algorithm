@@ -38,7 +38,10 @@ export type Feedback =
 
 /** Compare with the last step actually held in this topic. A first look,
     a repeat and the two clips used to pick a side are not descents. */
-function stepChange(clip: Impression, before: Impression[]): StepChange | null {
+export function stepChange(
+  clip: Impression,
+  before: Impression[],
+): StepChange | null {
   if (clip.revisit || clip.source === "ad" || clip.expVariant) return null;
   const { video } = clip;
   const rung = rungOf(video);
@@ -246,6 +249,11 @@ export function useReelFeedback(feed: FeedController): Reading | null {
       setReading(EMPTY);
     } else if (
       !feedback ||
+      // On a jump, earlier reel explanations have already played.
+      (import.meta.env.DEV &&
+        reading === EMPTY &&
+        index > 1 &&
+        feedback.kind === "reel") ||
       (feedback.kind === "reel" &&
         (reading.explained.includes(feedback.title) ||
           (feedback.title !== "TEST RESULT" &&
