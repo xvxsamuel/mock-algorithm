@@ -192,7 +192,7 @@ export function createTvScreen(): TvScreen {
       return;
     }
 
-    // Real cases take over the broadcast at the end.
+    // Published reports take over the broadcast at the end.
     if (caseFile) {
       drawCaseFile(ctx, caseFile, casePip ?? [1, 1], time);
       const noise = clamp(glitch + decay * 0.05, 0, 1);
@@ -1562,7 +1562,7 @@ function drawCaseFile(
   ctx.textBaseline = "middle";
   ctx.fillText("CH 4", 32, 40);
   ctx.font = `bold 26px ${FONT_DISPLAY}`;
-  ctx.fillText("CASE FILES", 108, 40);
+  ctx.fillText("SOCIAL MEDIA REPORTS", 108, 40, W - 300);
   // Pips.
   for (let i = 0; i < pip[1]; i++) {
     ctx.beginPath();
@@ -1733,7 +1733,7 @@ function drawSessionBridge(
   ctx.fillStyle = pulse ? "#fff" : "rgba(255,255,255,0.5)";
   ctx.textAlign = "right";
   ctx.font = `bold 22px ${FONT_DISPLAY}`;
-  ctx.fillText("NEXT: REAL CASES", W - 24, 32);
+  ctx.fillText("UP NEXT   NEWS & RESEARCH", W - 24, 32, W - 255);
 
   ctx.textAlign = "left";
   ctx.fillStyle = "#8ce4f2";

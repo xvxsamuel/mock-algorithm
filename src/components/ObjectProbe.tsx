@@ -71,7 +71,7 @@ const ObjectProbe = forwardRef<HTMLDivElement, ObjectProbeProps>(
             {probe.input === "keyboard" && <span>ENTER</span>}
             {probe.expanded
               ? "Close"
-              : probe.anchor === "tv"
+              : probe.source
                 ? "Show source"
                 : "Show details"}
           </button>

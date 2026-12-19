@@ -376,8 +376,8 @@ export type CaseFile = {
   source: string;
   url: string;
   /** The short explanation shown on inspection and in the source list. */
-  detail?: string;
-  furtherReading?: { name: string; url: string };
+  detail: string;
+  furtherReading?: { name: string; url: string; detail: string };
 };
 
 export const CASE_FILES: readonly CaseFile[] = [
@@ -397,7 +397,9 @@ export const CASE_FILES: readonly CaseFile[] = [
       "REPORTED",
     ],
     stamp: "ROUND ANNULLED",
-    source: "WILSON CENTER",
+    source: "Wilson Center",
+    detail:
+      "Influencers promoted a Romanian candidate who won 23% in the annulled first round.",
     url: "https://www.wilsoncenter.org/blog-post/search-russias-digital-trace-romanias-political-crisis",
   },
   {
@@ -412,7 +414,8 @@ export const CASE_FILES: readonly CaseFile[] = [
     chips: ["DEEPFAKE AUDIO"],
     ticker: ["SPREAD DURING VOTE MORATORIUM", "POLL LEADER LOST"],
     stamp: "ONE FACTOR OF MANY",
-    source: "HKS MISINFORMATION REVIEW",
+    source: "Harvard Kennedy School Misinformation Review",
+    detail: "A fake recording spread two days before Slovakia’s election.",
     url: "https://misinforeview.hks.harvard.edu/article/beyond-the-deepfake-hype-ai-democracy-and-the-slovak-case/",
   },
   {
@@ -427,7 +430,9 @@ export const CASE_FILES: readonly CaseFile[] = [
     chips: ["FEED SKEW"],
     ticker: ["PARTISAN CONTENT SHOWN TO NEW USERS", "X FEED: 64%"],
     stamp: null,
-    source: "GLOBAL WITNESS",
+    source: "Global Witness",
+    detail:
+      "On test accounts, 78% of partisan TikTok recommendations favoured the AfD.",
     url: "https://globalwitness.org/en/press-releases/x-and-tiktok-algorithms-push-pro-afd-content-to-non-partisan-german-users-new-analysis",
   },
   {
@@ -442,8 +447,9 @@ export const CASE_FILES: readonly CaseFile[] = [
     chips: ["OWNER'S REACH"],
     ticker: ["AFTER ENDORSEMENT", "JUL 2024"],
     stamp: "PREPRINT",
-    source: "QUT",
-    url: "https://eprints.qut.edu.au/253211/",
+    source: "QUT, via The Verge",
+    detail: "Views of Elon Musk’s posts rose 138% after he endorsed Trump.",
+    url: "https://www.theverge.com/2024/11/17/24298669/musk-trump-endorsement-x-boosting-republican-posts-july-algorithm-change",
   },
   {
     place: "USA, ON TIKTOK",
@@ -457,7 +463,9 @@ export const CASE_FILES: readonly CaseFile[] = [
     chips: ["FEED SKEW"],
     ticker: ["323 TEST ACCOUNTS"],
     stamp: null,
-    source: "PSYPOST",
+    source: "PsyPost",
+    detail:
+      "Researchers compared party recommendations on 323 US election test accounts.",
     url: "https://www.psypost.org/tiktoks-algorithm-exhibited-pro-republican-bias-during-2024-presidential-race-study-finds/",
   },
   {
@@ -472,7 +480,9 @@ export const CASE_FILES: readonly CaseFile[] = [
     chips: ["PERSONALITY TARGETING"],
     ticker: ["+50% PURCHASES", "MATCHED ADS", "RELATED STUDY"],
     stamp: null,
-    source: "STANFORD GSB",
+    source: "Matz and colleagues, PNAS",
+    detail:
+      "Ads matched to personality traits led to more purchases in field tests.",
     url: "https://www.pnas.org/doi/10.1073/pnas.1710966114",
   },
   {
@@ -491,7 +501,8 @@ export const CASE_FILES: readonly CaseFile[] = [
       "WHY, THE MAKERS COULD NOT FIND OUT",
     ],
     stamp: "5 TEST ACCOUNTS",
-    source: "EENVANDAAG, VIA NL TIMES",
+    source: "EenVandaag, via NL Times",
+    detail: "Political videos made up 36% of one Dutch test account’s feed.",
     url: "https://nltimes.nl/2025/10/24/politics-bubbles-created-tiktoks-algorithm-primarily-benefit-pvv",
   },
 ];

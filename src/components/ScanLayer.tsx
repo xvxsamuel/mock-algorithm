@@ -579,6 +579,7 @@ function ScanLayer({
       <div
         className={feedback ? "scan-feedback" : "scan-feedback is-leaving"}
         ref={review}
+        inert={!!probe || !feedback}
         role="status"
       >
         {feedback || leaving}

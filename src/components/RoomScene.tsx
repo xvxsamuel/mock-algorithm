@@ -230,7 +230,10 @@ function RoomScene() {
     run,
     !entered,
     hoverPauseActive,
-    menuOpen || sources || sheetOpen,
+    menuOpen ||
+      sources ||
+      sheetOpen ||
+      (hoveredAnchor === "tv" && (feed.ended || hoverPauseActive)),
     !!feedback,
   );
   useStorySound(story, {
@@ -654,7 +657,29 @@ function RoomScene() {
                 feedback={feedback}
               />
             ) : note ? (
-              <ScanTag key={note.key} tag={note} />
+              <ScanTag
+                key={note.key}
+                tag={note}
+                onReport={
+                  note.key === "steer"
+                    ? () => {
+                        const trigger =
+                          anchors.current?.querySelector<HTMLButtonElement>(
+                            '[data-mark="tv"]',
+                          );
+                        if (!trigger) return;
+                        setHasInspectedOnce(true);
+                        trigger.focus({ preventScroll: true });
+                        setPopup({
+                          anchor: "tv",
+                          input: "mouse",
+                          expanded: true,
+                          trigger,
+                        });
+                      }
+                    : undefined
+                }
+              />
             ) : null
           }
         />
