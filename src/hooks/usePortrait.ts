@@ -40,11 +40,7 @@ export function usePortraitPreview() {
     return () => window.removeEventListener("keydown", choose);
   }, [preview]);
 
-  if (!preview) return null;
-  const override = new URLSearchParams(window.location.search).get("darkness");
-  return override && Number(override) >= 0 && Number(override) <= 1
-    ? { ...preview, darkness: Number(override) }
-    : preview;
+  return preview;
 }
 
 export function usePortrait(

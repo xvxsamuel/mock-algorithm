@@ -8,7 +8,6 @@ import tinTruther from "../assets/tin-truther.bin?url";
 import type { Portrait } from "../data/portraits";
 import { finishProgram, startProgram } from "./renderer";
 import { SCREEN_SHARED } from "./shaders";
-import { daylightAt } from "./time";
 
 export const modelUrls: Record<Portrait["id"], string> = {
   "tin-truther": tinTruther,
@@ -72,8 +71,6 @@ in float vLight;
 flat in int vSurface;
 uniform float uTime;
 uniform vec2 uFaceSize;
-uniform vec3 uAmbient;
-uniform float uFire;
 uniform float uReveal;
 out vec4 outColor;
 
@@ -96,13 +93,9 @@ const int WATER = 14;
 
 void main() {
   vec3 normal = normalize(vNormal);
-  vec3 sky = max(uAmbient - vec3(0.10, 0.12, 0.18), vec3(0.0));
-  float warmth = max(0.0, uFire - 0.055);
-  float daylight = smoothstep(0.0, 0.52, sky.r + warmth * 0.28);
-  float detail = mix(1.0, 0.32, daylight);
   vec2 texel = floor(vPoint.xy * 0.62);
-  float grain = mix(0.5, hash12(texel), detail);
-  float mottle = mix(0.5, hash12(floor(texel * 0.4)), detail);
+  float grain = hash12(texel);
+  float mottle = hash12(floor(texel * 0.4));
   float dither = pattern(ivec2(gl_FragCoord.xy)) - 0.5;
   float flicker = 0.94 + 0.04 * sin(uTime * 2.4);
   vec3 key = normalize(vec3(0.56 + 0.08 * sin(uTime), -0.36, 0.88));
@@ -175,36 +168,19 @@ void main() {
     float shine = pow(max(dot(normal, key), 0.0), 4.0);
     color = vColor * (0.13 + 0.37 * shine + 0.065 * grain);
   }
-  float window = max(dot(normal, normalize(vec3(-0.74, 0.48, 0.62))), 0.0);
-  float stove = max(dot(normal, normalize(vec3(0.76, -0.3, 0.46))), 0.0);
+  // The glass always catches the same low light, even as the cabin fades.
   float falloff = 1.0 - smoothstep(-38.0, 56.0, vPoint.x / uFaceSize.x);
-  vec3 fill = sky * (0.05 + falloff * (0.09 + 0.34 * window))
-            + vec3(0.09, 0.056, 0.039) * warmth * (0.26 + stove);
-  float open = mix(0.12, 1.0, vOpen);
-  if (vSurface == 0 || vSurface == GLAZE) {
-    color += mask * open * pigment * fill;
-  } else if (vSurface == PAINT || vSurface == FOIL || vSurface == METAL
-             || vSurface == FRAME || vSurface == WATER || vSurface == CRIMP) {
-    color += open * vColor * fill * 0.83;
-  } else if (vSurface == EYE) {
-    color = mix(color, vec3(0.45, 0.405, 0.37) * (0.65 + 0.35 * edge), daylight);
-  } else if (vSurface == IRIS || vSurface == LENS || vSurface == ENAMEL) {
-    color += fill * vColor * 0.61;
-  } else if (vSurface == CREASE) {
-    color += mask * vColor * fill * 0.88;
-  }
   float shadow = smoothstep(-115.0, -25.0, vPoint.y) *
                  (1.0 - smoothstep(30.0, 160.0, vPoint.y));
   float face = mix(0.32, 1.0, shadow) * mix(0.39, 1.0, falloff);
   if (vSurface == 0 || vSurface == GLAZE || vSurface == CREASE) {
-    color *= mix(1.0, face, 0.68 * daylight);
-    color = max(vec3(0.0), color - 0.022 * daylight);
+    color *= mix(1.0, face, 0.68);
   } else if (vSurface != GLINT) {
-    color *= mix(1.0, 0.74 + 0.26 * falloff, daylight);
+    color *= 0.74 + 0.26 * falloff;
   }
   // First a glint on the lit side, then the light wraps around the face.
   float delay = 0.34 * smoothstep(-92.0, 94.0, vPoint.x - vPoint.y * 0.38);
-  color *= smoothstep(delay, delay + 0.66, uReveal) * mix(flicker, 1.0, daylight);
+  color *= smoothstep(delay, delay + 0.66, uReveal) * flicker;
   color = floor(color * 46.0 + 0.5 + dither * 0.91) / 46.0;
   outColor = vec4(max(color, vec3(0.009, 0.009, 0.014)), 1.0);
 }
@@ -242,9 +218,7 @@ export function createPortraitRenderer(
   gl.enable(gl.DEPTH_TEST);
   gl.clearColor(0.009, 0.009, 0.014, 1);
   const time = gl.getUniformLocation(program, "uTime");
-  const ambient = gl.getUniformLocation(program, "uAmbient");
-  const stove = gl.getUniformLocation(program, "uFire");
-  const reveal = gl.getUniformLocation(program, "uReveal");
+  const revealLocation = gl.getUniformLocation(program, "uReveal");
   gl.uniform2f(
     gl.getUniformLocation(program, "uFaceSize"),
     id === "goldfish" ? 1.32 : id === "tin-truther" ? 1 : 1.08,
@@ -255,22 +229,12 @@ export function createPortraitRenderer(
     id === "thrill-seeker" ? 1 : 0,
   );
   let last = -Infinity;
-  let lastHour = -1;
-  let lastFire = -1;
-  const draw = (seconds: number, hour: number, fire: number, light: number) => {
-    if (seconds === 0 && last === 0 && hour === lastHour && fire === lastFire)
-      return;
+  const draw = (seconds: number, reveal: number) => {
+    if (seconds === 0 && last === 0) return;
     if (seconds > 0 && seconds - last < 1 / 60 - 0.001) return;
     last = seconds;
-    lastHour = hour;
-    lastFire = fire;
-    const {
-      ambient: [r, g, b],
-    } = daylightAt(hour);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.uniform3f(ambient, r, g, b);
-    gl.uniform1f(stove, fire);
-    gl.uniform1f(reveal, light);
+    gl.uniform1f(revealLocation, reveal);
     gl.uniform1f(time, seconds);
     gl.drawArrays(gl.TRIANGLES, 0, model.byteLength / VERTEX_BYTES);
   };
