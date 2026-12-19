@@ -99,33 +99,31 @@ void main() {
   vec3 sky = max(uAmbient - vec3(0.10, 0.12, 0.18), vec3(0.0));
   float warmth = max(0.0, uFire - 0.055);
   float daylight = smoothstep(0.0, 0.52, sky.r + warmth * 0.28);
-  float detail = mix(0.55, 0.27, daylight);
+  float detail = mix(1.0, 0.32, daylight);
   vec2 texel = floor(vPoint.xy * 0.62);
   float grain = mix(0.5, hash12(texel), detail);
   float mottle = mix(0.5, hash12(floor(texel * 0.4)), detail);
   float dither = pattern(ivec2(gl_FragCoord.xy)) - 0.5;
-  // A broad light above the glass catches the brow and cheekbones. Keep
-  // the mesh's baked shadows local to the hollows around the eyes and nose.
-  float flicker = 0.99 + 0.01 * sin(uTime * 2.4);
-  vec3 key = normalize(vec3(-0.49, 0.56, 0.86));
+  float flicker = 0.94 + 0.04 * sin(uTime * 2.4);
+  vec3 key = normalize(vec3(0.56 + 0.08 * sin(uTime), -0.36, 0.88));
   float facing = max(0.0, dot(normal, key));
-  float value = facing * mix(0.78, 1.0, vLight);
+  // Both baked channels darken the bridge of the nose. Keep a little
+  // reflected light there so the two shadows don't crush into a black bar.
+  float value = facing * facing * mix(0.48, 1.0, vLight);
   float edge = smoothstep(0.0, 0.92, normal.z);
-  float bounce = max(0.0, dot(normal, normalize(vec3(0.85, 0.1, 0.52))));
-  float mask = smoothstep(-30.0, 39.0, vPoint.z) *
-               (1.0 - smoothstep(52.0, 93.0, abs(vPoint.x) / uFaceSize.x)) *
-               smoothstep(uFaceSize.y, uFaceSize.y + 67.0, vPoint.y);
-  float visibility = mix(0.68, 1.0, vOpen);
-  vec3 pigment = mix(vec3(luma(vColor)), vColor, 0.79);
-  vec3 color = pigment * visibility * (
-    vec3(0.56, 0.51, 0.48) * value +
-    vec3(0.16, 0.2, 0.28) * bounce +
-    vec3(0.08, 0.09, 0.12) * edge);
+  float bounce = max(0.0, dot(normal, vec3(-0.74, 0.38, 0.45)));
+  float mask = smoothstep(-20.0, 52.0, vPoint.z) *
+               (1.0 - smoothstep(43.0, 85.0, abs(vPoint.x) / uFaceSize.x)) *
+               smoothstep(uFaceSize.y, uFaceSize.y + 77.0, vPoint.y);
+  float shade = (0.2 * value + 0.16 * bounce + 0.03 * edge) * mix(0.38, 1.0, vOpen);
+  vec3 pigment = mix(vec3(luma(vColor)), vColor, 0.56);
+  vec3 color = pigment * vec3(1.06, 1.04, 1.22) * shade;
   float rim = max(dot(normal, normalize(vec3(-0.88, -0.5, 0.19))), 0.0);
   float ridge = max(dot(normal, normalize(vec3(0.18, 0.87, 0.46))), 0.0);
   color += vec3(0.78, 0.84, 1.0) * vOpen *
-    (0.068 * pow(rim, 5.0) + 0.052 * pow(ridge, 9.0));
-  color *= (0.85 + 0.2 * grain + 0.1 * mottle) * mask;
+    (0.099 * pow(rim, 5.0) + 0.093 * pow(ridge, 9.0));
+  color *= (0.74 + 0.39 * grain + 0.22 * mottle) * mask;
+  color = max(vec3(0.0), color - 0.019);
 
   if (vSurface == FOIL) {
     vec3 halfVector = normalize(key + vec3(0.0, 0.0, 1.0));
@@ -137,12 +135,12 @@ void main() {
     float glint = smoothstep(0.87, 0.99, dot(reflected, normalize(vec3(0.09, 0.93, 0.41))));
     float creases = 0.09 * pow(ridge, 4.0) + 0.066 * pow(rim, 4.0);
     color = vec3(0.84, 0.9, 1.0) * luma(vColor) * fold * vOpen *
-      (0.15 * facing + 0.33 * specular + 0.2 * glancing + 0.46 * glint + creases) *
+      (0.088 * facing + 0.27 * specular + 0.2 * glancing + 0.46 * glint + creases) *
       (0.78 + 0.22 * height);
   } else if (vSurface == EYE) {
     float roundness = pow(max(0.0, normal.z), 1.5);
-    float dim = mix(0.87, 1.0, facing);
-    color = vec3(0.98, 0.95, 0.9) * (0.14 + 0.51 * roundness) * dim *
+    float dim = mix(1.0, 0.76, smoothstep(-24.0, 24.0, vPoint.x));
+    color = vec3(0.98, 0.95, 0.9) * (0.105 + 0.41 * roundness) * dim *
             (0.71 + vOpen * 0.29) * (0.92 + 0.12 * grain);
   } else if (vSurface == IRIS) {
     color = vColor * (0.41 + grain * 0.12);
@@ -156,7 +154,7 @@ void main() {
     color = vColor * (0.09 + 0.18 * mottle * grain);
   } else if (vSurface == PAINT) {
     float wear = 0.76 + 0.23 * grain + 0.18 * mottle;
-    color = vColor * (0.17 + 0.49 * facing + 0.22 * bounce) * wear *
+    color = vColor * (0.082 + 0.21 * facing + 0.11 * bounce) * wear *
       (0.48 + 0.52 * vOpen) * (1.0 - smoothstep(44.0, 100.0, abs(vPoint.x)));
   } else if (vSurface == LENS) {
     float reflection = 0.5 + 0.5 * sin(uTime * 1.3 + vPoint.x * 0.05);
@@ -166,7 +164,7 @@ void main() {
     color = vColor * (0.1 + 0.19 * value + 0.38 * shine + 0.05 * grain);
   } else if (vSurface == GLAZE) {
     float shift = sign(vPoint.x) * sin(1.34 * uTime);
-    float light = 0.084 + 0.48 * value + 0.2 * bounce + 0.1 * pow(ridge, 5.0);
+    float light = 0.076 + 0.25 * value + 0.17 * bounce + 0.1 * pow(ridge, 5.0);
     color = vColor * light * (1.0 + 0.25 * shift) * (0.85 + 0.23 * grain) *
       mask * vOpen * (1.0 - smoothstep(70.0, 127.0, vPoint.y));
   } else if (vSurface == FRAME) {
