@@ -13,6 +13,7 @@
   display: grid;
   justify-items: center;
   width: max-content;
+  gap: 3px;
   font: 18px/1 var(--font-pixel);
   letter-spacing: 0.04em;
   color: var(--scan-text);
@@ -24,9 +25,9 @@
 }
 
 .signal-tick b {
-  font: 44px/1 var(--font-pixel);
+  font: 36px/1 var(--font-pixel);
   letter-spacing: -0.05em;
-  color: var(--scan-cyan);
+  color: var(--scan-green);
   -webkit-text-stroke-width: 6px;
   text-shadow: 0 4px 0 var(--scan-ink);
 }
@@ -68,7 +69,7 @@
     font-size: 15px;
   }
   .signal-tick b {
-    font-size: 36px;
+    font-size: 30px;
   }
 }
 @media (max-width: 559px) {

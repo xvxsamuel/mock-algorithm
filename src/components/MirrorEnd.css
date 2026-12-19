@@ -16,10 +16,11 @@
   max-height: min(64vh, 460px);
   overflow-y: auto;
   margin: 0;
-  padding: 14px 16px;
-  background: var(--scan-panel);
-  border: 2px solid var(--scan-frame);
-  box-shadow: 0 0 0 2px var(--scan-ink);
+  padding: 26px 26px 30px;
+  filter: var(--panel-shadow);
+  background: var(--finder);
+  scrollbar-color: var(--scan-frame) var(--scan-panel);
+  scrollbar-width: thin;
   color: var(--scan-text);
   font-family: var(--font-pixel);
   font-size: 14px;
@@ -38,8 +39,9 @@
   float: right;
   margin: 0 0 8px 12px;
   padding: 6px 10px 5px;
-  border: 2px solid var(--scan-frame);
-  background: var(--scan-well);
+  border: 0;
+  background: var(--focus-corners), var(--scan-well);
+  background-repeat: no-repeat;
   color: var(--scan-amber);
   font-family: var(--font-pixel);
   font-size: 11px;
@@ -64,7 +66,10 @@
   text-decoration: none;
 }
 
-.mirror-sources a:hover strong {
+.mirror-sources a:is(:hover, :focus-visible) {
+  background: var(--selection);
+}
+.mirror-sources a:is(:hover, :focus-visible) strong {
   text-decoration: underline;
 }
 

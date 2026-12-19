@@ -1,40 +1,48 @@
-/* A late-night transmission. Amber identifies the program, mint marks
-   observations, and coral marks a change made by the feed. */
+/* The overlays and the phone share one set of signals. Gold for focus,
+   green for observations, coral for a change the feed made. */
 .room {
-  --scan-cyan: #94e1ce;
-  --scan-red: #ff8c77;
-  --scan-hot: #ffa18a;
-  --scan-amber: #ffbd79;
-  --scan-ink: #0c0d19;
-  --scan-text: #fff1cf;
-  --scan-tan: #ddd4cc;
-  --scan-dim: #adabbc;
-  --scan-frame: #626078;
-  --scan-panel: #17192b;
-  --scan-off: #34364c;
-  --scan-well: #101121;
-  --scan-cut: polygon(
-    0 6px,
-    3px 6px,
-    3px 3px,
-    6px 3px,
-    6px 0,
-    calc(100% - 6px) 0,
-    calc(100% - 6px) 3px,
-    calc(100% - 3px) 3px,
-    calc(100% - 3px) 6px,
-    100% 6px,
-    100% calc(100% - 6px),
-    calc(100% - 3px) calc(100% - 6px),
-    calc(100% - 3px) calc(100% - 3px),
-    calc(100% - 6px) calc(100% - 3px),
-    calc(100% - 6px) 100%,
-    6px 100%,
-    6px calc(100% - 3px),
-    3px calc(100% - 3px),
-    3px calc(100% - 6px),
-    0 calc(100% - 6px)
+  --scan-green: #c5dcad;
+  --scan-red: #f2ac91;
+  --scan-amber: #f3d9a8;
+  --scan-ink: #0f0f10;
+  --scan-text: #fff0d2;
+  --scan-tan: #e2d4b8;
+  --scan-dim: #bfb49d;
+  --scan-frame: #ada486;
+  --scan-panel: #18181a;
+  --scan-off: #43463a;
+  --scan-well: #131514;
+  --finder: url("../assets/viewfinder.svg") center / 100% 100% no-repeat;
+  --panel-shadow: drop-shadow(0 3px 1px rgb(6 5 4 / 65%))
+    drop-shadow(0 6px 6px rgb(6 5 4 / 26%));
+  --selection: linear-gradient(
+    90deg,
+    rgb(243 217 168 / 18%),
+    rgb(243 217 168 / 2%)
   );
+  --cursor-shape: polygon(
+    0 0,
+    33% 0,
+    33% 16%,
+    66% 16%,
+    66% 33%,
+    100% 33%,
+    100% 66%,
+    66% 66%,
+    66% 83%,
+    33% 83%,
+    33% 100%,
+    0 100%
+  );
+  --focus-line: linear-gradient(currentColor 0 0);
+  --focus-corners:
+    var(--focus-line) left top / 9px 2px, var(--focus-line) left top / 2px 9px,
+    var(--focus-line) right top / 9px 2px,
+    var(--focus-line) right top / 2px 9px,
+    var(--focus-line) left bottom / 9px 2px,
+    var(--focus-line) left bottom / 2px 9px,
+    var(--focus-line) right bottom / 9px 2px,
+    var(--focus-line) right bottom / 2px 9px;
 }
 
 .scan-layer,
@@ -59,69 +67,87 @@
   image-rendering: pixelated;
 }
 
-/* A double pixel edge and a narrow strip of light along the header. */
+/* Include the raised tab in the measured box so positioning and collision
+   checks account for it, even with a long title on a small screen. */
 .hud-win {
   --signal: var(--scan-amber);
+  --rim: 17px;
   position: relative;
   isolation: isolate;
-  padding: 20px 16px 16px;
-  filter: drop-shadow(0 4px 0 rgb(9 9 19 / 45%))
-    brightness(max(var(--room-light, 1), 0.87));
+  padding: 0 24px 29px;
+  filter: var(--panel-shadow) brightness(max(var(--room-light, 1), 0.9));
 }
 .hud-win.is-hot {
   --signal: var(--scan-red);
 }
 .hud-win.is-learned {
-  --signal: var(--scan-cyan);
-}
-.hud-win::before,
-.hud-win::after {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  clip-path: var(--scan-cut);
+  --signal: var(--scan-green);
 }
 .hud-win::before {
-  inset: 0;
+  content: "";
+  position: absolute;
+  inset: calc(var(--rim) - 3px) -3px -3px;
+  background: var(--finder);
   z-index: -1;
-  background: var(--scan), var(--scan-panel);
-  box-shadow:
-    inset 0 0 0 2px var(--scan-frame),
-    inset 0 -5px var(--scan-ink);
-}
-.hud-win::after {
-  z-index: -2;
-  inset: -2px;
-  background: var(--scan-ink);
+  clip-path: polygon(
+    0 6px,
+    3px 6px,
+    3px 3px,
+    6px 3px,
+    6px 0,
+    calc(100% - 6px) 0,
+    calc(100% - 6px) 3px,
+    calc(100% - 3px) 3px,
+    calc(100% - 3px) 6px,
+    100% 6px,
+    100% calc(100% - 6px),
+    calc(100% - 3px) calc(100% - 6px),
+    calc(100% - 3px) calc(100% - 3px),
+    calc(100% - 6px) calc(100% - 3px),
+    calc(100% - 6px) 100%,
+    6px 100%,
+    6px calc(100% - 3px),
+    3px calc(100% - 3px),
+    3px calc(100% - 6px),
+    0 calc(100% - 6px)
+  );
 }
 .hud-stamp {
-  position: absolute;
-  top: 0;
-  left: 12px;
-  right: 12px;
-  translate: 0 -50%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 5px;
-  margin: 0;
-  line-height: 1;
-  white-space: nowrap;
+  grid-column: 1 / -1;
+  margin: 0 0 11px;
+  line-height: 1.12;
+  text-align: center;
+  font-size: 19px;
+  color: var(--scan-amber);
 }
-.hud-stamp span {
-  padding: 4px 8px 3px;
-  background: var(--signal);
-  color: var(--scan-ink);
-  box-shadow: 0 0 0 2px var(--scan-ink);
-  font-size: 13px;
-  letter-spacing: 0.08em;
+.hud-stamp > span {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  padding: 4px 12px;
+  background: var(--scan-panel);
+  border: 3px solid var(--scan-ink);
+  border-bottom: 0;
+  clip-path: var(--notch);
+  overflow-wrap: anywhere;
 }
 .hud-stamp small {
-  color: var(--scan-text);
-  background: var(--scan-ink);
-  padding: 3px 6px;
-  font-size: 12px;
+  display: block;
+  margin-top: 9px;
+  color: var(--scan-tan);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-align: left;
 }
+.hud-stamp img {
+  vertical-align: middle;
+  width: 22px;
+  height: auto;
+  margin-right: 8px;
+  image-rendering: pixelated;
+}
+
 .hud-k {
   color: var(--scan-tan);
   font-size: 13px;
@@ -149,7 +175,7 @@
 }
 
 .scan-meter i.is-on {
-  background: var(--scan-cyan);
+  background: var(--scan-green);
 }
 
 .scan-meter.is-red i.is-on {
@@ -193,14 +219,15 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  background: var(--scan-well);
+  width: 40px;
+  height: 40px;
+  background: var(--focus-corners);
+  background-repeat: no-repeat;
   color: var(--signal);
 }
 .scan-value {
   display: block;
-  color: #fff;
+  color: var(--scan-text);
   font-weight: 400;
   font-size: 21px;
   line-height: 1.15;
@@ -257,7 +284,8 @@
 
 .probe-value {
   display: block;
-  color: #fff;
+  overflow-wrap: anywhere;
+  color: var(--scan-text);
   font-weight: 400;
   font-size: 20px;
   line-height: 1.2;
@@ -347,7 +375,7 @@
 .scan-profile:empty {
   display: none;
 }
-/* A note can briefly cover the TV. Pointing at the note shouldn't open
+/* Pointing at a note should never open
    the object behind it and hide the text being read. */
 .scan-layer:not(.is-probing)
   :is(.scan-profile, .scan-feedback:not(.is-leaving)) {
@@ -379,19 +407,27 @@
 
 .hud-file {
   display: grid;
-  padding: 21px 18px 12px;
+  padding: 0 22px 25px;
   gap: 12px;
+}
+.hud-file .hud-stamp,
+.hud-hole .hud-stamp {
+  margin-bottom: 0;
 }
 .hud-data {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
   font-size: 13px;
   color: var(--scan-tan);
   letter-spacing: 0.08em;
 }
 .hud-data svg {
+  padding: 4px;
+  flex: none;
+  background: var(--focus-corners);
+  background-repeat: no-repeat;
   color: var(--scan-amber);
 }
 .hud-count {
@@ -418,27 +454,31 @@
   justify-content: space-between;
   gap: 6px;
 }
+.hud-file dt {
+  flex-shrink: 0;
+}
 .hud-file dt,
 .hud-ad dt {
   color: var(--scan-tan);
   font-size: 13px;
 }
 .hud-file dd {
+  overflow-wrap: anywhere;
   color: var(--scan-text);
   font-size: 16px;
   line-height: 1;
 }
 .hud-interest dd {
-  color: var(--scan-cyan);
+  color: var(--scan-green);
 }
 
 .hud-file .radar {
-  --you: var(--scan-cyan);
-  --line: #44495f;
-  --line-strong: #7aa79e;
+  --you: var(--scan-green);
+  --line: #525445;
+  --line-strong: var(--scan-frame);
   --muted: var(--scan-tan);
   --surface: var(--scan-panel);
-  --text: var(--scan-cyan);
+  --text: var(--scan-green);
   justify-self: center;
   align-self: center;
   max-width: 100%;
@@ -447,7 +487,7 @@
 }
 .hud-file .radar-shape {
   stroke-width: 3;
-  fill: rgb(148 225 206 / 22%);
+  fill: color-mix(in srgb, var(--scan-green) 20%, transparent);
   filter: none;
 }
 .hud-file .radar-label {
@@ -497,7 +537,7 @@
 }
 .hud-ad dd {
   margin-top: 2px;
-  color: var(--scan-cyan);
+  color: var(--scan-green);
   font-size: clamp(17px, 2vw, 22px);
   letter-spacing: 0;
   line-height: 1.1;
@@ -505,21 +545,69 @@
 
 .hud-hole {
   display: grid;
-  grid-template-columns: 1fr 34%;
+  grid-template-columns: minmax(0, 1fr) 34%;
   align-items: center;
-  gap: 10px;
+  column-gap: 10px;
+}
+.hud-hole > strong {
+  grid-column: 1/-1;
+}
+.hud-hole > div {
+  min-width: 0;
+}
+.scan-feedback .hud-hole strong {
+  color: var(--scan-tan);
+  margin-top: 6px;
 }
 .hud-hole b {
   display: block;
   font-weight: 400;
   color: var(--scan-text);
 }
+.hud-hole .hud-stamp small {
+  font-size: 21px;
+  letter-spacing: 0.03em;
+  color: var(--scan-text);
+}
+.hud-hole .hud-stamp small::after {
+  content: "";
+  float: right;
+  width: 25px;
+  height: 17px;
+  background: var(--scan-eye) center / contain no-repeat;
+  opacity: 0.75;
+  image-rendering: pixelated;
+}
 .hud-hole svg {
   width: 100%;
   fill: var(--scan-off);
 }
+@media (min-height: 610px) and (min-width: 860px) and (aspect-ratio > 11/10) {
+  .hud-hole {
+    grid-template-columns: 1fr;
+  }
+  .hud-hole svg {
+    grid-row: 3;
+    height: 98px;
+    margin-top: 10px;
+    padding: 5px 0;
+    background: var(--scan-well);
+    outline: 2px solid var(--scan-frame);
+    clip-path: var(--notch);
+    outline-offset: -2px;
+  }
+  .hud-hole b {
+    display: inline;
+  }
+}
+.hud-hole .hole-edge {
+  fill: none;
+  stroke: var(--scan-frame);
+  stroke-width: 3;
+  stroke-linecap: square;
+}
 .hud-hole .is-past {
-  fill: #874b4b;
+  fill: #655f4e;
 }
 .hud-hole .is-current {
   fill: var(--signal);
@@ -532,13 +620,37 @@
   fill: var(--scan-ink);
 }
 
+@media (max-height: 560px), (max-width: 930px), (max-aspect-ratio: 11/10) {
+  .hud-win {
+    --rim: 12px;
+  }
+  .hud-stamp {
+    font-size: 14px;
+    margin-bottom: 8px;
+  }
+  .hud-stamp > span {
+    padding: 3px 8px;
+  }
+  .hud-stamp small {
+    margin-top: 8px;
+    font-size: 12px;
+  }
+
+  .hud-file .hud-stamp {
+    margin-bottom: 3px;
+  }
+  .hud-ad dt {
+    font-size: 11px;
+  }
+}
 /* Fit the phone between the two corners in landscape. */
 @media (max-height: 560px), (max-width: 930px) {
   .hud-file {
     gap: 6px;
-    padding: 16px 12px 10px;
+    padding: 0 16px 22px;
   }
   .hud-data {
+    margin-left: 6px;
     margin-bottom: 7px;
     padding-bottom: 6px;
   }
@@ -549,7 +661,21 @@
     height: clamp(105px, 30dvh, 150px);
   }
   .object-probe {
-    width: min(29vw, 275px);
+    width: clamp(200px, 29vw, 275px);
+  }
+  .object-probe-win {
+    padding: 0 19px 24px;
+  }
+  .probe-fact {
+    margin-top: 6px;
+    font-size: 12px;
+    line-height: 1.25;
+  }
+  .probe-value {
+    font-size: 16px;
+  }
+  .probe-chart .slot-cols {
+    height: 20px;
   }
 }
 
@@ -566,25 +692,25 @@
   }
   .scan-profile {
     top: auto;
-    bottom: 8px;
+    bottom: max(12px, env(safe-area-inset-bottom));
     left: 50%;
     translate: -50% 0;
     width: min(460px, 100vw - 24px);
   }
   .hud-file {
-    grid-template-columns: minmax(112px, 0.85fr) minmax(0, 1.15fr);
+    grid-template-columns: minmax(120px, 0.85fr) minmax(0, 1.15fr);
     gap: 4px;
     align-items: center;
-    padding: 10px 10px 8px;
+    padding: 0 17px 21px;
   }
   .hud-data {
     padding: 0;
-    border: 0;
     gap: 6px;
     font-size: 10px;
     line-height: 1;
   }
   .hud-data svg {
+    padding: 3px;
     width: 27px;
     height: 27px;
   }
@@ -594,8 +720,7 @@
   .hud-file dl {
     gap: 4px;
   }
-  .hud-file dt,
-  .hud-ad dt {
+  .hud-file dt {
     font-size: 11px;
   }
   .hud-file dd {
@@ -609,13 +734,13 @@
     height: 96px;
   }
   .scan-feedback {
-    width: min(356px, 100vw - 80px);
-    top: 16px;
-    left: max(12px, (100vw - 356px) / 2 - 28px);
+    width: min(356px, 100vw - 84px);
+    top: max(12px, env(safe-area-inset-top));
+    left: max(12px, min((100vw - 356px) / 2, 100vw - 428px));
     right: auto;
   }
   .scan-feedback .hud-win {
-    padding: 14px 11px 10px;
+    padding: 0 19px 24px;
   }
   .scan-value,
   .scan-feedback h3 {
@@ -637,6 +762,13 @@
   .hud-hole b {
     display: inline;
   }
+  .hud-hole .hud-stamp small {
+    font-size: 16px;
+  }
+  .hud-stamp small {
+    padding-inline: 7px;
+  }
+
   .scan-tag .slot-chart {
     margin-block: 5px 0;
   }
@@ -660,7 +792,7 @@
     height: 32px;
   }
   .object-probe {
-    width: min(320px, 100vw - 32px);
+    width: min(320px, max(270px, 100vw - 88px), 100vw - 32px);
   }
 }
 @media (min-width: 460px) and (max-width: 759px) and (aspect-ratio > 11/10) {
@@ -673,18 +805,17 @@
   .hud-stamp span {
     font-size: 12px;
   }
-  .hud-stamp {
-    left: 6px;
-    right: 6px;
-    letter-spacing: 0;
-  }
+
   .hud-stamp span,
   .hud-stamp small {
     letter-spacing: 0;
-    padding-inline: 4px;
+    padding-inline: 6px;
+  }
+  .hud-stamp small {
+    padding-left: 12px;
   }
   .scan-feedback .hud-win {
-    padding: 14px 9px 10px;
+    padding: 0 15px 22px;
   }
   .scan-feedback h3,
   .scan-value,
@@ -717,31 +848,31 @@
     grid-template-columns: 55px 1fr 36px;
     gap: 4px;
   }
-  .probe-fact {
-    font-size: 12px;
-    line-height: 1.2;
-  }
-  .probe-value {
-    font-size: 16px;
-  }
 }
 @media (min-width: 460px) and (max-width: 579px) and (aspect-ratio > 11/10) {
+  .hud-hole .hud-stamp small {
+    font-size: 15px;
+  }
   .hud-file .hud-interest {
     display: grid;
     gap: 2px;
   }
+  .hud-file dl > div {
+    flex-wrap: wrap;
+    gap: 2px;
+  }
   .hud-file {
-    padding-inline: 8px;
+    padding-inline: 16px;
   }
   .hud-data {
     margin-bottom: 4px;
     padding-bottom: 0;
   }
   .hud-stamp span {
-    font-size: 10px;
+    font-size: 11px;
   }
   .hud-stamp small {
-    font-size: 9px;
+    font-size: 10px;
   }
   .scan-feedback h3 svg {
     display: none;
@@ -762,7 +893,7 @@
 
 @media (max-width: 374px) and (orientation: portrait) {
   .scan-feedback {
-    width: calc(100vw - 72px);
+    width: calc(100vw - 80px);
   }
   .scan-feedback h3,
   .scan-value {
@@ -770,13 +901,6 @@
   }
   .scan-feedback :is(.hud-reel, .hud-hole, .hud-ad) p:not(.hud-stamp),
   .scan-line-text {
-    font-size: 12px;
-  }
-  .hud-stamp {
-    left: 8px;
-    right: 8px;
-  }
-  .hud-stamp span {
     font-size: 12px;
   }
   .hud-stamp small {

@@ -296,8 +296,9 @@ export function useHutScene(
       const normal = (PHONE.height * depth) / ARM;
       const side = clamp(width * 0.3, 144, 308) + (width > 930 ? 40 : 24);
       const availableWidth = stacked.matches ? width - 28 : width - 2 * side;
+      // Leave room for both raised titles and the focus marks around the profile.
       const availableHeight = stacked.matches
-        ? Math.max(height - 282, height * 0.5)
+        ? Math.max(height - 348, height * 0.4)
         : Math.max(normal, Math.min(height * 0.9, 660));
       const fitted = Math.min(
         availableHeight,

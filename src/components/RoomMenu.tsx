@@ -99,8 +99,10 @@ function RoomMenu({
       {open && (
         <div className="room-menu-panel hud-win" ref={panel}>
           <div className="hud-stamp">
-            <span>{view === "main" ? "PAUSED" : "SETTINGS"}</span>
-            <img src={eye} width={32} height={22} alt="" />
+            <span>
+              <img src={eye} width={32} height={22} alt="" />
+              {view === "main" ? "PAUSED" : "SETTINGS"}
+            </span>
           </div>
           <div className="room-menu-content">
             {view === "main" ? (

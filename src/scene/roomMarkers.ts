@@ -1,6 +1,6 @@
 /** Draw in two-pixel units, at the same scale as the panel trim. */
 const PIXEL = 2;
-const palette = { plain: "#ffda99", cyan: "#96e4cf", red: "#ff8c77" };
+const palette = { plain: "#f3d9a8", green: "#c5dcad", red: "#f2ac91" };
 export type Rect = { left: number; top: number; right: number; bottom: number };
 export type Point = readonly [number, number];
 export type Marker = {
@@ -32,7 +32,7 @@ export function drawMarkers(
     surface.style.height = `${h * PIXEL}px`;
   }
   ctx.clearRect(0, 0, w, h);
-  const ink = "#121324";
+  const ink = "#0f0f10";
   for (const { at, to, tone, active } of markers) {
     const x = snap(at[0]),
       y = snap(at[1]);
@@ -68,7 +68,7 @@ export function drawMarkers(
     if (active) {
       ctx.fillStyle = ink;
       ctx.fillRect(x - 1, y - 1, 3, 3);
-      ctx.fillStyle = "#fff6d7";
+      ctx.fillStyle = "#fff0d2";
       ctx.fillRect(x, y, 1, 1);
     }
   }

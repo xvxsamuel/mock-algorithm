@@ -3,11 +3,11 @@ import type { ReactNode } from "react";
 type HudWindowProps = {
   /** Short panel title. */
   name: string;
-  /** Beside the name: a count or a step. */
+  /** Supporting label below the title. */
   end?: string;
-  /** Red: the one thing that is being done to you now. */
+  /** Coral marks a change made by the feed. */
   hot?: boolean;
-  /** Cyan: something it learned. */
+  /** Green marks something the feed learned. */
   learned?: boolean;
   label: string;
   className?: string;
