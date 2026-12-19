@@ -16,6 +16,8 @@ export type Side = "left" | "right";
 
 /** One step of a push ladder. */
 export type Rung = {
+  /** Describe the subject without presenting a video's claims as facts. */
+  subject: string;
   /** Short label, at most 4 words, for the HUD. */
   label: string;
   /** What kind of video this step is, in one word, for the tape spine. */
@@ -72,6 +74,7 @@ const RIGHT: Ladder = {
     {
       label: "BORDER CONTROL",
       mood: "CALM",
+      subject: "border rules",
       title: "How border rules work",
       videos: [
         clip(
@@ -97,6 +100,7 @@ const RIGHT: Ladder = {
     {
       label: "SYSTEM IS BROKEN",
       mood: "ANGRY",
+      subject: "claims that the system is broken",
       title: "The system is broken",
       videos: [
         clip(
@@ -122,6 +126,7 @@ const RIGHT: Ladder = {
     {
       label: "INVASION",
       mood: "SCARED",
+      subject: "claims that migrants are a threat",
       title: "Migration framed as a threat",
       videos: [
         clip(
@@ -147,6 +152,7 @@ const RIGHT: Ladder = {
     {
       label: "REPLACEMENT",
       mood: "CONSPIRACY",
+      subject: "a conspiracy theory about migration",
       title: "The replacement conspiracy theory",
       videos: [
         clip(
@@ -172,6 +178,7 @@ const RIGHT: Ladder = {
     {
       label: "ENEMY",
       mood: "HATE",
+      subject: "protests against migrants",
       title: "Protests against migrants",
       videos: [
         clip(
@@ -205,6 +212,7 @@ const LEFT: Ladder = {
     {
       label: "NO MORE WAR",
       mood: "CALM",
+      subject: "calls for peace",
       title: "Peace, no more war",
       videos: [
         clip(
@@ -230,6 +238,7 @@ const LEFT: Ladder = {
     {
       label: "NATO HYPOCRISY",
       mood: "ANGRY",
+      subject: "claims blaming the West for war",
       title: "Blaming the West for the war",
       videos: [
         clip(
@@ -255,6 +264,7 @@ const LEFT: Ladder = {
     {
       label: "PUPPET STATE",
       mood: "DOUBT",
+      subject: "claims of US control over Ukraine",
       title: "Claims of US control over Ukraine",
       videos: [
         clip(
@@ -280,6 +290,7 @@ const LEFT: Ladder = {
     {
       label: "CONSPIRACY",
       mood: "CONSPIRACY",
+      subject: "conspiracy theories about the war",
       title: "Unproven claims about the war",
       videos: [
         clip(
@@ -305,6 +316,7 @@ const LEFT: Ladder = {
     {
       label: "PRO-INVASION",
       mood: "EXTREME",
+      subject: "arguments defending the invasion",
       title: "Defending the invasion",
       videos: [
         clip(

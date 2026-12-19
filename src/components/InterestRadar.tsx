@@ -21,6 +21,8 @@ const SIDE = 46;
 const LABEL_PX = 12;
 /** Departure Mono's width per letter, as a share of the font size. */
 const CHAR_EM = 350 / 550;
+/** White Rabbit Pixel in the room HUD. */
+const PROFILE_CHAR_EM = 13 / 22;
 
 type InterestRadarProps = {
   topics: { name: Category; score: number }[];
@@ -49,9 +51,10 @@ function InterestRadar({
       ? Math.min(width / (SIZE + SIDE * 2), height / SIZE)
       : 1;
   const categories = profile ? ORGANIC_CATEGORIES : CATEGORIES;
-  const pointAt = (i: number, r: number) => polar(i, r, categories.length);
+  const pointAt = (i: number, r: number) =>
+    polar(i, profile ? r * 0.8 : r, categories.length);
   const labelSize = profile
-    ? Math.min(width < 155 ? 19 : 23, Math.max(16, 11 / scale))
+    ? Math.min(22, Math.max(17, 12 / scale))
     : Math.max(LABEL_PX, LABEL_PX / scale);
   const scores = new Map(topics.map((topic) => [topic.name, topic.score]));
   const max = profile
@@ -117,30 +120,49 @@ function InterestRadar({
         />
       ))}
       {categories.map((name, i) => {
-        const label = pointAt(i, profile ? 1.14 : 1.2);
+        const label = pointAt(i, profile ? 1.46 : 1.2);
         const score = scores.get(name) ?? 0;
         const tone =
           name === current ? "is-current" : score < -0.05 ? "is-down" : "";
+        if (profile) {
+          const title = name === "finance" ? "MONEY" : name.toUpperCase();
+          const w = Math.ceil(title.length * labelSize * PROFILE_CHAR_EM) + 10;
+          const h = labelSize + 6;
+          // Keep the side labels outside the polygon, with room for COOKING.
+          const side = i === 2 || i === 6;
+          const offset = side ? SIZE / 2 + SIDE - w / 2 : i % 2 ? 115 : 0;
+          const x = CENTER + (label.x < CENTER ? -offset : offset);
+          return (
+            <g
+              key={name}
+              className={`radar-tag ${tone}`}
+              transform={`translate(${x} ${label.y})`}
+              data-link={`topic:${name}`}
+            >
+              <rect x={-w / 2} y={-h / 2} width={w} height={h} />
+              <text
+                style={{ fontSize: labelSize }}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                y={1}
+              >
+                {title}
+              </text>
+            </g>
+          );
+        }
         return (
           <text
             key={name}
             className={`radar-label ${tone}`}
             style={{ fontSize: labelSize }}
-            x={
-              profile && i % 2 !== 0
-                ? CENTER + (label.x - CENTER) * 1.4
-                : label.x
-            }
+            x={label.x}
             y={label.y}
-            textAnchor={profile && i % 2 !== 0 ? "middle" : anchor(label.x)}
+            textAnchor={anchor(label.x)}
             dominantBaseline="middle"
             data-link={`topic:${name}`}
           >
-            {profile
-              ? name === "finance"
-                ? "MONEY"
-                : name.toUpperCase()
-              : name}
+            {name}
           </text>
         );
       })}

@@ -20,7 +20,7 @@
   -webkit-text-stroke: 4px var(--scan-ink);
   paint-order: stroke fill;
   text-shadow: 0 3px 0 var(--scan-ink);
-  animation: signal-float 1800ms ease-in-out both;
+  animation: signal-float 2700ms ease-in-out both;
   transition: translate 150ms ease-out;
 }
 
@@ -46,7 +46,7 @@
     opacity: 1;
   }
   26%,
-  64% {
+  75% {
     transform: none;
     opacity: 1;
   }

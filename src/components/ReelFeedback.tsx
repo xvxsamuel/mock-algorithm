@@ -19,11 +19,11 @@ function targeting(bid: Bid): string {
     );
   if (bid.premium > 0) reasons.push(extra[bid.advertiser.extra.weakness]);
   return reasons.length
-    ? `Your ${reasons.join(" and ")} raised the bid.`
-    : "The base bid won without any targeting premium.";
+    ? `Bid raised by ${reasons.join(" and ")}.`
+    : "The base bid won. No targeting bonus.";
 }
 
-/** A receipt for a reel that has already left the screen. */
+/** A feed decision or an active rabbit-hole test. */
 function ReelFeedback({ feedback }: { feedback: Feedback }) {
   if (feedback.kind === "layer") return <PushLadder descent={feedback} />;
   if (feedback.kind === "ad") {
@@ -56,10 +56,10 @@ function ReelFeedback({ feedback }: { feedback: Feedback }) {
   const experiment = feedback.title === "TEST RESULT";
   return (
     <HudWindow
-      name={experiment ? "FEED TEST" : "LAST REEL"}
+      name={experiment ? "FEED TEST" : "FEED LOG"}
       end={experiment ? "INTENSITY" : topicLabel(feedback.topic)}
       label={experiment ? "Intensity test result" : "Why you saw that reel"}
-      className="hud-reel"
+      className={experiment ? "hud-reel" : "hud-reel has-category"}
       learned
     >
       <h3>
