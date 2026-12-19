@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
+import { COMPACT_ROOM } from "./useMedia";
 import expert from "../assets/expert.bin?url";
 import {
   ARM,
@@ -56,13 +57,13 @@ export type Look = {
   pitch: number;
 };
 
-/** A push step as the TV shows it. */
-export type HutPush = {
-  /** 1 to 5. */
-  step: number;
-  title: string;
-  /** Where you started, or null on the first step. */
-  from: string | null;
+/** Project the two readings in the same camera and hand space as the phone.
+    One local pixel is one screen pixel at the resting distance. */
+export type PhoneProjection = {
+  transform: string;
+  depth: number;
+  halfWidth: number;
+  halfHeight: number;
 };
 
 /** What the storyboard wants the room to be. */
@@ -106,8 +107,7 @@ type HutInput = {
   /** A CASE FILES card on the TV, or null for the anchor. */
   caseFile: CaseFile | null;
   casePip: readonly [number, number];
-  /** The push step for the TV's headline card, or null before the push. */
-  push: HutPush | null;
+  projection: RefObject<PhoneProjection | null>;
   /** The colour of the video on screen, like "#ff8a00". */
   glow: string;
   /** The phone's screen is dark: it throws no light on your hand. */
@@ -279,6 +279,9 @@ export function useHutScene(
     let resizePending = false;
     let width = stageElement.clientWidth;
     let height = stageElement.clientHeight;
+    const stacked = window.matchMedia(COMPACT_ROOM);
+    let reach: number = ARM;
+    let angle: number = HOLD_DEG;
     // Where the panel starts, from the left of the page.
     let panelLeft = panelElement?.offsetLeft ?? width;
     // The dots on the phone's screen are as big on the page as the hut's
@@ -286,7 +289,25 @@ export function useHutScene(
     // px they are bigger too.
     const sizeDots = () => {
       if (width < 1 || height < 1) return;
-      const shown = ((PHONE.height / PHONE_PIXELS) * FOCAL * height) / 2 / ARM;
+      // Bring the whole hand closer on smaller displays. The same transform
+      // drives the WebGL rim, the thumb, and the interactive HTML screen.
+      // In portrait, centre it between the upper reading and lower profile.
+      const depth = (FOCAL * height) / 2;
+      const normal = (PHONE.height * depth) / ARM;
+      const side = clamp(width * 0.3, 144, 308) + (width > 930 ? 40 : 24);
+      const availableWidth = stacked.matches ? width - 28 : width - 2 * side;
+      const availableHeight = stacked.matches
+        ? Math.max(height - 282, height * 0.5)
+        : Math.max(normal, Math.min(height * 0.9, 660));
+      const fitted = Math.min(
+        availableHeight,
+        (availableWidth * PHONE.height) / PHONE.width,
+      );
+      reach = (PHONE.height * depth) / Math.max(1, fitted);
+      angle = stacked.matches
+        ? -HELD_AT - 0.25
+        : lerp(HOLD_DEG, -HELD_AT, smoothstep(0.7, 0.88, fitted / height));
+      const shown = fitted / PHONE_PIXELS;
       const dot = hutPixel(width, height, coarser) / shown;
       phoneElement.style.setProperty("--room-dot", `${dot.toFixed(2)}px`);
     };
@@ -476,15 +497,16 @@ export function useHutScene(
         ? 1
         : clamp((pitch - HELD_AT) / (DROPPED_AT - HELD_AT), 0, 1);
       handDrop += (wantDrop - handDrop) * ease;
-      const dip = radians(lerp(HOLD_DEG, REST_DEG, handDrop));
+      const dip = radians(lerp(angle, REST_DEG, handDrop));
+      const arm = lerp(reach, ARM, handDrop);
       // A hand is never quite still.
       const runningSeconds = (now - pausedMs) / 1000;
       const beat = calm ? 0 : runningSeconds;
       const held = multiply(
         translation([
           EYE[0] + Math.sin(beat * 0.9) * 0.2,
-          EYE[1] - ARM * Math.sin(dip) + Math.sin(beat * 1.3) * 0.3,
-          EYE[2] - ARM * Math.cos(dip),
+          EYE[1] - arm * Math.sin(dip) + Math.sin(beat * 1.3) * 0.3,
+          EYE[2] - arm * Math.cos(dip),
         ]),
         multiply(
           rotationX(-dip),
@@ -548,18 +570,26 @@ export function useHutScene(
       // WebGL agree on everything except which way is up.
       const depth = (FOCAL * height) / 2;
       const size = PHONE.height / PHONE_PIXELS;
-      const onPage: Mat4 = [
+      const pose: Mat4 = [
         translation([0, 0, depth]),
         FLIP,
         view,
         held,
         FLIP,
-        scaling(size, size, size),
       ].reduce(multiply);
+      const project = (unit: number) => {
+        const matrix = multiply(pose, scaling(unit, unit, unit));
+        return `perspective(${depth}px) matrix3d(${matrix.map((value) => value.toFixed(6)).join(",")})`;
+      };
       phoneElement.style.left = `${(50 + shift * 100).toFixed(3)}%`;
-      phoneElement.style.transform = `perspective(${depth}px) matrix3d(${onPage
-        .map((value) => value.toFixed(6))
-        .join(",")})`;
+      phoneElement.style.transform = project(size);
+      const unit = reach / depth;
+      want.projection.current = {
+        transform: project(unit),
+        depth,
+        halfWidth: PHONE.width / (2 * unit),
+        halfHeight: PHONE.height / (2 * unit),
+      };
 
       const tremorX =
         !calm && handVis.tremor > 0.02
@@ -636,9 +666,7 @@ export function useHutScene(
         caseFile: want.caseFile,
         casePip: want.casePip,
         time: beat,
-        runningSeconds,
         tv,
-        push: want.push,
         coarser,
       };
       // Never expose the bright first-person shot behind the dark menu

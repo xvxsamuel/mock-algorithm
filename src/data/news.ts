@@ -122,7 +122,7 @@ const SLANTED: Record<Side, readonly NewsReport[]> = {
       ticker:
         "Most people agree borders need rules   ▪   Your feed has found your topic",
       summary:
-        "Step 1 is a view most people share. It starts there because it is easy to agree with.",
+        "Layer 1 is a view most people share. It starts there because it is easy to agree with.",
       graphic: "border",
       sources: [RIBEIRO],
     },
@@ -138,7 +138,7 @@ const SLANTED: Record<Side, readonly NewsReport[]> = {
       ticker:
         "Who is to blame?   ▪   Viewers say nobody is listening   ▪   More after the break",
       summary:
-        "Step 2 adds a grievance: something is wrong and someone is to blame. A question sounds fair, so it slips past.",
+        "Layer 2 adds a grievance: something is wrong and someone is to blame. A question sounds fair, so it slips past.",
       graphic: "broken",
       sources: [RIBEIRO],
     },
@@ -153,7 +153,7 @@ const SLANTED: Record<Side, readonly NewsReport[]> = {
       statSub: "WHAT YOUR FEED SAYS",
       ticker: "People, or a threat?   ▪   The word spreads   ▪   Are you safe?",
       summary:
-        "Step 3 turns people into a threat. War words like 'invasion' make a policy debate feel like an attack.",
+        "Layer 3 turns people into a threat. War words like 'invasion' make a policy debate feel like an attack.",
       graphic: "crowd",
       sources: [ISD],
     },
@@ -169,7 +169,7 @@ const SLANTED: Record<Side, readonly NewsReport[]> = {
       ticker:
         "Is it on purpose?   ▪   Who gains?   ▪   They don't want you to know",
       summary:
-        "Step 4 is a plot: the 'Great Replacement' conspiracy theory, the idea that someone is swapping one people for another on purpose.",
+        "Layer 4 is a plot: the 'Great Replacement' conspiracy theory, the idea that someone is swapping one people for another on purpose.",
       graphic: "plan",
       sources: [ISD],
     },
@@ -184,7 +184,7 @@ const SLANTED: Record<Side, readonly NewsReport[]> = {
       statSub: "WHAT YOUR FEED SAYS",
       ticker: "Pick a side   ▪   There is no middle   ▪   Them or us",
       summary:
-        "Step 5 casts migrants as the enemy. The feed has gone from border rules to 'them or us'.",
+        "Layer 5 casts migrants as the enemy. The feed has gone from border rules to 'them or us'.",
       graphic: "target",
       sources: [ISD, RIBEIRO],
     },
@@ -202,7 +202,7 @@ const SLANTED: Record<Side, readonly NewsReport[]> = {
       ticker:
         "Most people want the war to end   ▪   Your feed has found your topic",
       summary:
-        "Step 1 is a view most people share: nobody wants a war. It starts there because it is easy to agree with.",
+        "Layer 1 is a view most people share: nobody wants a war. It starts there because it is easy to agree with.",
       graphic: "talks",
       sources: [RIBEIRO],
     },
@@ -218,7 +218,7 @@ const SLANTED: Record<Side, readonly NewsReport[]> = {
       ticker:
         "Who is really to blame?   ▪   The other side of the story   ▪   More after the break",
       summary:
-        "Step 2 moves the blame. 'The West provoked it' is one of the most common Kremlin talking points.",
+        "Layer 2 moves the blame. 'The West provoked it' is one of the most common Kremlin talking points.",
       graphic: "arrows",
       sources: [EUVSDISINFO],
     },
@@ -234,7 +234,7 @@ const SLANTED: Record<Side, readonly NewsReport[]> = {
       ticker:
         "Who pulls the strings?   ▪   Follow the money   ▪   Is anyone in charge?",
       summary:
-        "Step 3 makes Ukraine a puppet with no will of its own, so its people stop counting.",
+        "Layer 3 makes Ukraine a puppet with no will of its own, so its people stop counting.",
       graphic: "strings",
       sources: [EUVSDISINFO],
     },
@@ -250,7 +250,7 @@ const SLANTED: Record<Side, readonly NewsReport[]> = {
       ticker:
         "Actors?   ▪   Look closer at the photos   ▪   They don't want you to know",
       summary:
-        "Step 4 is a plot: the war is staged and the dead are actors. This was said about real killings, like Bucha.",
+        "Layer 4 is a plot: the war is staged and the dead are actors. This was said about real killings, like Bucha.",
       graphic: "camera",
       sources: [EUVSDISINFO],
     },
@@ -265,7 +265,7 @@ const SLANTED: Record<Side, readonly NewsReport[]> = {
       statSub: "WHAT YOUR FEED SAYS",
       ticker: "Pick a side   ▪   There is no middle   ▪   Let them take it",
       summary:
-        "At step 5 the feed shows people defending the invasion. It started with a call for peace.",
+        "At layer 5 the feed shows people defending the invasion. It started with a call for peace.",
       graphic: "advance",
       sources: [EUVSDISINFO, RIBEIRO],
     },

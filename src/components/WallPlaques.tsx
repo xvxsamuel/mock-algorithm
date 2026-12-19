@@ -27,12 +27,12 @@ const MARKS: Record<RoomMarkAnchor, MarkSpec> = {
   tv: {
     at: [355, 250, -600],
     size: [230, 170],
-    label: "The TV: the rabbit hole",
+    label: "The TV: the story on air and its source",
   },
   window: {
     at: [-512, 562, -905],
     size: [190, 110],
-    label: "The window: how well the feed knows you",
+    label: "The window: data points collected by the feed",
   },
   fire: {
     at: [STOVE[0] + 30, 140, STOVE[2] + 10],
@@ -107,14 +107,21 @@ const WallPlaques = forwardRef<HTMLDivElement, WallPlaquesProps>(
               tabIndex={interactive && !hiddenBody ? 0 : -1}
               style={{ width: mark.size[0], height: mark.size[1] }}
               onPointerDown={(event) => event.stopPropagation()}
-              onMouseEnter={() => {
-                if (interactive && !hiddenBody) onInspect(anchor);
+              onPointerEnter={(event) => {
+                if (event.pointerType === "mouse" && interactive && !hiddenBody)
+                  onInspect(anchor);
               }}
-              onMouseLeave={() => {
-                if (hovered === anchor) onInspect(null);
+              onPointerLeave={(event) => {
+                if (event.pointerType === "mouse" && hovered === anchor)
+                  onInspect(null);
               }}
-              onFocus={() => {
-                if (interactive && !hiddenBody) onInspect(anchor);
+              onFocus={(event) => {
+                if (
+                  event.currentTarget.matches(":focus-visible") &&
+                  interactive &&
+                  !hiddenBody
+                )
+                  onInspect(anchor);
               }}
               onBlur={() => {
                 if (hovered === anchor) onInspect(null);
@@ -122,7 +129,12 @@ const WallPlaques = forwardRef<HTMLDivElement, WallPlaquesProps>(
               onClick={(event) => {
                 event.stopPropagation();
                 if (!interactive || hiddenBody) return;
-                onInspect(active ? null : anchor);
+                // A mouse click follows hover. A tap opens the board itself.
+                const toggle =
+                  event.detail === 0 ||
+                  ("pointerType" in event.nativeEvent &&
+                    event.nativeEvent.pointerType === "touch");
+                onInspect(active && toggle ? null : anchor);
               }}
             >
               <span className="room-mark-dot" aria-hidden="true" />

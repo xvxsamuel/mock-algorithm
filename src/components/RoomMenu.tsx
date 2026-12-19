@@ -98,61 +98,63 @@ function RoomMenu({
     >
       {open && (
         <div className="room-menu-panel hud-win" ref={panel}>
-          <div className="room-menu-brand">
+          <div className="hud-stamp">
+            <span>{view === "main" ? "PAUSED" : "SETTINGS"}</span>
             <img src={eye} width={32} height={22} alt="" />
-            {view === "main" ? "PAUSED" : "SETTINGS"}
           </div>
-          {view === "main" ? (
-            <ul className="room-menu-list">
-              <li>
-                <button type="button" onClick={close}>
-                  RESUME
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => show("settings")}>
-                  SETTINGS
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={() => {
-                    show("closed");
-                    onTitle();
-                  }}
-                >
-                  RETURN TO TITLE
-                </button>
-              </li>
-            </ul>
-          ) : (
-            <RoomSettings
-              brightness={brightness}
-              onBrightness={onBrightness}
-              volume={volume}
-              onVolume={onVolume}
-              demo={demo}
-              onDemo={(enabled) => {
-                show("closed");
-                onDemo(enabled);
-              }}
-              onBack={() => show("main")}
-              inGame
-            />
-          )}
+          <div className="room-menu-content">
+            {view === "main" ? (
+              <ul className="room-menu-list">
+                <li>
+                  <button type="button" onClick={close}>
+                    RESUME
+                  </button>
+                </li>
+                <li>
+                  <button type="button" onClick={() => show("settings")}>
+                    SETTINGS
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      show("closed");
+                      onTitle();
+                    }}
+                  >
+                    RETURN TO TITLE
+                  </button>
+                </li>
+              </ul>
+            ) : (
+              <RoomSettings
+                brightness={brightness}
+                onBrightness={onBrightness}
+                volume={volume}
+                onVolume={onVolume}
+                demo={demo}
+                onDemo={(enabled) => {
+                  show("closed");
+                  onDemo(enabled);
+                }}
+                onBack={() => show("main")}
+                inGame
+              />
+            )}
+          </div>
         </div>
       )}
       <button
         type="button"
         className="room-menu-toggle"
         ref={toggle}
+        aria-label={open ? "Resume" : "Pause"}
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => (open ? close() : show("main"))}
       >
         <span className="room-menu-bars" aria-hidden="true" />
-        MENU
       </button>
     </div>
   );

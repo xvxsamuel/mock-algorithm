@@ -106,7 +106,6 @@
   align-items: center;
   gap: 10px;
   padding: 10px 12px 14px;
-  border-top: 1px solid rgb(22 24 35 / 0.12);
 }
 
 .comments-input input {

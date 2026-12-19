@@ -15,7 +15,6 @@ import {
   type Run,
 } from "../algorithm/story";
 import { CATEGORY_COLORS } from "../data/categories";
-import { LADDERS } from "../data/politics";
 import { PORTRAITS } from "../data/portraits";
 import {
   gainOf,
@@ -25,7 +24,11 @@ import {
   unlockSound,
 } from "../hooks/sound";
 import { useFeed } from "../hooks/useFeed";
-import { useHutScene, type Look } from "../hooks/useHutScene";
+import {
+  useHutScene,
+  type Look,
+  type PhoneProjection,
+} from "../hooks/useHutScene";
 import { useMediaLibrary } from "../hooks/useMediaLibrary";
 import { usePortraitPreview } from "../hooks/usePortrait";
 import {
@@ -42,14 +45,14 @@ import LoadingScreen from "./LoadingScreen";
 import MirrorEnd from "./MirrorEnd";
 import PhoneFeed from "./PhoneFeed";
 import PhoneRecap, { type RecapShown } from "./PhoneRecap";
-import PushLadder from "./PushLadder";
+import ReelFeedback from "./ReelFeedback";
+import { useReelFeedback } from "../hooks/useReelFeedback";
+import ScanTag from "./ScanTag";
 import ReflectionFace from "./ReflectionFace";
 import RoomMenu from "./RoomMenu";
 import ScanLayer from "./ScanLayer";
 import ScanProfile from "./ScanProfile";
-import ScanStatus from "./ScanStatus";
 import SignalTicks from "./SignalTicks";
-import UpNext from "./UpNext";
 import WallPlaques from "./WallPlaques";
 import "./RoomScene.css";
 import "./Scan.css";
@@ -69,9 +72,8 @@ const LEAD_MS = 14_000;
 const MAX_LEADS = 3;
 /** How long the marker highlights a change in the room. */
 const STIR_MS = 1600;
-/** When your file, then the signal ticks, join the HUD after tracking starts. */
+/** When your profile joins the HUD after tracking starts. */
 const HUD_FILE_MS = 2000;
-const HUD_TICKS_MS = 4500;
 
 /** The phone is laid out at this size; the hut shrinks it into your hand. */
 const PHONE_WIDTH = (PHONE_PIXELS * PHONE.width) / PHONE.height;
@@ -195,7 +197,8 @@ function RoomScene() {
   const [volume, setVolumeShown] = useState(getVolume);
   // The same pause covers the menu and leaving the browser.
   const [menuOpen, setMenuOpen] = useState(false);
-  const [readingAd, setReadingAd] = useState(false);
+  const reading = useReelFeedback(feed);
+  const feedback = reading?.feedback;
   const drag = useRef<{
     id: number;
     startX: number;
@@ -223,8 +226,9 @@ function RoomScene() {
     feed,
     run,
     !entered,
-    hoverPauseActive || readingAd,
+    hoverPauseActive,
     menuOpen,
+    !!feedback,
   );
   useStorySound(story, {
     entered,
@@ -331,17 +335,7 @@ function RoomScene() {
     };
   }, [kiosk, feed.ended, menuOpen, handleRestart]);
 
-  // The push step, for the TV: its headline, and where you started.
-  const pushed = story.profile.push;
-  const rungs = pushed === null ? null : LADDERS[pushed.side].rungs;
-  const pushOnTv =
-    pushed === null || rungs === null || pushed.level < 0
-      ? null
-      : {
-          step: pushed.level + 1,
-          title: rungs[pushed.level].title,
-          from: pushed.level > 0 ? rungs[0].title : null,
-        };
+  const projection = useRef<PhoneProjection | null>(null);
   const caseNumber = room.caseIndex === null ? 0 : room.caseIndex + 1;
   const { report } = story;
 
@@ -360,7 +354,7 @@ function RoomScene() {
       room: { ...room, ended: feed.ended },
       sessionBridge: room.sessionBridge,
       caseFile: room.caseFile,
-      push: pushOnTv,
+      projection,
       casePip: [caseNumber, room.caseCount],
       // At the end the screen is dark until you swipe; then it is lit again,
       // in the colour of the card on it.
@@ -442,25 +436,13 @@ function RoomScene() {
         }
       : feed.telemetry.persona,
   };
-  // Nothing on screen until it starts watching you; the profile comes
-  // first, and how it picks the next video once it has learned something.
   const watching = story.tagsFired > 0;
-  // Ordinary picks are what you came for and need no window. Only a pick
-  // made for someone else's reasons gets one: an ad, or a rescue clip
-  // thrown in because you looked ready to leave.
-  const rail =
-    story.rail !== null &&
-    (story.rail.source === "ad" || story.rail.source === "rescue")
-      ? story.rail
-      : null;
+  const note = story.showing.at(0);
   const activeProbe =
     hoveredAnchor !== null ? story.probes[hoveredAnchor] : null;
   const trackingAt = story.fired.tracking?.at;
-  // The HUD arrives in order once it starts watching you: the stage strip,
-  // then your file after the boot sweep, then the live signal ticks.
   const sinceTracking = trackingAt === undefined ? -1 : story.now - trackingAt;
   const showFile = sinceTracking >= HUD_FILE_MS;
-  const showTicks = sinceTracking >= HUD_TICKS_MS;
 
   // After the first reading, point out that the room can be inspected.
   const boardOn = feed.ended ? null : (story.showing.at(0)?.anchor ?? null);
@@ -480,6 +462,7 @@ function RoomScene() {
     });
   }
   const lead =
+    !feedback &&
     cue.lead !== null &&
     !hasInspectedOnce &&
     !feed.ended &&
@@ -568,7 +551,6 @@ function RoomScene() {
                 paused={menuOpen}
                 duckAudio={hoveredAnchor !== null}
                 onInteract={handlePhoneInteract}
-                onInspectAd={setReadingAd}
                 onScrolled={(videosScrolled) => {
                   scrolled.current = videosScrolled;
                   feedAt.current = videosScrolled;
@@ -655,63 +637,23 @@ function RoomScene() {
       {entered && !feed.ended && (
         <ScanLayer
           paused={menuOpen}
-          tags={story.showing}
+          projection={projection}
           probe={activeProbe}
           lead={lead}
           awake={hasInspectedOnce ? ROOM_MARK_ANCHORS : NOTHING}
           stirring={stirring}
-          above={
-            watching
-              ? [
-                  {
-                    // A new one for each stage: it shows when the stage
-                    // changes and then gets out of the way.
-                    key: `status ${story.profile.stage}`,
-                    node: <ScanStatus profile={story.profile} />,
-                  },
-                ]
-              : []
-          }
-          bottomLeft={[
-            ...(showFile
-              ? [
-                  {
-                    key: "profile",
-                    node: <ScanProfile profile={story.profile} />,
-                  },
-                ]
-              : []),
-            ...(rail && showFile
-              ? [
-                  {
-                    key: "rail",
-                    node: <UpNext rail={rail} />,
-                  },
-                ]
-              : []),
-          ]}
-          bottomRight={
-            // Once it picks your side, the rabbit hole stays on screen.
-            story.profile.push
-              ? [
-                  {
-                    key: "push",
-                    node: <PushLadder profile={story.profile} />,
-                  },
-                ]
-              : []
-          }
-          below={
-            showTicks
-              ? [
-                  {
-                    key: "ticks",
-                    node: <SignalTicks feed={feed} now={story.now} />,
-                  },
-                ]
-              : []
+          profile={showFile && <ScanProfile profile={story.profile} />}
+          feedback={
+            feedback ? (
+              <ReelFeedback key={reading.until} feedback={feedback} />
+            ) : note ? (
+              <ScanTag key={note.key} tag={note} />
+            ) : null
           }
         />
+      )}
+      {entered && !feed.ended && (
+        <SignalTicks key={sessionId} feed={feed} now={story.now} />
       )}
 
       {/* The hand says it without words; this says it to a screen reader. */}

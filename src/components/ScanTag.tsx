@@ -46,19 +46,17 @@ const ScanTag = forwardRef<HTMLDivElement, ScanTagProps>(function ScanTag(
       role="status"
       aria-label={`${tag.name}: ${tag.value}`}
     >
+      <p className="hud-stamp">
+        <span>{tag.name}</span>
+        {tag.endPlate && <small>{tag.endPlate}</small>}
+      </p>
       <div className="scan-head">
         {tag.icon && (
           <span className="scan-icon">
             <PixelIcon name={tag.icon} size={32} />
           </span>
         )}
-        <div className="scan-said">
-          <p className="hud-stamp">
-            <span>{tag.name}</span>
-            {tag.endPlate && <small>{tag.endPlate}</small>}
-          </p>
-          <strong className="scan-value">{tag.value}</strong>
-        </div>
+        <strong className="scan-value">{tag.value}</strong>
       </div>
       {tag.meter !== undefined && <Meter value={tag.meter} red={red} />}
       {tag.chart && <SlotChart chart={tag.chart} />}
