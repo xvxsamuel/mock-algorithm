@@ -41,7 +41,7 @@ import {
 import { buildLabel } from "../scene/anchors";
 import { leafletColor } from "../scene/hut";
 import { blendedHandVisuals, cabinForeshadowOf } from "../scene/personaStyle";
-import { localClockSeconds, stoveLight } from "../scene/time";
+import { endingLight, localClockSeconds, stoveLight } from "../scene/time";
 import { TITLE_STILL, titleOpening } from "../scene/title";
 import type { PortraitRenderer } from "../scene/portrait";
 import type { PersonaId } from "../algorithm/reflection";
@@ -332,6 +332,7 @@ export function useHutScene(
     let darkness = latest.current.room.darkness;
     let pressure = latest.current.room.pressure;
     let endingSeconds = 0;
+    let recapLight = 0;
     let portraitSeconds = 0;
     let lastPortrait: PortraitRenderer | null = null;
     let sunriseSeconds = 0;
@@ -467,14 +468,20 @@ export function useHutScene(
       pressure += (room.pressure - pressure) * driftEase;
       if (want.title) sunriseSeconds = 0;
       else sunriseSeconds += elapsed;
-      // The window goes dark first, then the stove, then the TV dips as
-      // the reflection takes over. The TV returns for the case reports.
       endingSeconds = room.ended ? (calm ? 4 : endingSeconds + interval) : 0;
-      const windowFade = smoothstep(0, 0.9, endingSeconds);
-      const stoveFade = smoothstep(0.35, 1.25, endingSeconds);
-      const tvDip =
-        smoothstep(0.85, 1.65, endingSeconds) *
-        (1 - smoothstep(2.4, 3.8, endingSeconds));
+      recapLight = room.ended
+        ? lerp(
+            recapLight,
+            want.screenOff ? 0 : 1,
+            calm ? 1 : 1 - Math.exp(-interval * 5),
+          )
+        : 0;
+      const { sunset, dayHour, stove, tvBrightness } = endingLight(
+        darkness,
+        room.darkness,
+        endingSeconds,
+        recapLight,
+      );
       door +=
         (room.doorStep - door) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.35));
       // Slow on purpose: the TV creeps in over a few seconds, never jumps.
@@ -495,13 +502,11 @@ export function useHutScene(
       const baseDecay = pressure ** 1.6;
       const decay = clamp(baseDecay * foreshadow.decayScale, 0, 1);
       burn += (room.fire - burn) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.3));
-      const fire =
-        stoveLight(burn, darkness, foreshadow.fireScale) * (1 - stoveFade);
+      const fire = stoveLight(burn, sunset, foreshadow.fireScale) * stove;
       const turned =
         smoothstep(0.3, 0.95, room.arcProgress) *
         smoothstep(0.24, 0.82, pressure);
       const handVis = blendedHandVisuals(room.persona, turned);
-      const dayHour = lerp(15, 23.92, darkness) + 1.58 * windowFade;
 
       // Look up or switch to the TV and your hand drops, out of the way.
       const wantDrop = want.lowerHand
@@ -641,7 +646,7 @@ export function useHutScene(
       } else {
         screenGlow = want.screenOff
           ? [0, 0, 0]
-          : scale(glow, foreshadow.glowScale);
+          : scale(glow, room.ended ? 0.25 * recapLight : foreshadow.glowScale);
       }
 
       const picture: HutFrame = {
@@ -668,8 +673,8 @@ export function useHutScene(
         hand: { turned, persona: room.persona, press, tip: tipWithTremor },
         dayHour,
         sunriseSeconds: calm ? 5 : sunriseSeconds,
-        sunset: darkness,
-        tvBrightness: 1 - 0.72 * tvDip,
+        sunset,
+        tvBrightness,
         report: want.report,
         glow: screenGlow,
         phoneMode: want.screenOff ? "glass" : room.ended ? "recap" : "feed",

@@ -829,7 +829,7 @@ function createRendererHandle(
       lastFrameTime < 0 ? 0 : clamp(frame.time - lastFrameTime, 0, 0.1);
     lastFrameTime = frame.time;
     const moodEase = dt === 0 ? 1 : 1 - Math.exp(-dt * 0.9);
-    const wantTvLight = tvLightFor(report, decay, light.night);
+    const wantTvLight = tvLightFor(report, light.night);
     currentTvLight =
       currentTvLight === null
         ? wantTvLight
@@ -875,7 +875,10 @@ function createRendererHandle(
     const phoneAt = transformPoint(phone, [0, 0, 0]);
     const phoneFacing = normalize(transformDirection(phone, [0, 0, 1]));
     const glow = title ? frame.glow : scale(frame.glow, GLOW);
-    const gloom = smoothstep(0.2, 1, decay) * (0.35 + 0.65 * light.night);
+    // Lighting follows the time of day. Decay only changes the room and
+    // the distress on the image, so a quiet run still ends in darkness.
+    const dusk = title ? 0 : smoothstep(0.48, 1, frame.sunset);
+    const gloom = 0.3 * dusk;
     // The fire burns down as the hut goes. Its light only breathes, slowly:
     // no flicker across the walls.
     const flame = title ? 0.06 : clamp(frame.fire, 0, 1);
@@ -1018,22 +1021,21 @@ function createRendererHandle(
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, target.texture);
     const gone = smoothstep(0.15, 1, decay);
-    const mono =
-      smoothstep(0.08, 1, frame.sunset) * 0.21 +
-      smoothstep(0.3, 1, decay) * 0.09;
+    const mono = smoothstep(0.08, 1, frame.sunset) * 0.21 + 0.04 * dusk;
     const tick = Math.floor(frame.time * 5) % 1000;
     inkInputs.int("uScene", 0);
     // More steps in dim light keep the falloff smooth without a veil of dots.
-    inkInputs.number("uLevels", lerp(18, 30, gone));
-    inkInputs.number("uSpread", title ? 0.8 : lerp(0.4, 0.14, gone));
+    inkInputs.number("uLevels", lerp(18, 30, dusk));
+    inkInputs.number("uSpread", title ? 0.8 : lerp(0.4, 0.14, dusk));
     inkInputs.number("uMono", mono);
     inkInputs.vector("uInk", INK);
     inkInputs.vector("uPaper", PAPER);
-    inkInputs.number("uVignette", title ? 0.92 : lerp(0.44, 0.52, gone));
+    inkInputs.number("uVignette", title ? 0.92 : lerp(0.44, 0.52, dusk));
+    inkInputs.number("uDusk", dusk);
     inkInputs.number("uGrime", gone);
     inkInputs.number("uGrain", 0.04 * gone);
     inkInputs.number("uLift", 2 * frame.gamma);
-    inkInputs.number("uBloom", title ? 0.8 : lerp(0.48, 0.42, gone));
+    inkInputs.number("uBloom", title ? 0.8 : lerp(0.48, 0.42, dusk));
     inkInputs.number("uSeverity", currentSeverity);
     inkInputs.number("uNight", light.night);
     gl.bindVertexArray(nothing);

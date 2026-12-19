@@ -1555,6 +1555,7 @@ uniform float uGrime;
 uniform float uGrain;
 // Below 2, dark shades come out a little lighter than they went in.
 uniform float uLift;
+uniform float uDusk;
 // How much light the bright things bleed around them.
 uniform float uBloom;
 // Dynamic mood inputs driven by news bleakness and time of day.
@@ -1757,8 +1758,8 @@ void main() {
   float value = luma(color);
   // Let unlit surfaces merge into black before quantizing. Keep the
   // coloured ink from raising the floor as the picture desaturates.
-  color = mix(color, mix(uInk * (1.0 - uGrime), uPaper, value), uMono);
-  color = max(color - 0.012 * uGrime, vec3(0.0));
+  color = mix(color, mix(uInk * (1.0 - 0.32 * uDusk), uPaper, value), uMono);
+  color = max(color - 0.0025 * uDusk, vec3(0.0));
 
   // Tonal-adaptive ordered dithering: crisp highlights, smooth stepped
   // midtones, and grit mainly inside the shadows.
