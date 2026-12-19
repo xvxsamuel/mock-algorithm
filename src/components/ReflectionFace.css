@@ -7,14 +7,14 @@
   background: #030303;
   border-radius: 44px;
   overflow: hidden;
-  animation: reflection-die 900ms steps(6) both;
+  animation: reflection-die 400ms ease-out both;
 }
 
 @keyframes reflection-die {
   from {
-    background: #fff;
+    background: #383329;
   }
-  20% {
+  100% {
     background: #030303;
   }
 }
@@ -23,7 +23,7 @@
   width: 100%;
   height: 100%;
   image-rendering: pixelated;
-  animation: reflection-surface 2.4s steps(12) 0.9s both;
+  animation: reflection-surface 1.5s ease-in-out 0.75s both;
 }
 
 .reflection svg {
@@ -31,7 +31,7 @@
   bottom: 0;
   width: 92%;
   opacity: 0.62;
-  animation: reflection-surface 2.4s steps(8) 0.9s both;
+  animation: reflection-surface 2.15s ease-in-out 0.9s both;
 }
 
 @keyframes reflection-surface {

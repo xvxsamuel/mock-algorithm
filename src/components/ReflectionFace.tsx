@@ -471,8 +471,8 @@ function ReflectionFace({
       <div className="reflection" data-persona={portrait.id}>
         <canvas
           ref={canvas}
-          width={162}
-          height={351}
+          width={216}
+          height={468}
           role="img"
           aria-label={portrait.name}
         />

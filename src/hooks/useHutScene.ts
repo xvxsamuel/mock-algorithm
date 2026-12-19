@@ -69,6 +69,7 @@ export type PhoneProjection = {
 /** What the storyboard wants the room to be. */
 export type HutRoom = {
   darkness: number;
+  pressure: number;
   /** Normalized hybrid arc progress (0..1), driving hand/body morph and daylight. */
   arcProgress: number;
   /** Emerging or final persona (null below arcProgress 0.30). */
@@ -329,7 +330,10 @@ export function useHutScene(
     let shift: number | null = null;
     /** How dark the room is, eased so it never jumps. */
     let darkness = latest.current.room.darkness;
-    let progress = latest.current.room.arcProgress;
+    let pressure = latest.current.room.pressure;
+    let endingSeconds = 0;
+    let portraitSeconds = 0;
+    let lastPortrait: PortraitRenderer | null = null;
     let sunriseSeconds = 0;
     let door = latest.current.room.doorStep;
     /** How high the stove burns, eased: a fire dies down and picks up
@@ -460,12 +464,17 @@ export function useHutScene(
         ? 1
         : 1 - Math.exp(-(room.ended ? interval * 1.6 : elapsed * 0.25));
       darkness += (room.darkness - darkness) * driftEase;
-      // The sun follows time and pulls, even when the outcome gets gentler.
-      const target = room.ended ? 1 : room.arcProgress;
+      pressure += (room.pressure - pressure) * driftEase;
       if (want.title) sunriseSeconds = 0;
       else sunriseSeconds += elapsed;
-      progress = target < progress ? target : lerp(progress, target, driftEase);
-      const sunset = smoothstep(0, 1, progress);
+      // The window goes dark first, then the stove, then the TV dips as
+      // the reflection takes over. The TV returns for the case reports.
+      endingSeconds = room.ended ? (calm ? 4 : endingSeconds + interval) : 0;
+      const windowFade = smoothstep(0, 0.9, endingSeconds);
+      const stoveFade = smoothstep(0.35, 1.25, endingSeconds);
+      const tvDip =
+        smoothstep(0.85, 1.65, endingSeconds) *
+        (1 - smoothstep(2.4, 3.8, endingSeconds));
       door +=
         (room.doorStep - door) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.35));
       // Slow on purpose: the TV creeps in over a few seconds, never jumps.
@@ -483,15 +492,16 @@ export function useHutScene(
           BEAM_SWING_MAX,
         );
       }
-      const baseDecay = darkness ** 1.6;
+      const baseDecay = pressure ** 1.6;
       const decay = clamp(baseDecay * foreshadow.decayScale, 0, 1);
       burn += (room.fire - burn) * (calm ? 1 : 1 - Math.exp(-elapsed * 0.3));
-      const fire = stoveLight(burn, darkness, foreshadow.fireScale);
+      const fire =
+        stoveLight(burn, darkness, foreshadow.fireScale) * (1 - stoveFade);
       const turned =
         smoothstep(0.3, 0.95, room.arcProgress) *
-        smoothstep(0.24, 0.82, darkness);
+        smoothstep(0.24, 0.82, pressure);
       const handVis = blendedHandVisuals(room.persona, turned);
-      const dayHour = lerp(15, 23.92, darkness);
+      const dayHour = lerp(15, 23.92, darkness) + 1.58 * windowFade;
 
       // Look up or switch to the TV and your hand drops, out of the way.
       const wantDrop = want.lowerHand
@@ -658,7 +668,8 @@ export function useHutScene(
         hand: { turned, persona: room.persona, press, tip: tipWithTremor },
         dayHour,
         sunriseSeconds: calm ? 5 : sunriseSeconds,
-        sunset,
+        sunset: darkness,
+        tvBrightness: 1 - 0.72 * tvDip,
         report: want.report,
         glow: screenGlow,
         phoneMode: want.screenOff ? "glass" : room.ended ? "recap" : "feed",
@@ -674,7 +685,23 @@ export function useHutScene(
       // while the head is still on its way from the server.
       canvasElement.style.visibility = want.title && !head ? "hidden" : "";
       renderer?.draw(picture);
-      portrait.current?.draw(beat, dayHour, fire);
+      // Start the reveal only once the mesh has loaded. A slow connection
+      // must not skip straight to a fully lit face.
+      if (lastPortrait !== portrait.current) {
+        lastPortrait = portrait.current;
+        portraitSeconds = 0;
+      }
+      if (lastPortrait) {
+        portraitSeconds += interval;
+        const light = calm
+          ? 1
+          : smoothstep(
+              0,
+              2.45,
+              Math.min(endingSeconds - 0.65, portraitSeconds),
+            );
+        lastPortrait.draw(beat, dayHour, fire, light);
+      }
 
       // The scan tags' marks on things in the room: put where the
       // hut has them, at the size they are at that distance.

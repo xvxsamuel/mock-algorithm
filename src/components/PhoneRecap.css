@@ -63,11 +63,11 @@
   color: var(--scan-text);
   font-size: 16px;
   letter-spacing: 0.2em;
-  animation: recap-show 500ms steps(4) 3600ms both;
+  animation: recap-show 550ms ease-out 3500ms both;
 }
 
 .recap-hint svg {
-  animation: recap-bob 900ms steps(3) infinite;
+  animation: recap-bob 1200ms ease-in-out infinite;
 }
 
 @keyframes recap-show {
@@ -174,6 +174,13 @@
 
 .is-match .recap-headline {
   margin-top: auto;
+}
+
+.is-match .recap-line {
+  color: var(--recap-paper);
+  font-size: 22px;
+  line-height: 1.25;
+  text-wrap: balance;
 }
 
 .is-match .recap-big {
