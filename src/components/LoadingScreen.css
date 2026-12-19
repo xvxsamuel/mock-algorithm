@@ -25,10 +25,6 @@
 .loading:not(.is-loaded) .loading-emblem .loading-eye {
   width: clamp(66px, 10vw, 104px);
 }
-.loading:not(.is-loaded) .loading-actions {
-  margin: 0;
-  min-height: 0;
-}
 .loading:not(.is-loaded) .loading-title,
 .loading.is-loaded:not(.has-menu) .loading-mast {
   display: none;
@@ -45,16 +41,17 @@
 }
 .loading-mast {
   position: absolute;
-  top: 48%;
-  left: 27%;
-  width: min(42vw, 76dvh, 780px);
+  top: 51%;
+  /* Like titleShot, stop spreading the two sides apart beyond 2:1. */
+  left: max(25%, 50% - 50dvh);
+  width: min(40vw, 76dvh, 780px);
   transform: translate(-50%, -50%);
   display: grid;
   justify-items: center;
-  gap: clamp(10px, 2.4dvh, 28px);
+  gap: clamp(10px, 2.6dvh, 28px);
 }
 .loading-emblem {
-  width: min(85%, 39dvh);
+  width: min(85%, 40dvh);
   display: grid;
   place-items: center;
 }
@@ -78,10 +75,7 @@
   height: auto;
 }
 .loading-actions {
-  margin-top: clamp(4px, 1.4dvh, 24px);
-  min-height: clamp(110px, 17dvh, 185px);
   display: grid;
-  align-content: start;
   justify-items: center;
   width: 100%;
 }
@@ -89,7 +83,7 @@
   --choice-height: 2.1em;
   position: relative;
   display: grid;
-  font-size: clamp(23px, min(2.4vw, 4dvh), 46px);
+  font-size: clamp(23px, min(3vw, 4dvh), 46px);
 }
 .loading-actions nav button {
   height: var(--choice-height);
@@ -197,11 +191,7 @@
     top: 72%;
     left: 50%;
     width: min(82vw, 52dvh);
-    gap: 1.6dvh;
-  }
-  .loading-actions {
-    margin-top: 1.4dvh;
-    min-height: 110px;
+    gap: 3dvh;
   }
   .loading-emblem {
     width: min(85%, 26.5dvh);
@@ -218,11 +208,12 @@
     gap: 7px;
   }
 }
-@media (max-height: 520px) {
-  .loading-actions {
-    min-height: 75px;
-    margin-top: 3px;
+@media (max-aspect-ratio: 1/1) and (max-height: 640px) {
+  .loading-mast:has(.room-menu-settings) .loading-emblem {
+    width: 16dvh;
   }
+}
+@media (max-height: 520px) {
   .loading-actions nav {
     font-size: 20px;
   }

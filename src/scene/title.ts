@@ -157,15 +157,18 @@ export function titleShot(width: number, height: number) {
     -dot(back, eye),
     1,
   ];
-  const portrait = width <= height;
+  const aspect = width / height;
+  const portrait = aspect <= 1;
   return {
     eye,
     // Keep the lit screen in view as the player faces the menu on the left.
     view: portrait ? view : multiply(scaling(-1, 1, 1), view),
-    shift: portrait ? 0 : 0.215,
-    lift: portrait ? 0.405 : 0,
+    // Give the narrower face a little more distance from centre than the logo.
+    shift: portrait ? 0 : Math.min(0.26, 0.52 / aspect),
+    // Frame the lit face opposite the eye and the phone beside the choices.
+    lift: portrait ? 0.37 : -0.25,
     focal: portrait
-      ? Math.min(1.09, (width / height) * 2.35)
-      : Math.min(1.81, (width / height) * 1.48),
+      ? Math.min(1.09, aspect * 2.35)
+      : Math.min(1.92, aspect * 1.42),
   };
 }
