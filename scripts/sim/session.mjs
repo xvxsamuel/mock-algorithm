@@ -45,7 +45,7 @@ export function playSession({
         waiting,
         hovering,
         false,
-        !!reading,
+        app.useReelFeedback.coverOf(reading?.feedback),
       );
       return { feed, story, reading };
     });
@@ -81,10 +81,12 @@ export function playSession({
           anchor: fired.tag.anchor,
         };
       }
-      const feedback = out.reading?.feedback;
       const note = story.showing[0];
+      const live =
+        app.useReelFeedback.coverOf(out.reading?.feedback) === "live";
+      const feedback = live && note ? null : out.reading?.feedback;
       const key = feedback?.kind ?? note?.key ?? null;
-      const until = out.reading?.until;
+      const until = feedback ? out.reading.until : undefined;
       if (key !== (openTag?.key ?? null) || until !== openTag?.expires) {
         if (openTag !== null) openTag.until = world.now() - START_AT;
         openTag =
@@ -93,6 +95,8 @@ export function playSession({
             : {
                 key,
                 expires: until,
+                /** Fills while the reel plays and leaves with it. */
+                live: live && !note,
                 clock: feed.sessionMs,
                 title:
                   feedback?.kind === "reel"
@@ -278,6 +282,13 @@ export function playSession({
         arc: round(feed.arcProgress),
         ended: feed.ended,
         mirror: telemetry.persona.id,
+        // What the reflection was scored from, to compare scorings offline.
+        reflection: {
+          scores: Object.fromEntries(
+            Object.entries(telemetry.scores).map(([id, s]) => [id, round(s)]),
+          ),
+          metrics: telemetry.metrics,
+        },
         side: feed.polSide,
         pushHeld: telemetry.metrics.p_held,
         lead: telemetry.story,

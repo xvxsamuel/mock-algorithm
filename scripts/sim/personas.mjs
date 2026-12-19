@@ -27,6 +27,8 @@ export const PERSONA_DEFAULTS = {
   comment: 0.04,
   notInterested: 0.02,
   ads: 0.15, // patience with ads
+  adTap: 0, // chance of liking an ad they stayed on
+  replay: 0, // chance of watching a clip they finished again
   politics: { lean: null, interest: 0.1, depth: 0 },
   room: 0.08, // chance per reel of stopping to look at a room object
   langs: ["en"],
@@ -334,8 +336,72 @@ export const EDGE_CASES = [
   }),
 ];
 
+/**
+ * One ordinary visitor with the same tastes, scrolling in seven different
+ * ways. Not in the scored roster: they show which ending a habit earns.
+ *   node scripts/sim/run.mjs --label habits --personas habits --seeds 10
+ */
+const ORDINARY = {
+  topics: {
+    comedy: 0.7,
+    animals: 0.6,
+    cooking: 0.55,
+    fitness: 0.5,
+    beauty: 0.5,
+    gaming: 0.45,
+  },
+  moods: { funny: 0.1, cute: 0.1 },
+  politics: { lean: "left", interest: 0.35, depth: 1 },
+};
+
+export const HABITS = [
+  P("sticks", "Keeps to what they like and skips the rest", {
+    ...ORDINARY,
+  }),
+  P("lets-play", "Lets every video run and never taps", {
+    ...ORDINARY,
+    pace: "passive",
+    patience: 0.95,
+    like: 0,
+    save: 0,
+    share: 0,
+    follow: 0,
+    comment: 0,
+    notInterested: 0,
+  }),
+  P("flicks", "Swipes most videos away within a second or two", {
+    ...ORDINARY,
+    pace: "grazer",
+    patience: 0.2,
+  }),
+  P("replays", "Watches the best ones again and hurries to the next", {
+    ...ORDINARY,
+    pace: "grazer",
+    replay: 0.5,
+  }),
+  P("dismisses", "Taps Not interested and skips the political clips", {
+    ...ORDINARY,
+    notInterested: 0.6,
+    politics: { lean: null, interest: 0, depth: 0 },
+  }),
+  P("shops", "Stays for the adverts and likes or saves what is for sale", {
+    ...ORDINARY,
+    ads: 0.7,
+    adTap: 0.4,
+    like: 0.35,
+    save: 0.2,
+  }),
+  P("argues", "Opens the comments and keeps watching the political clips", {
+    ...ORDINARY,
+    comment: 0.35,
+    politics: { lean: "left", interest: 0.75, depth: 3 },
+  }),
+];
+
 export function personaById(id) {
-  const found = [...PERSONAS, ...EDGE_CASES].find((p) => p.id === id);
+  const found = [...PERSONAS, ...EDGE_CASES, ...HABITS].find(
+    (p) => p.id === id,
+  );
   if (found === undefined) throw new Error(`no persona "${id}"`);
   return found;
 }

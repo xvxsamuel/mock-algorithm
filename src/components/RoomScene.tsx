@@ -49,7 +49,7 @@ import MirrorEnd from "./MirrorEnd";
 import PhoneFeed from "./PhoneFeed";
 import PhoneRecap, { type RecapShown } from "./PhoneRecap";
 import ReelFeedback from "./ReelFeedback";
-import { useReelFeedback } from "../hooks/useReelFeedback";
+import { coverOf, useReelFeedback } from "../hooks/useReelFeedback";
 import ScanTag from "./ScanTag";
 import ReflectionFace from "./ReflectionFace";
 import RoomMenu from "./RoomMenu";
@@ -218,7 +218,7 @@ function RoomScene() {
   const calibrating = brightness === null && !ScreenshotMenu;
   const [volume, setVolumeShown] = useState(getVolume);
   const reading = useReelFeedback(feed);
-  const feedback = reading?.feedback;
+  const cover = coverOf(reading?.feedback);
   const drag = useRef<{
     id: number;
     startX: number;
@@ -254,7 +254,7 @@ function RoomScene() {
       sources ||
       sheetOpen ||
       (hoveredAnchor === "tv" && (feed.ended || hoverPauseActive)),
-    !!feedback,
+    cover,
   );
   useStorySound(story, {
     entered,
@@ -457,6 +457,7 @@ function RoomScene() {
   };
   const watching = story.tagsFired > 0;
   const note = story.showing.at(0);
+  const feedback = cover === "live" && note ? null : reading?.feedback;
   const activeProbe = inspection
     ? { ...story.probes[inspection.anchor], ...inspection }
     : null;
@@ -673,7 +674,7 @@ function RoomScene() {
                 key={
                   feedback.kind === "layer"
                     ? `${feedback.topic}-${feedback.layer}-${feedback.state}`
-                    : reading.until
+                    : reading?.until
                 }
                 feedback={feedback}
               />
