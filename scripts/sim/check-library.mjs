@@ -8,9 +8,111 @@ const { app, close } = await loadApp();
 const { parseLibrary, dressed } = app.library;
 const parse = (clips) => parseLibrary({ clips }, "media/");
 
-// Inspecting the auction should never teach the feed that the viewer
-// stayed on the commercial while reading its explanation.
-function checkAdPause(run, library) {
+// Exercise the room's actual feedback hook without needing a video library.
+function checkReelFeedback() {
+  const feed = {
+    history: [],
+    sessionMs: 0,
+    previousItem: {},
+    telemetry: { exp1: { decision: null } },
+  };
+  const player = mount(
+    () => app.useReelFeedback.useReelFeedback(feed)?.feedback,
+  );
+  const refresh = () => {
+    const history = feed.history.map(({ impression }) => impression);
+    const all = [...history, feed.current];
+    feed.confirmedLayer = app.rabbitHole.rabbitHoleOf(history).confirmed;
+    feed.telemetry.rabbitHole = app.rabbitHole.rabbitHoleOf(all);
+    feed.telemetry.storylines = app.storyline.storylinesOf(all);
+    player.touch();
+    return player.flush();
+  };
+  const play = (tier, source = "interest", variant, revisit = false) => {
+    if (feed.current) {
+      feed.history.push({
+        impression: { ...feed.current, endedAt: feed.sessionMs },
+      });
+    }
+    const video =
+      typeof tier === "number"
+        ? { category: "gaming", tier, durationSec: 8 }
+        : tier;
+    feed.current = app.impression.startImpression(
+      video,
+      feed.history.length + 1,
+      feed.sessionMs,
+      feed.sessionMs,
+      revisit,
+      0,
+      source,
+      variant,
+    );
+    return refresh();
+  };
+  const watch = (ms) => {
+    feed.current.watchMs += ms;
+    feed.sessionMs += ms;
+    return refresh();
+  };
+  try {
+    assert.equal(play(0, "explore"), undefined);
+    watch(6000);
+    const introduction = play(0, "explore");
+    assert.equal(introduction.title, "TOPIC TEST");
+    watch(400);
+    assert.equal(play(0), introduction);
+    assert.equal(watch(8000), undefined);
+    assert.equal(play(1), undefined);
+    assert.equal(watch(400), undefined);
+    assert.equal(play(1), undefined);
+    const test = watch(2400);
+    assert.equal(test.state, "testing");
+    assert.equal(test.previous, 1);
+    assert.equal(test.progress, 0.5);
+    assert.equal(watch(4600).progress, 1);
+    const layer = play(1);
+    assert.equal(layer.state, "reached");
+    assert.equal(layer.total, 4);
+    assert.equal(layer.layer, 2);
+    watch(500);
+    assert.equal(play(1), layer);
+    assert.equal(watch(10000), undefined);
+    play(2);
+    watch(300);
+    assert.equal(play(2), undefined);
+    watch(300);
+    const stopped = play(1);
+    assert.equal(stopped.state, "stopped");
+    assert.equal(stopped.previous, 2);
+    assert.equal(stopped.layer, 3);
+    watch(10500);
+    play(1, "interest", "A");
+    assert.equal(watch(3000), undefined);
+    assert.equal(play(1, "interest", "B"), undefined);
+    watch(6000);
+    feed.telemetry.exp1 = { decision: "kept_B", deltaMs: 1500 };
+    assert.equal(play(1).title, "TEST RESULT");
+    watch(8000);
+    const [left, right] = app.politics.SIDES_TEST;
+    assert.equal(play(left, "pushed"), undefined);
+    assert.equal(watch(left.durationSec * 1000), undefined);
+    assert.equal(play(right, "pushed"), undefined);
+    watch(400);
+    const next = app.politics.LADDERS.left.rungs[1].videos[0];
+    assert.equal(play(next, "pushed", undefined, true), undefined);
+    assert.equal(watch(3000), undefined);
+    assert.equal(play(next, "pushed"), undefined);
+    assert.equal(watch(next.durationSec * 1000).total, 5);
+    assert.equal(play(0).state, "reached");
+  } finally {
+    player.unmount();
+  }
+}
+
+// The split view can still pause to inspect an auction. In the room,
+// the receipt comes after the swipe and stays through a quick skip.
+function checkAdFeedback(run, library) {
   const world = createWorld({
     startAt: Date.now(),
     seed: 2,
@@ -19,8 +121,9 @@ function checkAdPause(run, library) {
   let reading = false;
   const player = mount(() => {
     const feed = app.useFeed.useFeed(run, library);
-    app.useStory.useStory(feed, run, false, reading);
-    return feed;
+    const feedback = app.useReelFeedback.useReelFeedback(feed)?.feedback;
+    app.useStory.useStory(feed, run, false, reading, false, !!feedback);
+    return { ...feed, feedback };
   });
   const current = () => {
     player.touch();
@@ -33,12 +136,15 @@ function checkAdPause(run, library) {
   world.install();
   try {
     let feed = current();
+    assert.equal(feed.feedback, undefined);
     for (let i = 0; i < 15 && !feed.currentItem.auction; i++) {
       wait(6200);
       feed.view(feed.activeIndex + 1);
       feed = current();
     }
-    assert.ok(feed.currentItem.auction);
+    const auction = feed.currentItem.auction;
+    assert.ok(auction);
+    assert.notEqual(feed.feedback?.kind, "ad");
     wait(1250);
     reading = true;
     const before = current();
@@ -53,6 +159,23 @@ function checkAdPause(run, library) {
     wait(1000);
     const played = current().current.watchMs - after.current.watchMs;
     assert.ok(played > 0 && played <= 1000);
+    feed.view(feed.activeIndex + 1);
+    const receipt = current();
+    assert.equal(receipt.feedback.kind, "ad");
+    assert.equal(receipt.feedback.bid, app.market.winnerOf(auction));
+    assert.ok(receipt.playing);
+    wait(500);
+    receipt.view(receipt.activeIndex + 1);
+    assert.equal(current().feedback, receipt.feedback);
+    wait(7500);
+    assert.equal(current().feedback, receipt.feedback);
+    wait(2500);
+    assert.notEqual(current().feedback?.kind, "ad");
+    // Return to the ad and leave it again. Its own auction must be reused.
+    current().view(feed.activeIndex);
+    wait(500);
+    current().view(feed.activeIndex + 1);
+    assert.equal(current().feedback.bid, receipt.feedback.bid);
   } finally {
     player.unmount();
     world.restore();
@@ -240,7 +363,45 @@ try {
     endedAt: 300,
   }));
   assert.equal(app.rabbitHole.rabbitHoleOf(skipped).side, null);
-  console.log("Library filters, skipped probes and ad rotation passed.");
+  // Sunset follows session progress, even in a run without any pressure.
+  assert.equal(app.story.darknessOf(0), 0);
+  assert.equal(app.story.darknessOf(0.5), 0.5);
+  assert.equal(app.story.darknessOf(1), 1);
+  // The TV used to light the room up again before the player swiped.
+  // Check both an early exit and a run already at night, including the
+  // reduced-motion path which jumps straight to the settled reflection.
+  const { endingLight } = app.sceneTime;
+  const glass = endingLight(1, 1, 4, 0);
+  assert.equal(endingLight(0, 0, 0, 0).dayHour, 15);
+  assert.equal(endingLight(0.6, 1, 0.35, 0).stove, 1);
+  assert.equal(endingLight(0.6, 1, 0.85, 0).tvBrightness, 1);
+  assert.equal(glass.dayHour, 25.5);
+  assert.equal(glass.stove, 0);
+  assert.ok(glass.tvBrightness > 0 && glass.tvBrightness < 0.5);
+  for (const seconds of [1.65, 3.3, 9, 60]) {
+    assert.deepEqual(endingLight(0, 1, seconds, 0), glass);
+    assert.deepEqual(endingLight(1, 1, seconds, 0), glass);
+  }
+  const recap = endingLight(1, 1, 10, 1);
+  assert.equal(recap.dayHour, glass.dayHour);
+  assert.ok(recap.tvBrightness > glass.tvBrightness && recap.tvBrightness < 1);
+  const quiet = {
+    metrics: { p_held: -1, h_watch: 0, k_ni: 0 },
+    story: null,
+    exp1: {},
+    persuadability: 0,
+  };
+  assert.equal(app.story.pressureOf(1, quiet), 0);
+  assert.ok(
+    app.story.pressureOf(1, {
+      ...quiet,
+      metrics: { ...quiet.metrics, p_held: 4, h_watch: 1 },
+    }) > 0.9,
+  );
+  checkReelFeedback();
+  console.log(
+    "Library filters, skipped probes, reel feedback and ad rotation passed.",
+  );
 
   if (process.argv.includes("--local")) {
     const { json } = loadLibrary();
@@ -248,8 +409,8 @@ try {
     assert.deepEqual(library.problems, []);
     assert.equal(library.attached, json.clips.length);
     assert.ok(library.videos.every((v) => v.mediaUrl && v.about));
-    checkAdPause(app.story.FULL, library);
-    checkAdPause(app.story.DEMO, library);
+    checkAdFeedback(app.story.FULL, library);
+    checkAdFeedback(app.story.DEMO, library);
     for (const topic of app.categories.ORGANIC_CATEGORIES) {
       for (let tier = 0; tier < 4; tier++) {
         assert.ok(

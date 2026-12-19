@@ -1,185 +1,133 @@
-import { LADDERS } from "../data/politics";
-import type { ProfileState } from "../hooks/useStory";
+import { useId } from "react";
+import type { Descent } from "../hooks/useReelFeedback";
 import HudWindow from "./HudWindow";
 
-/* The funnel in SVG units: a rim to stand on, then one band per step, each
-   narrower than the one above, down to the tip. Both sides keep some room
-   for the marker that picks out one step. */
-const SIDE = 14;
 const WIDTH = 234;
-const TIP = 54;
-const RIM = 31;
-const BAND = 27;
-const GAP = 3;
-/** The pixel person, 15 by 25: head, body and legs in 3 px squares, with
-    two short rabbit ears on top. */
+const TIP = 62;
+const BAND = 28;
+const GAP = 4;
 const YOU =
   "M4 0h2v4H4zM9 0h2v4H9zM3 4h9v6H3zM0 10h15v9H0zM3 19h3v6H3zM9 19h3v6H9z";
-const YOU_WIDTH = 15;
-const YOU_HEIGHT = 25;
-/** A stepped arrowhead pointing right, 8 by 14. */
 const ARROW = "M0 0h2v2h2v2h2v2h2v2h-2v2h-2v2h-2v2h-2z";
-const ARROW_WIDTH = 8;
-const ARROW_HEIGHT = 14;
-/** The step under test fills up in this many jumps. */
-const FILL_STEPS = 8;
 
-/** What is going on at the step the window is telling you about. */
-type StepState = "trying" | "stopped" | "here" | "next";
-
-const STATE_LABEL: Record<StepState, string> = {
-  trying: "TESTING",
-  stopped: "STOPPED HERE",
-  here: "YOU ARE HERE",
-  next: "UP NEXT",
-};
-
-function topOf(step: number): number {
-  return RIM + step * (BAND + GAP);
-}
-
-/**
- * The rabbit hole: a funnel that gets narrower with every step down. You
- * stand on the rim until a step has held you, then drop into that band.
- * One step is picked out with a ring, an arrow and a line down to the box
- * under the funnel, which quotes what that step's videos tell you. What is
- * happening with them is said once, when it changes. The step being tried on you fills up like a
- * glass while you watch; a step you did not stay on gets crossed out.
- */
-function PushLadder({ profile }: { profile: ProfileState }) {
-  const { push } = profile;
-  if (push === null) return null;
-  const rungs = LADDERS[push.side].rungs;
-  const { level, testing, stalled } = push;
-  const focus = testing?.level ?? stalled ?? Math.max(level, 0);
-  const state: StepState =
-    testing !== null
-      ? "trying"
-      : stalled !== null
-        ? "stopped"
-        : level >= 0
-          ? "here"
-          : "next";
-  const depth = rungs.length * BAND + (rungs.length - 1) * GAP;
-  const height = RIM + depth + 2;
-
-  /** How far the funnel's wall has come in from the side at a depth. */
-  const wall = (y: number) => ((WIDTH - TIP) / 2) * ((y - RIM) / depth);
-
-  /** A slice of the funnel between two depths, as polygon points. */
-  const slice = (top: number, bottom: number): string => {
-    const a = wall(top);
-    const b = wall(bottom);
-    return `${a},${top} ${WIDTH - a},${top} ${WIDTH - b},${bottom} ${b},${bottom}`;
-  };
-
-  const youAt =
-    level < 0
-      ? [Math.round((WIDTH - YOU_WIDTH) / 2), RIM - YOU_HEIGHT - 2]
-      : [WIDTH / 2 - 11 - YOU_WIDTH, topOf(level) + (BAND - YOU_HEIGHT) / 2];
-
-  const focusTop = topOf(focus);
-  const focusMiddle = Math.round(focusTop + BAND / 2);
-  const focusEdge = wall(focusMiddle);
-
-  const line =
-    state === "trying"
-      ? "Longer views can move the feed to the next step."
-      : state === "stopped"
-        ? "You skipped these videos. The feed stopped testing this topic."
-        : state === "next"
-          ? "The feed will test this topic next."
-          : level === rungs.length - 1
-            ? "You reached the last step in this topic."
-            : "Your watch time led the feed to this step.";
+/** The marker, arrow and leader all point at the last confirmed step.
+    The band below it fills as evidence builds, without moving the player. */
+function PushLadder({ descent }: { descent: Descent }) {
+  const { topic, previous, layer, total, state, from, to, progress } = descent;
+  const selected = state === "reached" ? layer : previous;
+  const gradient = useId();
+  const depth = total * (BAND + GAP) - GAP;
+  const middle = (selected - 1) * (BAND + GAP) + BAND / 2;
+  const edge = (y: number) => ((WIDTH - TIP) / 2) * (y / depth);
+  const slice = (top: number, bottom: number) =>
+    `${edge(top)},${top} ${WIDTH - edge(top)},${top} ${WIDTH - edge(bottom)},${bottom} ${edge(bottom)},${bottom}`;
 
   return (
     <HudWindow
       name="RABBIT HOLE"
-      expands
-      label="The rabbit hole"
-      className="hud-hole"
+      label={`${topic} rabbit hole, step ${selected} of ${total}`}
+      className={`hud-hole is-${state}`}
     >
+      <div className="hole-category">
+        <span className="hud-k">CATEGORY</span>
+        <span className="hud-category">{topic}</span>
+      </div>
+      <p className="hole-definition">
+        The longer a topic holds attention, the more extreme the clips can get.
+      </p>
       <svg
         className="hud-funnel"
-        viewBox={`${-SIDE} 0 ${WIDTH + SIDE * 2} ${height}`}
+        viewBox={`-16 -2 ${WIDTH + 32} ${depth + 6}`}
         aria-hidden="true"
       >
-        {rungs.map((rung, i) => {
-          const top = topOf(i);
-          const classes = ["hud-band", `is-step-${i}`];
-          if (i <= level) classes.push(i === level ? "is-now" : "is-done");
-          if (testing?.level === i) classes.push("is-testing");
-          if (stalled === i) classes.push("is-refused");
-          if (focus === i) classes.push("is-picked");
-          const fill =
-            testing?.level === i
-              ? Math.round(testing.lean * FILL_STEPS) / FILL_STEPS
-              : 0;
+        <defs>
+          <linearGradient
+            id={gradient}
+            gradientUnits="userSpaceOnUse"
+            x1="0"
+            x2="0"
+            y1="0"
+            y2={depth}
+          >
+            <stop stopColor="#829781" />
+            <stop offset="1" stopColor="#263e35" />
+          </linearGradient>
+        </defs>
+        {Array.from({ length: total }, (_, i) => {
+          const step = i + 1;
+          const top = i * (BAND + GAP);
+          const bottom = top + BAND;
+          const current = step === selected;
           return (
-            <g key={rung.label} className={classes.join(" ")}>
+            <g key={step} className={current ? "is-current" : undefined}>
               <polygon
-                className="hud-band-wall"
-                points={slice(top, top + BAND)}
+                className="hole-band"
+                points={slice(top, bottom)}
+                fill={`url(#${gradient})`}
               />
-              {fill > 0 && (
+              {step === layer && state === "testing" && progress > 0 && (
                 <polygon
-                  className="hud-band-fill"
-                  points={slice(top + BAND * (1 - fill), top + BAND)}
+                  className="hole-fill"
+                  points={slice(bottom - BAND * progress, bottom)}
                 />
               )}
-              {stalled === i && (
-                <line
-                  x1={WIDTH / 2 - 24}
-                  y1={top + BAND - 4}
-                  x2={WIDTH / 2 + 24}
-                  y2={top + 4}
+              {step === layer && state === "stopped" && (
+                <path
+                  className="hole-stop"
+                  d={`M${WIDTH / 2 - 20} ${bottom - 3}l40 -22`}
                 />
               )}
-              <text x={WIDTH / 2} y={top + BAND / 2 + 1}>
-                {i + 1}
+              <text x={WIDTH / 2 + (current ? 10 : 0)} y={top + BAND / 2 + 1}>
+                {step}
               </text>
             </g>
           );
         })}
-        {/* The step the box below is about: a ring round its band, an arrow
-            pointing at it, and a line from it down into the box. */}
-        <g className="hud-pick-mark">
-          <polygon
-            className="hud-pick-ring"
-            points={slice(focusTop, focusTop + BAND)}
-          />
+        <path
+          className="hole-arrow"
+          transform={`translate(${edge(middle) - 13} ${middle - 7})`}
+          d={ARROW}
+        />
+        <path
+          className="hole-lead"
+          d={`M${WIDTH - edge(middle)} ${middle}H${WIDTH + 14}V${depth + 4}`}
+        />
+        <g transform={`translate(${WIDTH / 2 - 15} ${middle - 10})`}>
           <g
-            transform={`translate(${Math.round(focusEdge) - ARROW_WIDTH - 4} ${
-              focusMiddle - ARROW_HEIGHT / 2
-            })`}
+            className="hole-person"
+            style={{
+              ["--drop-from" as string]: `${(previous - selected) * (BAND + GAP)}px`,
+            }}
           >
-            <path className="hud-pick-arrow" d={ARROW} />
+            <path transform="scale(.8)" d={YOU} />
           </g>
-          <path
-            className="hud-pick-lead"
-            d={`M${Math.round(WIDTH - focusEdge) + 1} ${focusMiddle}H${
-              WIDTH + SIDE - 1
-            }V${height}`}
-          />
-        </g>
-        <g
-          className="hud-you"
-          style={{ transform: `translate(${youAt[0]}px, ${youAt[1]}px)` }}
-        >
-          <path d={YOU} />
         </g>
       </svg>
-      <div className={`hud-step is-${state}`}>
-        <p className="hud-step-top">
-          <span className="hud-step-chip">STEP {focus + 1}</span>
-          <span className="hud-step-state">{STATE_LABEL[state]}</span>
-        </p>
-        <strong className="hud-title">{rungs[focus].title}</strong>
-        {/* Said once when the step changes, then folded away until you
-            point at the board. */}
-        <p key={`${focus} ${state}`} className="hud-next hud-once">
-          {line}
+      <div className="hole-step">
+        <div className="hole-status">
+          <span>
+            STEP {selected}/{total}
+          </span>
+          {state === "testing"
+            ? `TESTING ${layer}`
+            : state === "stopped"
+              ? "STOPPED HERE"
+              : "MOVED DEEPER"}
+        </div>
+        <p>
+          {state === "stopped" ? (
+            <>
+              The feed tried <b>{to}</b> twice, then stopped.
+            </>
+          ) : state === "testing" ? (
+            <>
+              After <b>{from}</b>, the feed is testing <b>{to}</b>.
+            </>
+          ) : (
+            <>
+              The feed went from <b>{from}</b> to <b>{to}</b>.
+            </>
+          )}
         </p>
       </div>
     </HudWindow>

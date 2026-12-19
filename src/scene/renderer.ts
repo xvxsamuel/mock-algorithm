@@ -75,7 +75,6 @@ import {
   TV_HEIGHT,
   TV_WIDTH,
   tvLightFor,
-  type TvPush,
   type TvSessionBridge,
 } from "./tvScreen";
 
@@ -174,6 +173,8 @@ export type HutFrame = {
   sunriseSeconds: number;
   /** How far the sunset has progressed through this session. */
   sunset: number;
+  /** Screen and spill dim together for the reflection. */
+  tvBrightness: number;
   /** The broadcast on the CRT TV. */
   report: NewsReport;
   /** The colour of the light from the phone's screen. */
@@ -189,22 +190,13 @@ export type HutFrame = {
   /** Seconds since the page opened. At 0 the fire, the dust and the grain
       in the dark hold still. */
   time: number;
-  /** Time for TV headlines still advances with reduced motion. */
-  runningSeconds: number;
   /** How far the TV has come towards you, 0 (its corner) to 1 (your
       knees). The coffee table makes room as it comes. */
   tv: number;
-  /** The push step the feed has reached, for the TV's headline card and
-      its channel bug, or null before the push. */
-  push: Omit<TvPush, "card"> | null;
   /** How many steps easier than usual the frame is made to draw, 0 to
       COARSEST: 0 unless the graphics card cannot keep up. */
   coarser?: number;
 };
-
-/** How long the TV shows a new push step as a full-screen card, in
-    seconds. */
-const PUSH_CARD_S = 4.5;
 
 export type HutRenderer = {
   draw: (frame: HutFrame) => void;
@@ -684,10 +676,6 @@ function createRendererHandle(
   let lastFrameTime = -1;
   let currentTvLight: Vec3 | null = null;
   let currentSeverity = 0;
-  // The push step on the TV, and when its card went up.
-  let lastPushStep = -1;
-  let pushCardAt = -1e9;
-  let pushCardShown = false;
   // When each leaflet started on its way in under the door, in seconds.
   const leafletPushedAt: number[] = [];
   let leafletsSeen = -1;
@@ -789,22 +777,6 @@ function createRendererHandle(
       lastReport = report.id;
     }
     const glitch = clamp(1 - (frame.time - reportChangedAt) / 0.35, 0, 1);
-    // A new push step takes over the screen for a few seconds, with a burst
-    // of static as it cuts in and again as it cuts back to the news.
-    const clock = frame.runningSeconds;
-    const pushStep = frame.push?.step ?? 0;
-    if (pushStep !== lastPushStep) {
-      if (lastPushStep >= 0 && pushStep > lastPushStep) {
-        pushCardAt = clock;
-        reportChangedAt = frame.time;
-      }
-      lastPushStep = pushStep;
-    }
-    const pushCard = frame.push !== null && clock - pushCardAt < PUSH_CARD_S;
-    if (pushCard !== pushCardShown) {
-      if (!pushCard) reportChangedAt = frame.time;
-      pushCardShown = pushCard;
-    }
     const caseKey = frame.caseFile?.place ?? "";
     if (caseKey !== lastCase) {
       lastCase = caseKey;
@@ -820,7 +792,6 @@ function createRendererHandle(
         sessionBridge: frame.sessionBridge ?? null,
         caseFile: frame.caseFile,
         casePip: frame.casePip,
-        push: frame.push === null ? null : { ...frame.push, card: pushCard },
       });
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, tvTexture);
@@ -858,7 +829,7 @@ function createRendererHandle(
       lastFrameTime < 0 ? 0 : clamp(frame.time - lastFrameTime, 0, 0.1);
     lastFrameTime = frame.time;
     const moodEase = dt === 0 ? 1 : 1 - Math.exp(-dt * 0.9);
-    const wantTvLight = tvLightFor(report, decay, light.night);
+    const wantTvLight = tvLightFor(report, light.night);
     currentTvLight =
       currentTvLight === null
         ? wantTvLight
@@ -892,7 +863,7 @@ function createRendererHandle(
     ].reduce(multiply);
     const tvAt = tvLightAt(tvPose);
     const tvFace = tvFacing(tvPose);
-    const tvLight = title ? scale(currentTvLight, 0.12) : currentTvLight;
+    const tvLight = scale(currentTvLight, title ? 0.12 : frame.tvBrightness);
     // With no light coming through the window there is none in the air
     // either, and no steps are taken through it.
     const beamLit = beam.some((part) => part > 0);
@@ -904,7 +875,10 @@ function createRendererHandle(
     const phoneAt = transformPoint(phone, [0, 0, 0]);
     const phoneFacing = normalize(transformDirection(phone, [0, 0, 1]));
     const glow = title ? frame.glow : scale(frame.glow, GLOW);
-    const gloom = smoothstep(0.2, 1, decay) * (0.35 + 0.65 * light.night);
+    // Lighting follows the time of day. Decay only changes the room and
+    // the distress on the image, so a quiet run still ends in darkness.
+    const dusk = title ? 0 : smoothstep(0.48, 1, frame.sunset);
+    const gloom = 0.3 * dusk;
     // The fire burns down as the hut goes. Its light only breathes, slowly:
     // no flicker across the walls.
     const flame = title ? 0.06 : clamp(frame.fire, 0, 1);
@@ -1047,22 +1021,21 @@ function createRendererHandle(
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, target.texture);
     const gone = smoothstep(0.15, 1, decay);
-    const mono =
-      smoothstep(0.08, 1, frame.sunset) * 0.21 +
-      smoothstep(0.3, 1, decay) * 0.09;
+    const mono = smoothstep(0.08, 1, frame.sunset) * 0.21 + 0.04 * dusk;
     const tick = Math.floor(frame.time * 5) % 1000;
     inkInputs.int("uScene", 0);
     // More steps in dim light keep the falloff smooth without a veil of dots.
-    inkInputs.number("uLevels", lerp(18, 30, gone));
-    inkInputs.number("uSpread", title ? 0.8 : lerp(0.4, 0.14, gone));
+    inkInputs.number("uLevels", lerp(18, 30, dusk));
+    inkInputs.number("uSpread", title ? 0.8 : lerp(0.4, 0.14, dusk));
     inkInputs.number("uMono", mono);
     inkInputs.vector("uInk", INK);
     inkInputs.vector("uPaper", PAPER);
-    inkInputs.number("uVignette", title ? 0.92 : lerp(0.44, 0.52, gone));
+    inkInputs.number("uVignette", title ? 0.92 : lerp(0.44, 0.52, dusk));
+    inkInputs.number("uDusk", dusk);
     inkInputs.number("uGrime", gone);
     inkInputs.number("uGrain", 0.04 * gone);
     inkInputs.number("uLift", 2 * frame.gamma);
-    inkInputs.number("uBloom", title ? 0.8 : lerp(0.48, 0.42, gone));
+    inkInputs.number("uBloom", title ? 0.8 : lerp(0.48, 0.42, dusk));
     inkInputs.number("uSeverity", currentSeverity);
     inkInputs.number("uNight", light.night);
     gl.bindVertexArray(nothing);
@@ -1095,8 +1068,8 @@ function createRendererHandle(
     screenInputs.number("uGlitch", glitch);
     screenInputs.number("uSeverity", currentSeverity);
     screenInputs.number("uNight", light.night);
-    // The room's darkness itself (decay grows as its 1.6th power).
-    screenInputs.number("uDark", decay ** (1 / 1.6));
+    screenInputs.number("uDark", frame.sunset);
+    screenInputs.number("uTvBrightness", frame.tvBrightness);
     screenInputs.number("uTime", frame.time);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);

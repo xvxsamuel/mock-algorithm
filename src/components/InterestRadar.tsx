@@ -1,5 +1,9 @@
 import { useRef } from "react";
-import { CATEGORIES, type Category } from "../data/categories";
+import {
+  CATEGORIES,
+  ORGANIC_CATEGORIES,
+  type Category,
+} from "../data/categories";
 import { useElementSize } from "../hooks/useElementSize";
 import type { LinkNote } from "../hooks/useLinks";
 import "./InterestRadar.css";
@@ -17,10 +21,14 @@ const SIDE = 46;
 const LABEL_PX = 12;
 /** Departure Mono's width per letter, as a share of the font size. */
 const CHAR_EM = 350 / 550;
+/** White Rabbit Pixel in the room HUD. */
+const PROFILE_CHAR_EM = 13 / 22;
 
 type InterestRadarProps = {
   topics: { name: Category; score: number }[];
-  current: Category;
+  current: Category | null;
+  /** The room tracks the eight ordinary interests separately from politics. */
+  profile?: boolean;
   /** "more" or "less" for a topic a line from the phone just reached. */
   notes: LinkNote[];
 };
@@ -29,7 +37,12 @@ type InterestRadarProps = {
  * Your interests as a shape that grows towards what you watch. Topics you
  * reject collapse to the middle and their names turn pink.
  */
-function InterestRadar({ topics, current, notes }: InterestRadarProps) {
+function InterestRadar({
+  topics,
+  current,
+  notes,
+  profile = false,
+}: InterestRadarProps) {
   const ref = useRef<SVGSVGElement>(null);
   const { width, height } = useElementSize(ref);
   // How big one unit of the drawing is on screen.
@@ -37,15 +50,22 @@ function InterestRadar({ topics, current, notes }: InterestRadarProps) {
     width > 0 && height > 0
       ? Math.min(width / (SIZE + SIDE * 2), height / SIZE)
       : 1;
-  const labelSize = Math.max(LABEL_PX, LABEL_PX / scale);
+  const categories = profile ? ORGANIC_CATEGORIES : CATEGORIES;
+  const pointAt = (i: number, r: number) =>
+    polar(i, profile ? r * 0.8 : r, categories.length);
+  const labelSize = profile
+    ? Math.min(22, Math.max(17, 12 / scale))
+    : Math.max(LABEL_PX, LABEL_PX / scale);
   const scores = new Map(topics.map((topic) => [topic.name, topic.score]));
-  const max = Math.max(FULL, ...topics.map((topic) => topic.score));
-  const points = CATEGORIES.map((name, i) => {
+  const max = profile
+    ? 1
+    : Math.max(FULL, ...topics.map((topic) => topic.score));
+  const points = categories.map((name, i) => {
     const score = scores.get(name) ?? 0;
     // Square root, so a small interest is still visible next to a big one.
     const r =
       score > 0 ? CORE + (1 - CORE) * Math.sqrt(score / max) : CORE * 0.5;
-    return polar(i, r);
+    return pointAt(i, r);
   });
   const shape = `M ${points.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" L ")} Z`;
 
@@ -55,18 +75,27 @@ function InterestRadar({ topics, current, notes }: InterestRadarProps) {
       className="radar"
       viewBox={`${-SIDE} 0 ${SIZE + SIDE * 2} ${SIZE}`}
       role="img"
-      aria-label="Interest profile"
+      aria-label={
+        profile
+          ? `Interests inferred from your viewing. Strongest first: ${
+              topics
+                .filter((t) => t.name !== "news" && t.score > 0)
+                .map((t) => t.name)
+                .join(", ") || "none yet"
+            }`
+          : "Interest profile"
+      }
       data-link-hub=""
     >
       {[0.33, 0.66, 1].map((ring) => (
         <path
           key={ring}
           className="radar-ring"
-          d={`M ${CATEGORIES.map((_, i) => xy(polar(i, ring))).join(" L ")} Z`}
+          d={`M ${categories.map((_, i) => xy(pointAt(i, ring))).join(" L ")} Z`}
         />
       ))}
-      {CATEGORIES.map((name, i) => {
-        const end = polar(i, 1);
+      {categories.map((name, i) => {
+        const end = pointAt(i, 1);
         return (
           <line
             key={name}
@@ -83,18 +112,45 @@ function InterestRadar({ topics, current, notes }: InterestRadarProps) {
       <path className="radar-shape" d={shape} />
       {points.map((point, i) => (
         <circle
-          key={CATEGORIES[i]}
+          key={categories[i]}
           className="radar-dot"
           cx={point.x}
           cy={point.y}
-          r={CATEGORIES[i] === current ? 4 : 2.5}
+          r={categories[i] === current ? 4 : 2.5}
         />
       ))}
-      {CATEGORIES.map((name, i) => {
-        const label = polar(i, 1.2);
+      {categories.map((name, i) => {
+        const label = pointAt(i, profile ? 1.46 : 1.2);
         const score = scores.get(name) ?? 0;
         const tone =
           name === current ? "is-current" : score < -0.05 ? "is-down" : "";
+        if (profile) {
+          const title = name === "finance" ? "MONEY" : name.toUpperCase();
+          const w = Math.ceil(title.length * labelSize * PROFILE_CHAR_EM) + 10;
+          const h = labelSize + 6;
+          // Keep the side labels outside the polygon, with room for COOKING.
+          const side = i === 2 || i === 6;
+          const offset = side ? SIZE / 2 + SIDE - w / 2 : i % 2 ? 115 : 0;
+          const x = CENTER + (label.x < CENTER ? -offset : offset);
+          return (
+            <g
+              key={name}
+              className={`radar-tag ${tone}`}
+              transform={`translate(${x} ${label.y})`}
+              data-link={`topic:${name}`}
+            >
+              <rect x={-w / 2} y={-h / 2} width={w} height={h} />
+              <text
+                style={{ fontSize: labelSize }}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                y={1}
+              >
+                {title}
+              </text>
+            </g>
+          );
+        }
         return (
           <text
             key={name}
@@ -113,15 +169,15 @@ function InterestRadar({ topics, current, notes }: InterestRadarProps) {
       {/* By the topic's own name, so it reads "more cooking". Drawn here,
           not by the line, so it is always right where the name is. */}
       {notes.map((note) => {
-        const i = CATEGORIES.findIndex(
+        const i = categories.findIndex(
           (name) => `topic:${name}` === note.target,
         );
         if (i < 0) return null;
-        const label = polar(i, 1.2);
+        const label = pointAt(i, 1.2);
         const side = anchor(label.x);
         // Where the name's middle is: the labels hang off their anchor.
         const width = (name: string) => name.length * labelSize * CHAR_EM;
-        const nameWidth = width(CATEGORIES[i]);
+        const nameWidth = width(categories[i]);
         const middle =
           side === "start"
             ? label.x + nameWidth / 2
@@ -167,8 +223,8 @@ function InterestRadar({ topics, current, notes }: InterestRadarProps) {
   );
 }
 
-function polar(i: number, r: number) {
-  const angle = (i / CATEGORIES.length) * Math.PI * 2 - Math.PI / 2;
+function polar(i: number, r: number, count: number) {
+  const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
   return {
     x: CENTER + Math.cos(angle) * RADIUS * r,
     y: CENTER + Math.sin(angle) * RADIUS * r,

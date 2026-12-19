@@ -118,7 +118,7 @@ function ramp(value: number, lo: number, hi: number): number {
  * pHeld counts from 0 (-1: no step kept you watching; 0 to 4: steps 1 to 5).
  */
 export function formatRungHeld(pHeld: number): string {
-  return pHeld >= 0 ? `STEP ${pHeld + 1} OF 5` : "NO STEP YET";
+  return pHeld >= 0 ? `LAYER ${pHeld + 1} OF 5` : "NO LAYER YET";
 }
 
 export type ReflectionExtractionInput = {

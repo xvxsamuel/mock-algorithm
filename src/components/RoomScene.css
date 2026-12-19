@@ -211,7 +211,6 @@
     right: 2px;
     left: 2px;
     padding: 6px 18px 5px;
-    border-bottom: 2px solid var(--line-strong);
     background: var(--stage);
     color: var(--muted);
   }

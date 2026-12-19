@@ -4,14 +4,14 @@ import { PORTRAITS, type Portrait } from "../data/portraits";
 import type { PortraitRenderer } from "../scene/portrait";
 
 const samples = [
-  { persona: "firebrand", darkness: 1 },
-  { persona: "customer", darkness: 0.62 },
-  { persona: "regular", darkness: 0.54 },
-  { persona: "moth", darkness: 0.73 },
-  { persona: "skimmer", darkness: 0.46 },
-  { persona: "skeptic", darkness: 0.34 },
-  { persona: "hermit", darkness: 0.4 },
-] satisfies { persona: PersonaId; darkness: number }[];
+  { persona: "firebrand", pressure: 1 },
+  { persona: "customer", pressure: 0.62 },
+  { persona: "regular", pressure: 0.54 },
+  { persona: "moth", pressure: 0.73 },
+  { persona: "skimmer", pressure: 0.46 },
+  { persona: "skeptic", pressure: 0.34 },
+  { persona: "hermit", pressure: 0.4 },
+] satisfies { persona: PersonaId; pressure: number }[];
 
 let code: Promise<typeof import("../scene/portrait")> | undefined;
 const models = new Map<Portrait["id"], Promise<ArrayBuffer>>();

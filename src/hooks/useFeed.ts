@@ -85,9 +85,9 @@ const TICK_MS = 250;
 /** No rescue while the app is still in cold-start calibration. */
 const RESCUE_AFTER = 5;
 /** Data points logged per second of watching (dwell, position, volume...). */
-const POINTS_PER_SECOND = 24;
+export const POINTS_PER_SECOND = 24;
 /** Data points logged when a video starts (device, network, time, place...). */
-const POINTS_PER_VIDEO = 38;
+export const POINTS_PER_VIDEO = 38;
 
 const POL_BRIDGE: Record<OrganicCategory, Side> = {
   comedy: "left",
@@ -159,6 +159,8 @@ type State = {
   intentMs: number | null;
   items: FeedItem[];
   activeIndex: number;
+  /** The exact slot just left, including its original ad auction on a revisit. */
+  previousItem: FeedItem | null;
   maxSeenIndex: number;
   history: Impression[];
   current: Impression;
@@ -369,6 +371,7 @@ function feedReducer(state: State, action: Action): State {
         ...state,
         history,
         current,
+        previousItem: state.items[state.activeIndex],
         activeIndex: index,
         maxSeenIndex: Math.max(state.maxSeenIndex, index),
         playingSince: state.held ? null : now,
@@ -989,6 +992,7 @@ function createInitialState({
     started: true,
     intentMs: null,
     items: [first],
+    previousItem: null,
     activeIndex: 0,
     maxSeenIndex: 0,
     history: [],
@@ -1171,6 +1175,7 @@ export function useFeed(
     arcProgress,
     telemetry,
     polSide: state.pol.hole.side,
+    confirmedLayer: state.pol.hole.confirmed,
     organicRescues: state.organicRescues,
     items: state.items,
     activeIndex: state.activeIndex,
@@ -1179,6 +1184,7 @@ export function useFeed(
     current,
     currentSignals: readSignals(current),
     currentItem,
+    previousItem: state.previousItem,
     upNext,
     history: state.history.map((impression) => ({
       impression,

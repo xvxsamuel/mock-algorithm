@@ -1,5 +1,5 @@
 /* Small pictures inside the game windows. Same rules as the windows:
-   flat, square, stepped motion, cyan for what it learned, red for what it
+   flat, square, stepped motion, green for what it learned, coral for what it
    is doing to you. Each part grows in on its own beat, never all at once. */
 
 .slot-chart {
@@ -49,7 +49,7 @@
 .slot-versus li > i > i {
   position: absolute;
   inset: 0 auto 0 0;
-  background: var(--scan-cyan);
+  background: var(--scan-green);
   animation: slot-grow 640ms steps(8) both;
   animation-delay: inherit;
 }
@@ -89,7 +89,7 @@
 
 .slot-cols i {
   flex: 1;
-  background: var(--scan-cyan);
+  background: var(--scan-green);
   transform-origin: bottom;
   animation: slot-up 420ms steps(5) both;
 }
@@ -117,7 +117,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  background: var(--scan-cyan);
+  background: var(--scan-green);
   animation: slot-rise 360ms steps(4) both;
 }
 

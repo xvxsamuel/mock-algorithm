@@ -50,8 +50,9 @@ export type PersonaVisualProfile = {
 
 /** Clean Frame-0 baseline: your own neutral hand & everyday charcoal crewneck. */
 export const NEUTRAL_HAND: HandVisuals = {
-  skin: [0.8, 0.64, 0.54],
-  nail: [0.85, 0.75, 0.66],
+  // Match the base skin pigment of the Expert mesh on the title screen.
+  skin: [210 / 255, 164 / 255, 122 / 255],
+  nail: [0.88, 0.73, 0.61],
   sleeve: [0.27, 0.29, 0.33],
   cuff: [0.34, 0.36, 0.4],
   nailGrowth: 0,

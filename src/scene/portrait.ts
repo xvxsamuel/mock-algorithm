@@ -74,6 +74,7 @@ uniform float uTime;
 uniform vec2 uFaceSize;
 uniform vec3 uAmbient;
 uniform float uFire;
+uniform float uReveal;
 out vec4 outColor;
 
 ${SCREEN_SHARED}
@@ -103,24 +104,26 @@ void main() {
   float grain = mix(0.5, hash12(texel), detail);
   float mottle = mix(0.5, hash12(floor(texel * 0.4)), detail);
   float dither = pattern(ivec2(gl_FragCoord.xy)) - 0.5;
-  float flicker = 0.92 + 0.1 * sin(uTime * 2.4) + 0.025 * sin(uTime * 12.3);
-  vec3 key = normalize(vec3(0.56 + 0.17 * sin(uTime), -0.36, 0.88));
+  float flicker = 0.94 + 0.04 * sin(uTime * 2.4);
+  vec3 key = normalize(vec3(0.56 + 0.08 * sin(uTime), -0.36, 0.88));
   float facing = max(0.0, dot(normal, key));
-  float value = facing * facing * mix(0.12, 1.0, vLight);
+  // Both baked channels darken the bridge of the nose. Keep a little
+  // reflected light there so the two shadows don't crush into a black bar.
+  float value = facing * facing * mix(0.48, 1.0, vLight);
   float edge = smoothstep(0.0, 0.92, normal.z);
   float bounce = max(0.0, dot(normal, vec3(-0.74, 0.38, 0.45)));
   float mask = smoothstep(-20.0, 52.0, vPoint.z) *
                (1.0 - smoothstep(43.0, 85.0, abs(vPoint.x) / uFaceSize.x)) *
                smoothstep(uFaceSize.y, uFaceSize.y + 77.0, vPoint.y);
-  float shade = (0.24 * value + 0.14 * bounce + 0.03 * edge) * vOpen;
+  float shade = (0.2 * value + 0.16 * bounce + 0.03 * edge) * mix(0.38, 1.0, vOpen);
   vec3 pigment = mix(vec3(luma(vColor)), vColor, 0.56);
-  vec3 color = pigment * vec3(0.94, 1.05, 1.37) * shade;
+  vec3 color = pigment * vec3(1.06, 1.04, 1.22) * shade;
   float rim = max(dot(normal, normalize(vec3(-0.88, -0.5, 0.19))), 0.0);
   float ridge = max(dot(normal, normalize(vec3(0.18, 0.87, 0.46))), 0.0);
   color += vec3(0.78, 0.84, 1.0) * vOpen *
     (0.099 * pow(rim, 5.0) + 0.093 * pow(ridge, 9.0));
   color *= (0.74 + 0.39 * grain + 0.22 * mottle) * mask;
-  color = max(vec3(0.0), color - 0.016);
+  color = max(vec3(0.0), color - 0.019);
 
   if (vSurface == FOIL) {
     vec3 halfVector = normalize(key + vec3(0.0, 0.0, 1.0));
@@ -136,7 +139,7 @@ void main() {
       (0.78 + 0.22 * height);
   } else if (vSurface == EYE) {
     float roundness = pow(max(0.0, normal.z), 1.5);
-    float dim = vPoint.x > 0.0 ? 0.76 : 1.0;
+    float dim = mix(1.0, 0.76, smoothstep(-24.0, 24.0, vPoint.x));
     color = vec3(0.98, 0.95, 0.9) * (0.105 + 0.41 * roundness) * dim *
             (0.71 + vOpen * 0.29) * (0.92 + 0.12 * grain);
   } else if (vSurface == IRIS) {
@@ -199,7 +202,9 @@ void main() {
   } else if (vSurface != GLINT) {
     color *= mix(1.0, 0.74 + 0.26 * falloff, daylight);
   }
-  color *= mix(flicker, 1.0, daylight);
+  // First a glint on the lit side, then the light wraps around the face.
+  float delay = 0.34 * smoothstep(-92.0, 94.0, vPoint.x - vPoint.y * 0.38);
+  color *= smoothstep(delay, delay + 0.66, uReveal) * mix(flicker, 1.0, daylight);
   color = floor(color * 46.0 + 0.5 + dither * 0.91) / 46.0;
   outColor = vec4(max(color, vec3(0.009, 0.009, 0.014)), 1.0);
 }
@@ -239,6 +244,7 @@ export function createPortraitRenderer(
   const time = gl.getUniformLocation(program, "uTime");
   const ambient = gl.getUniformLocation(program, "uAmbient");
   const stove = gl.getUniformLocation(program, "uFire");
+  const reveal = gl.getUniformLocation(program, "uReveal");
   gl.uniform2f(
     gl.getUniformLocation(program, "uFaceSize"),
     id === "goldfish" ? 1.32 : id === "tin-truther" ? 1 : 1.08,
@@ -251,10 +257,10 @@ export function createPortraitRenderer(
   let last = -Infinity;
   let lastHour = -1;
   let lastFire = -1;
-  const draw = (seconds: number, hour: number, fire: number) => {
+  const draw = (seconds: number, hour: number, fire: number, light: number) => {
     if (seconds === 0 && last === 0 && hour === lastHour && fire === lastFire)
       return;
-    if (seconds > 0 && seconds - last < 1 / 15) return;
+    if (seconds > 0 && seconds - last < 1 / 60 - 0.001) return;
     last = seconds;
     lastHour = hour;
     lastFire = fire;
@@ -264,6 +270,7 @@ export function createPortraitRenderer(
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.uniform3f(ambient, r, g, b);
     gl.uniform1f(stove, fire);
+    gl.uniform1f(reveal, light);
     gl.uniform1f(time, seconds);
     gl.drawArrays(gl.TRIANGLES, 0, model.byteLength / VERTEX_BYTES);
   };

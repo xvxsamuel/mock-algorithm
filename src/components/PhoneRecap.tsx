@@ -18,7 +18,7 @@ import "./PhoneRecap.css";
 
 /** The dark glass holds this long before it answers to anything: a swipe
     that was meant for the last video must not take your reflection away. */
-const HOLD_MS = 2600;
+const HOLD_MS = 3300;
 /** Left alone, the dark glass stays this long, then each card this long.
     Once you swipe for yourself it only moves when you do. */
 const MIRROR_MS = 9000;
@@ -31,9 +31,9 @@ const SWIPE_SHARE = 0.18;
 const LAND_MS = 800;
 
 const INK = "#050302";
-const RED = "#ff886e";
-const CYAN = "#78eada";
-const GOLD = "#ffd083";
+const RED = "var(--scan-red)";
+const GREEN = "var(--scan-green)";
+const GOLD = "var(--scan-amber)";
 
 /** What the phone is showing at the end, for the room around it. */
 export type RecapShown = {
@@ -91,25 +91,16 @@ function count(n: number, noun: string) {
 
 type Recap = ReturnType<typeof recapOf>;
 
-/** Explain one signal used for the match, without assigning a motive. */
-function matchLine(id: PersonaId): string {
-  switch (id) {
-    case "skimmer":
-      return "The feed tracked how quickly you skipped videos.";
-    case "regular":
-      return "The feed tracked which topics you spent the most time on.";
-    case "moth":
-      return "The feed counted replays, pauses and videos you returned to.";
-    case "customer":
-      return "The feed compared how much of each ad and video you watched.";
-    case "firebrand":
-      return "The feed tracked how long you watched intense or political videos.";
-    case "skeptic":
-      return "The feed tracked which ads and political videos you skipped.";
-    case "hermit":
-      return "The feed tracked how much of each video you watched.";
-  }
-}
+/** The portrait gets a punchline. The following cards carry the evidence. */
+const TAGLINES: Record<PersonaId, string> = {
+  skimmer: "Fried attention span. Gone before the punchline.",
+  regular: "A few favourites took over the whole feed.",
+  moth: "Once for the rush. Twice to see if it was real.",
+  customer: "The ad break was the main attraction.",
+  firebrand: "Came for the news. Stayed for the outrage.",
+  skeptic: "Saw the bait. Swiped right past it.",
+  hermit: "Just one more video. Then one more.",
+};
 
 function TopicBars({ stats, seconds }: { stats: Recap; seconds: number }) {
   const bars = stats.topics.slice(0, 3).map(({ topic, ms }) => ({
@@ -175,20 +166,20 @@ function cardsOf(
   const cards: Card[] = [
     {
       key: "match",
-      accent: CYAN,
-      glow: "#33474e",
+      accent: GREEN,
+      glow: "#394b34",
       icon: "user",
       kicker: "YOUR REFLECTION",
       big: name,
-      line: preview ? undefined : matchLine(persona),
+      line: TAGLINES[persona],
     },
   ];
 
   if (videoMs > 0) {
     cards.push({
       key: "topics",
-      accent: CYAN,
-      glow: "#36928f",
+      accent: GREEN,
+      glow: "#76a269",
       icon: "play",
       kicker: "WATCH TIME",
       big: duration(videoSeconds, videoMs),
@@ -205,8 +196,8 @@ function cardsOf(
       change === 0 ? "just as often" : change > 0 ? "more often" : "less often";
     cards.push({
       key: "mix",
-      accent: "#a1c6ff",
-      glow: "#526fa1",
+      accent: GOLD,
+      glow: "#a78953",
       icon: topic,
       kicker: "IN YOUR FEED",
       big: topicLabel(topic),
@@ -267,8 +258,8 @@ function cardsOf(
     const hot = winner === "heated" || heated.plays * 3 >= plays;
     cards.push({
       key: "heat",
-      accent: hot ? RED : CYAN,
-      glow: hot ? "#a7483c" : "#33474e",
+      accent: hot ? RED : GREEN,
+      glow: hot ? "#a7483c" : "#394b34",
       icon: "target",
       kicker: "CALM OR HEATED",
       big: `${heated.plays} of ${plays}`,
@@ -324,8 +315,8 @@ function cardsOf(
 
   cards.push({
     key: "summary",
-    accent: CYAN,
-    glow: "#527e8c",
+    accent: GREEN,
+    glow: "#557849",
     icon: "eye",
     kicker: "YOUR SESSION",
     big: duration(sessionSeconds, sessionMs),

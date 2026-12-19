@@ -11,7 +11,7 @@
 }
 .loading.is-loaded {
   background: linear-gradient(
-    90deg,
+    270deg,
     transparent 36%,
     rgb(0 0 0 / 0.42) 57%,
     rgb(0 0 0 / 0.82)
@@ -24,10 +24,6 @@
 }
 .loading:not(.is-loaded) .loading-emblem .loading-eye {
   width: clamp(66px, 10vw, 104px);
-}
-.loading:not(.is-loaded) .loading-actions {
-  margin: 0;
-  min-height: 0;
 }
 .loading:not(.is-loaded) .loading-title,
 .loading.is-loaded:not(.has-menu) .loading-mast {
@@ -45,16 +41,17 @@
 }
 .loading-mast {
   position: absolute;
-  top: 48%;
-  left: 73%;
-  width: min(42vw, 76dvh, 780px);
+  top: 51%;
+  /* Like titleShot, stop spreading the two sides apart beyond 2:1. */
+  left: max(25%, 50% - 50dvh);
+  width: min(40vw, 76dvh, 780px);
   transform: translate(-50%, -50%);
   display: grid;
   justify-items: center;
-  gap: clamp(10px, 2.4dvh, 28px);
+  gap: clamp(10px, 2.6dvh, 28px);
 }
 .loading-emblem {
-  width: min(85%, 39dvh);
+  width: min(85%, 40dvh);
   display: grid;
   place-items: center;
 }
@@ -64,7 +61,7 @@
 }
 .loading-eye {
   /* Both sprites use the same pixel grid. */
-  width: calc(100% * 108 / 268);
+  width: calc(100% * 40 / 96);
   height: auto;
 }
 .loading-title {
@@ -78,71 +75,60 @@
   height: auto;
 }
 .loading-actions {
-  margin-top: clamp(4px, 1.4dvh, 24px);
-  min-height: clamp(110px, 17dvh, 185px);
   display: grid;
-  align-content: start;
   justify-items: center;
   width: 100%;
 }
 .loading-actions nav {
+  --choice-height: 2.1em;
+  position: relative;
   display: grid;
-  justify-items: center;
-  gap: clamp(5px, 1.3dvh, 16px);
+  font-size: clamp(23px, min(3vw, 4dvh), 46px);
 }
 .loading-actions nav button {
-  position: relative;
+  height: var(--choice-height);
   border: 0;
-  padding: 0.28em 0.8em;
+  padding: 0 0.8em;
   cursor: pointer;
   background: none;
-  color: #e7dece;
+  color: var(--scan-text);
   font: inherit;
-  font-size: clamp(23px, min(2.4vw, 4dvh), 46px);
+  text-align: left;
   letter-spacing: 0.14em;
   line-height: 1.2;
-  text-indent: 0.14em;
-  text-shadow: 0 3px #201929;
+  text-shadow: 0 3px var(--scan-ink);
 }
-.loading-actions nav button::before {
+.loading-actions nav::before {
   content: "";
   position: absolute;
+  pointer-events: none;
+  background: var(--scan-amber);
   width: 0.44em;
   height: 0.72em;
-  top: 50%;
+  top: 25%;
   left: 0;
-  transform: translateY(-50%);
-  clip-path: polygon(
-    0 0,
-    33% 0,
-    33% 16%,
-    66% 16%,
-    66% 33%,
-    100% 33%,
-    100% 66%,
-    66% 66%,
-    66% 83%,
-    33% 83%,
-    33% 100%,
-    0 100%
-  );
+  translate: 0 -50%;
+  clip-path: var(--cursor-shape);
 }
-.loading-actions nav:not(:has(:hover)) button:focus,
-.loading-actions nav button:hover,
-.loading-actions nav:not(:focus-within, :has(:hover)) .loading-start {
+.loading-actions nav button:focus,
+.loading-actions nav:not(:focus-within) .loading-start {
   color: var(--scan-amber);
+  background: var(--selection);
   outline: none;
 }
-.loading-actions nav:not(:has(:hover)) button:focus::before,
-.loading-actions nav button:hover::before,
-.loading-actions nav:not(:focus-within, :has(:hover)) .loading-start::before {
-  background: currentColor;
+.loading-actions nav:has(button:last-child:focus)::before {
+  transform: translateY(var(--choice-height));
 }
-.loading-actions nav button:active {
-  transform: translateY(2px);
+@media (prefers-reduced-motion: no-preference) {
+  .loading-actions nav::before {
+    transition: transform 160ms ease-in-out;
+  }
 }
 .loading .room-menu-settings {
-  width: min(310px, 95%);
+  width: min(330px, 100%);
+  padding: 26px 26px 30px;
+  filter: var(--panel-shadow);
+  background: var(--finder);
   text-align: left;
   font-size: clamp(16px, 2.1dvh, 22px);
   letter-spacing: 0.05em;
@@ -161,8 +147,8 @@
 .loading-bar {
   width: min(270px, 75vw);
   padding: 4px;
-  border: 2px solid #736476;
-  background: #111426;
+  border: 2px solid var(--scan-frame);
+  background: var(--scan-panel);
 }
 .loading-fill {
   display: flex;
@@ -171,11 +157,11 @@
 .loading-block {
   flex: 1;
   height: 12px;
-  background: #282740;
+  background: var(--scan-off);
 }
 .loading-block.is-filled {
-  background: #ffab69;
-  box-shadow: inset 0 2px #ffda98;
+  background: var(--scan-amber);
+  box-shadow: inset 0 2px var(--scan-text);
 }
 .loading-text {
   margin: 0;
@@ -196,34 +182,45 @@
     top: 72%;
     left: 50%;
     width: min(82vw, 52dvh);
-    gap: 1.6dvh;
-  }
-  .loading-actions {
-    margin-top: 1.4dvh;
-    min-height: 110px;
+    gap: 3dvh;
   }
   .loading-emblem {
     width: min(85%, 26.5dvh);
   }
   .loading-mast:has(.room-menu-settings) {
-    top: 69%;
+    top: auto;
+    bottom: max(5dvh, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
   }
   .loading-mast:has(.room-menu-settings) .loading-emblem {
     width: min(85%, 23dvh);
   }
 }
-@media (max-height: 520px) {
-  .loading-actions {
-    min-height: 75px;
-    margin-top: 3px;
-  }
-  .loading-actions nav button {
-    font-size: 20px;
-  }
+@media (max-height: 640px) {
   .loading .room-menu-settings {
     gap: 7px;
+    padding: 20px 20px 26px;
   }
-  .loading-mast:has(.room-menu-settings) .loading-title {
+}
+@media (max-aspect-ratio: 1/1) and (max-height: 640px) {
+  .loading-mast:has(.room-menu-settings) .loading-emblem {
+    width: 13dvh;
+  }
+}
+@media (max-height: 520px) {
+  .loading-actions nav {
+    font-size: 20px;
+  }
+}
+@media (max-height: 540px) {
+  .loading-mast:has(.room-menu-settings) .loading-emblem {
     display: none;
+  }
+  .loading-mast:has(.room-menu-settings) {
+    top: 50%;
+    bottom: auto;
+    transform: translate(-50%, -50%);
+    width: min(330px, 90vw);
+    left: 50%;
   }
 }

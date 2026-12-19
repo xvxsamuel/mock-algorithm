@@ -31,7 +31,8 @@ type VideoCardProps = {
   onReact: (kind: ReactionKind) => void;
   onOpenComments: () => void;
   onOpenShare: () => void;
-  /** Available only when the slot has an auction to explain. */
+  sponsored: boolean;
+  /** The legacy split view can inspect an auction mid-reel. */
   onOpenAd?: () => void;
 };
 
@@ -52,6 +53,7 @@ function VideoCard({
   onReact,
   onOpenComments,
   onOpenShare,
+  sponsored,
   onOpenAd,
 }: VideoCardProps) {
   const [heart, setHeart] = useState<{ x: number; y: number; id: number }>();
@@ -175,9 +177,9 @@ function VideoCard({
         <p className="card-caption">
           <Censored text={video.caption} />
         </p>
-        {(onOpenAd || video.aiGenerated) && (
+        {(sponsored || video.aiGenerated) && (
           <div className="card-tags">
-            {onOpenAd && (
+            {sponsored && (
               <span className="card-tag card-sponsored">
                 {video.adKind === "brand" ? "Ad" : "Sponsored"}
                 {video.sponsorName && ` · ${video.sponsorName}`}

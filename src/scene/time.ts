@@ -1,5 +1,27 @@
 import { clamp, lerp, mix, smoothstep, type Vec3 } from "./math";
 
+/** The last daylight, embers and TV fade in order. Even an early exit
+    reaches the same night. The TV stays low until the recap lights up. */
+export function endingLight(
+  darkness: number,
+  targetDarkness: number,
+  seconds: number,
+  recap: number,
+) {
+  const windowFade = smoothstep(0, 0.9, seconds);
+  const sunset = lerp(darkness, targetDarkness, windowFade);
+  return {
+    sunset,
+    dayHour: lerp(15, 23.92, sunset) + 1.58 * windowFade,
+    stove: 1 - smoothstep(0.35, 1.25, seconds),
+    tvBrightness: lerp(
+      1,
+      lerp(0.36, 0.65, recap),
+      smoothstep(0.85, 1.65, seconds),
+    ),
+  };
+}
+
 export function stoveLight(burn: number, darkness: number, scale = 1): number {
   const fuel = 0.12 + 0.88 * burn;
   const embers = 1 - 0.96 * smoothstep(0.1, 0.96, darkness);
