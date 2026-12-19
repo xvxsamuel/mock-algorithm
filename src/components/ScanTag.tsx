@@ -1,4 +1,4 @@
-import { forwardRef } from "react";
+import { forwardRef, type MouseEventHandler } from "react";
 import type { ScanTag as ScanTagData } from "../hooks/useStory";
 import InterestText from "./InterestText";
 import PixelIcon from "./PixelIcon";
@@ -26,7 +26,7 @@ export function Meter({
 
 type ScanTagProps = {
   tag: ScanTagData;
-  onReport?: () => void;
+  onReport?: MouseEventHandler<HTMLButtonElement>;
   className?: string;
 };
 

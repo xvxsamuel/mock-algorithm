@@ -179,8 +179,8 @@ export type ProbeData = {
   expanded?: boolean;
   meter?: number;
   chart?: SlotChart;
-  fact: string;
-  source?: boolean;
+  fact?: string;
+  source?: string;
   hot: boolean;
 };
 
@@ -862,13 +862,13 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         tone: "red",
         icon: "tv",
         name: "ON TV NOW",
-        value: "Social media in the news",
+        value: "News and research on social media",
         line:
           feed.confirmedLayer < 1 &&
           telemetry.story &&
           telemetry.story.held >= 2
             ? `You watched ${topicLabel(telemetry.story.topic)}, so a related report comes first.`
-            : "See what researchers and reporters found about social media.",
+            : undefined,
         place: "right-top",
       };
   }
@@ -982,8 +982,7 @@ function buildProbes(
             title: "THE TV",
             caption: `${caseFile.place} · ${caseFile.year}`,
             value: caseFile.detail,
-            fact: caseFile.source,
-            source: true,
+            source: caseFile.source,
             hot: false,
           }
         : {
@@ -997,8 +996,8 @@ function buildProbes(
               from: "CALM",
               to: "HEATED",
             },
-            fact: `${report.summary} (${report.sources[0]?.name ?? "source on the last screen"})`,
-            source: true,
+            fact: report.summary,
+            source: report.sources[0]?.name,
             hot: report.severity >= 0.35,
           },
     scale: scaleProbe(telemetry.politicalLean),

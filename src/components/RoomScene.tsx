@@ -662,7 +662,7 @@ function RoomScene() {
                 tag={note}
                 onReport={
                   note.key === "steer"
-                    ? () => {
+                    ? (event) => {
                         const trigger =
                           anchors.current?.querySelector<HTMLButtonElement>(
                             '[data-mark="tv"]',
@@ -672,7 +672,7 @@ function RoomScene() {
                         trigger.focus({ preventScroll: true });
                         setPopup({
                           anchor: "tv",
-                          input: "mouse",
+                          input: event.detail === 0 ? "keyboard" : "mouse",
                           expanded: true,
                           trigger,
                         });
@@ -706,7 +706,7 @@ function RoomScene() {
         />
       )}
 
-      {entered && (
+      {entered && !sources && (
         <RoomMenu
           brightness={brightness ?? DEFAULT_BRIGHTNESS}
           onBrightness={changeBrightness}

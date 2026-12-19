@@ -60,7 +60,12 @@ const ObjectProbe = forwardRef<HTMLDivElement, ObjectProbeProps>(
               <SlotChart chart={probe.chart} />
             </div>
           )}
-          {probe.expanded && <p className="probe-fact">{probe.fact}</p>}
+          {probe.expanded && probe.fact && (
+            <p className="probe-fact">{probe.fact}</p>
+          )}
+          {probe.expanded && probe.source && (
+            <p className="probe-fact probe-source">Source · {probe.source}</p>
+          )}
           <button
             type="button"
             className="probe-action"

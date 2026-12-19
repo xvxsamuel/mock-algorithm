@@ -89,9 +89,12 @@ function LoadingScreen({
     returnTo: more,
   });
   useEffect(() => {
-    if (calibrating || !menuReady || started || options) return;
-    if (document.activeElement !== more.current)
+    if (!calibrating && menuReady && !started)
       play.current?.focus({ preventScroll: true });
+  }, [calibrating, menuReady, started]);
+
+  useEffect(() => {
+    if (calibrating || !menuReady || started || options) return;
     const key = (event: KeyboardEvent) => {
       if (event.key === "ArrowUp" || event.key === "ArrowDown") {
         event.preventDefault();

@@ -4,7 +4,8 @@
 .room {
   position: fixed;
   inset: 0;
-  overflow: hidden;
+  /* Keyboard focus on an off-screen room object must never scroll the camera. */
+  overflow: clip;
   background: var(--stage);
   color: var(--text);
 }

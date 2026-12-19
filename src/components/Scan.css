@@ -386,6 +386,10 @@
   line-height: 1.4;
 }
 
+.probe-source {
+  color: var(--scan-green);
+}
+
 .scan-lead {
   position: absolute;
   top: 0;

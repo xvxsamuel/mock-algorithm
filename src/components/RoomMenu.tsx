@@ -36,7 +36,7 @@ function RoomMenu({
   // Losing focus and hiding a tab can both fire. Open once and wait for
   // an explicit Resume, even if the browser restores focus on its own.
   useEffect(() => {
-    if (open || view === "sources") return;
+    if (open) return;
     const pause = () => {
       setPopup("menu");
     };
@@ -58,7 +58,7 @@ function RoomMenu({
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("keydown", key);
     };
-  }, [open, view, setPopup]);
+  }, [open, setPopup]);
 
   return (
     <div className="room-menu">

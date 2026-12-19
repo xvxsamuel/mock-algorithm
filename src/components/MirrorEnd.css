@@ -31,7 +31,13 @@
 .mirror-sources .hud-stamp {
   font-size: 22px;
   font-weight: 400;
-  margin-bottom: 14px;
+  margin-bottom: 18px;
+}
+
+@media (max-width: 360px) {
+  .mirror-sources .hud-stamp > span {
+    margin-left: 6px;
+  }
 }
 
 .sources-close {

@@ -51,7 +51,7 @@ function SplitView() {
       <section
         className="app-feed"
         aria-label="Video feed"
-        inert={feed.ended}
+        inert={feed.ended || session.sheetOpen}
         ref={feedArea}
         onPointerDownCapture={trackPress}
       >

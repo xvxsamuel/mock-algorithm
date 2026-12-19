@@ -364,7 +364,7 @@ function PhoneFeed({
       </div>
 
       <div
-        inert={sheet !== null || (showAdDetails && feed.held)}
+        inert={sheet !== null || popup === "pause"}
         className={[
           "phone-feed",
           feed.started ? "" : "is-locked",
@@ -449,11 +449,7 @@ function PhoneFeed({
                   : "Share"
             }
             className={
-              inspectingAd
-                ? "phone-sheet is-ad"
-                : sheet === "comments"
-                  ? "phone-sheet is-tall"
-                  : "phone-sheet"
+              sheet === "comments" ? "phone-sheet is-tall" : "phone-sheet"
             }
           >
             {inspectingAd ? (
