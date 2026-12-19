@@ -98,7 +98,15 @@ function checkReelFeedback() {
     const result = play(1);
     assert.equal(result.title, "TEST RESULT");
     assert.match(result.reason, /1\.5s longer/);
-    watch(8000);
+    // A receipt waits until the reading on screen has had its time.
+    const bid = { advertiser: { brand: "Test" } };
+    feed.previousItem = { auction: { bids: [bid], winner: 0 } };
+    watch(1000);
+    assert.equal(play(1), result);
+    feed.previousItem = {};
+    assert.equal(watch(6000), result);
+    assert.equal(watch(400).kind, "ad");
+    watch(10000);
     const [left, right] = app.politics.SIDES_TEST;
     assert.equal(play(left, "pushed"), undefined);
     assert.equal(watch(left.durationSec * 1000), undefined);
@@ -155,7 +163,14 @@ function checkAdFeedback(run, library) {
   const player = mount(() => {
     const feed = app.useFeed.useFeed(run, library);
     const feedback = app.useReelFeedback.useReelFeedback(feed)?.feedback;
-    app.useStory.useStory(feed, run, false, reading, false, !!feedback);
+    app.useStory.useStory(
+      feed,
+      run,
+      false,
+      reading,
+      false,
+      app.useReelFeedback.coverOf(feedback),
+    );
     return { ...feed, feedback };
   });
   const current = () => {

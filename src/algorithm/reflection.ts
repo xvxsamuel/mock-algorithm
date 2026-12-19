@@ -62,6 +62,8 @@ export type ReflectionMetrics = {
   g_push: number;
   g_delib: number;
   trueLoopCount: number;
+  /** Share of the clips you finished that you watched again. */
+  r_replay: number;
   maxWatchRatio: number;
   notInterestedCount: number;
   totalReactions: number;
@@ -303,6 +305,8 @@ export function extractReflectionMetrics({
   const trueLoopCount = I.filter(
     (i) => cappedWatchRatio(i) >= REWATCH_RATIO,
   ).length;
+  const finishedCount = I.filter((i) => cappedWatchRatio(i) >= 0.85).length;
+  const r_replay = trueLoopCount / Math.max(finishedCount, 1);
   const maxWatchRatio = I.reduce(
     (mx, i) => Math.max(mx, cappedWatchRatio(i)),
     0,
@@ -377,6 +381,7 @@ export function extractReflectionMetrics({
     g_push,
     g_delib,
     trueLoopCount,
+    r_replay,
     maxWatchRatio,
     notInterestedCount,
     totalReactions,
@@ -407,7 +412,8 @@ export function extractReflectionMetrics({
  * stands out.
  */
 export function scorePersonas(m: ReflectionMetrics): PersonaScores {
-  const loops = m.trueLoopCount / Math.max(m.totalVideos, 1);
+  // Out of the clips you finished, so swiping past the rest doesn't hide it.
+  const replaying = ramp(m.r_replay, 0.1, 0.26) * ramp(m.trueLoopCount, 0, 2);
   // Letting a clip play on until the feed moves by itself is not replaying it.
   const passive = ramp(m.r_auto, 0.45, 0.7);
   // Replaying the hits while swiping past the rest: hunting for the next one.
@@ -455,12 +461,12 @@ export function scorePersonas(m: ReflectionMetrics): PersonaScores {
         0.2 * ramp(m.r_flick, 0.03, 0.08) +
         0.15 * ramp(m.videosPerMin, 6, 8) +
         0.15 * (1 - ramp(m.r_comp, 0.55, 0.75)) -
-        0.3 * ramp(loops, 0.08, 0.15) -
+        0.4 * replaying -
         0.3 * ramp(m.h_rung, 0.4, 0.65) -
         0.2 * ramp(m.commentsOpenedCount, 2, 5),
     ),
     moth: clamp01(
-      (0.6 * ramp(loops, 0.07, 0.15) + 0.2 * m.m_insp + 0.2 * m.m_ai) *
+      (0.6 * replaying + 0.2 * m.m_insp + 0.2 * m.m_ai) *
         (1 - passive) *
         hunting -
         0.18 * ramp(m.h_rung, 0.55, 0.85),

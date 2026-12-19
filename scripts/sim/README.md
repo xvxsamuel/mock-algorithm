@@ -48,6 +48,12 @@ node scripts/sim/thirds.mjs try1                               # liking, step an
   one who stays on everything and one who swipes everything away within a
   second. No target fits them, so read their boards in the transcript; they
   are where the overlay is most likely to claim something it does not know.
+- `--personas habits` plays one ordinary visitor with the same tastes in
+  seven ways: sticking to favourites, letting it play, flicking, replaying,
+  dismissing, shopping and arguing. Use it to check that each of the seven
+  endings can be reached by a habit rather than by a taste.
+- C2 and C2b leave out the live rabbit-hole panel, which fills while its
+  reel plays and leaves with it.
 - `SIM_BLIND=1` hides the clip descriptions from the engine (the visitors
   still see them), to test a library that has none.
 - The targets are judgement calls. When one fails, read the cases behind it

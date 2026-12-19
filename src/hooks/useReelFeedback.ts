@@ -221,21 +221,45 @@ function feedbackOf(
 type Reading = {
   index: number;
   trial: StepChange | null;
+  from: number;
   until: number;
   feedback: Feedback | null;
+  /** Next in line, shown once the current reading has had its time. */
+  pending: Feedback | null;
   explained: readonly string[];
 };
 
 const EMPTY: Reading = {
   index: 0,
   trial: null,
+  from: 0,
   until: 0,
   feedback: null,
+  pending: null,
   explained: [],
 };
 
-/** Teach each selection mechanism once. Only a new ad, a confirmed descent
-    or a completed experiment can interrupt a reading already on screen. */
+const REEL_READ_MS = 7200;
+const LONG_READ_MS = 10000;
+
+function readMs(feedback: Feedback): number {
+  return feedback.kind === "reel" ? REEL_READ_MS : LONG_READ_MS;
+}
+
+/** The live step panel only follows the reel on screen, so a note that is
+    already up goes first. Everything else takes the place over. */
+export function coverOf(
+  feedback: Feedback | null | undefined,
+): "reading" | "live" | null {
+  if (!feedback) return null;
+  return feedback.kind === "layer" && feedback.state === "testing"
+    ? "live"
+    : "reading";
+}
+
+/** Teach each selection mechanism once. A new ad, a confirmed descent or a
+    completed experiment follows the reading on screen, which keeps the time
+    it takes to read. The latest one waits; an older one in line is dropped. */
 export function useReelFeedback(feed: FeedController): Reading | null {
   const [reading, setReading] = useState(EMPTY);
   const last = feed.history.at(-1)?.impression;
@@ -263,17 +287,32 @@ export function useReelFeedback(feed: FeedController): Reading | null {
       // Keep the original deadline through quick swipes.
       setReading({ ...reading, index, trial });
     } else {
-      const ordinary = feedback.kind === "reel";
-      setReading({
-        index,
-        trial,
-        until: now + (ordinary ? 7200 : 10000),
-        feedback,
-        explained: ordinary
+      const explained =
+        feedback.kind === "reel"
           ? [...reading.explained, feedback.title]
-          : reading.explained,
-      });
+          : reading.explained;
+      if (reading.feedback && now < reading.from + REEL_READ_MS) {
+        setReading({ ...reading, index, trial, pending: feedback, explained });
+      } else {
+        setReading({
+          index,
+          trial,
+          from: now,
+          until: now + readMs(feedback),
+          feedback,
+          pending: null,
+          explained,
+        });
+      }
     }
+  } else if (reading.pending && now >= reading.from + REEL_READ_MS) {
+    setReading({
+      ...reading,
+      from: now,
+      until: now + readMs(reading.pending),
+      feedback: reading.pending,
+      pending: null,
+    });
   }
   if (now < reading.until && reading.feedback) return reading;
 

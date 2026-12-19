@@ -1097,7 +1097,9 @@ export function useStory(
   waiting: boolean,
   hoveringRoom = false,
   paused = false,
-  covered = false,
+  /** What already has the room's one reading place: a reading, which takes
+      it over, or the live step panel, which gives way to a note. */
+  covered: "reading" | "live" | null = null,
 ) {
   const [{ now, boardTime }, setTime] = useState({ now: 0, boardTime: 0 });
   const [track, setTrack] = useState<Track>({
@@ -1160,7 +1162,7 @@ export function useStory(
   const nextFired: Partial<Record<BeatId, Fired>> = { ...track.fired };
   // A new explanation replaces an active note. Never replay a leftover
   // second of that note after a long run of swipes and ad receipts.
-  let board = covered ? null : track.board;
+  let board = covered === "reading" ? null : track.board;
   let firedChanged = false;
   if (import.meta.env.DEV && track.seek) {
     // A replay starts after the earlier boards have closed. Open their

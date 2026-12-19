@@ -523,11 +523,15 @@ function digest(trace, content) {
   ];
   const fired = order.filter((b) => trace.beats[b] !== undefined);
   out.beatsAll = fired.length === order.length;
-  const shows = trace.tags.filter((t) => t.until !== null);
+  // The live step panel leaves with its reel, so only readings can be cut.
+  const shows = trace.tags.filter((t) => t.until !== null && !t.live);
   out.shortTags = shows.filter((t) => t.until - t.from < 2800).length;
-  const starts = trace.tags.map((t) => t.from).sort((a, b) => a - b);
-  const gaps = starts.slice(1).map((s, i) => s - starts[i]);
-  out.minGap = gaps.length === 0 ? null : Math.min(...gaps);
+  const startsOf = (tags) => tags.map((t) => t.from).sort((a, b) => a - b);
+  const gapsOf = (from) => from.slice(1).map((s, i) => s - from[i]);
+  const readings = gapsOf(startsOf(trace.tags.filter((t) => !t.live)));
+  out.minGap = readings.length === 0 ? null : Math.min(...readings);
+  const starts = startsOf(trace.tags);
+  const gaps = gapsOf(starts);
   out.maxGap = Math.max(
     starts[0] ?? 0,
     ...gaps,

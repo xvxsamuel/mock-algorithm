@@ -149,6 +149,9 @@ export function createViewer(persona, random) {
       } else if (dur >= 28 && keen < 0.1) {
         share = 0.72 + 0.22 * random();
       }
+      if (persona.replay > 0 && random() < persona.replay) {
+        share = Math.max(share, 1.4 + 0.5 * random());
+      }
       seconds = share * dur;
     }
 
@@ -222,7 +225,10 @@ export function createViewer(persona, random) {
     return {
       seconds,
       fastSkip: !stays,
-      events: [],
+      events:
+        stays && persona.adTap > 0 && random() < persona.adTap
+          ? [{ at: seconds * 0.7, kind: "like" }]
+          : [],
       notInterested: false,
       letRun: false,
       velocity: stays ? 500 : 1000,
