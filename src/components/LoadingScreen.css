@@ -51,7 +51,7 @@
   gap: clamp(10px, 2.6dvh, 28px);
 }
 .loading-emblem {
-  width: min(85%, 40dvh);
+  width: min(100%, 47dvh);
   display: grid;
   place-items: center;
 }
@@ -60,8 +60,8 @@
   grid-area: 1 / 1;
 }
 .loading-eye {
-  /* Both sprites use the same pixel grid. */
-  width: calc(100% * 40 / 96);
+  /* The eye sits in the same 40-pixel gap in both 112px wordmarks. */
+  width: calc(100% * 40 / 112);
   height: auto;
 }
 .loading-title {
@@ -98,6 +98,7 @@
   line-height: 1.2;
   text-shadow: 0 3px var(--scan-ink);
 }
+/* Keep both labels still. The triangle alone follows focus. */
 .loading-actions nav::before {
   content: "";
   position: absolute;
@@ -110,11 +111,8 @@
   translate: 0 -50%;
   clip-path: var(--cursor-shape);
 }
-.loading-actions nav button:focus,
-.loading-actions nav:not(:focus-within) .loading-start {
-  color: var(--scan-amber);
-  background: var(--selection);
-  outline: none;
+.loading-actions nav button:focus {
+  outline: 2px solid transparent;
 }
 .loading-actions nav:has(button:last-child:focus)::before {
   transform: translateY(var(--choice-height));
@@ -185,7 +183,7 @@
     gap: 3dvh;
   }
   .loading-emblem {
-    width: min(85%, 26.5dvh);
+    width: min(100%, 31dvh);
   }
   .loading-mast:has(.room-menu-settings) {
     top: auto;
@@ -193,7 +191,7 @@
     transform: translateX(-50%);
   }
   .loading-mast:has(.room-menu-settings) .loading-emblem {
-    width: min(85%, 23dvh);
+    width: min(100%, 27dvh);
   }
 }
 @media (max-height: 640px) {
@@ -204,7 +202,7 @@
 }
 @media (max-aspect-ratio: 1/1) and (max-height: 640px) {
   .loading-mast:has(.room-menu-settings) .loading-emblem {
-    width: 13dvh;
+    width: 15dvh;
   }
 }
 @media (max-height: 520px) {
