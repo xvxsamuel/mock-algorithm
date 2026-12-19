@@ -23,6 +23,7 @@ const MODULES = {
   examples: "/src/data/influenceCases.ts",
   outcomes: "/src/data/outcomes.ts",
   story: "/src/algorithm/story.ts",
+  sceneTime: "/src/scene/time.ts",
   storyline: "/src/algorithm/storyline.ts",
   storylines: "/src/data/storylines.ts",
   profile: "/src/algorithm/profile.ts",

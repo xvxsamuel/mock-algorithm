@@ -367,6 +367,24 @@ try {
   assert.equal(app.story.darknessOf(0), 0);
   assert.equal(app.story.darknessOf(0.5), 0.5);
   assert.equal(app.story.darknessOf(1), 1);
+  // The TV used to light the room up again before the player swiped.
+  // Check both an early exit and a run already at night, including the
+  // reduced-motion path which jumps straight to the settled reflection.
+  const { endingLight } = app.sceneTime;
+  const glass = endingLight(1, 1, 4, 0);
+  assert.equal(endingLight(0, 0, 0, 0).dayHour, 15);
+  assert.equal(endingLight(0.6, 1, 0.35, 0).stove, 1);
+  assert.equal(endingLight(0.6, 1, 0.85, 0).tvBrightness, 1);
+  assert.equal(glass.dayHour, 25.5);
+  assert.equal(glass.stove, 0);
+  assert.ok(glass.tvBrightness > 0 && glass.tvBrightness < 0.5);
+  for (const seconds of [1.65, 3.3, 9, 60]) {
+    assert.deepEqual(endingLight(0, 1, seconds, 0), glass);
+    assert.deepEqual(endingLight(1, 1, seconds, 0), glass);
+  }
+  const recap = endingLight(1, 1, 10, 1);
+  assert.equal(recap.dayHour, glass.dayHour);
+  assert.ok(recap.tvBrightness > glass.tvBrightness && recap.tvBrightness < 1);
   const quiet = {
     metrics: { p_held: -1, h_watch: 0, k_ni: 0 },
     story: null,

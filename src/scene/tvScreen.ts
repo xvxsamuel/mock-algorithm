@@ -147,11 +147,7 @@ function themeFor(report: NewsReport): BroadcastTheme {
  * dominant and harsher as night falls and the news worsens until it is the
  * only light left in the room.
  */
-export function tvLightFor(
-  report: NewsReport,
-  decay: number,
-  night: number,
-): Vec3 {
+export function tvLightFor(report: NewsReport, night: number): Vec3 {
   const cold: Vec3 = [0.64, 0.84, 1.06];
   const bleak: Vec3 = [0.58, 0.68, 0.98];
   const alert: Vec3 = [1.14, 0.3, 0.34];
@@ -164,11 +160,7 @@ export function tvLightFor(
   const lean =
     report.severity > 0.55 ? 0.5 * (report.severity - 0.5) * 0.55 : 0;
   const tint = mix(base, alert, clamp(lean, 0, 0.4));
-  const dark = clamp(
-    night * 0.72 + Math.pow(clamp(decay, 0, 1), 1.35) * 0.45,
-    0,
-    1,
-  );
+  const dark = night * 0.72;
   const eased = dark * dark * (3 - 2 * dark);
   const strength = lerp(0.09, 1.95, eased);
   return [tint[0] * strength, tint[1] * strength, tint[2] * strength];
