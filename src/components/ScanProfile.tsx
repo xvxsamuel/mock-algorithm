@@ -13,7 +13,7 @@ function ScanProfile({ profile }: { profile: ProfileState }) {
   };
   return (
     <HudWindow
-      name="PROFILE"
+      name="HOW IT SEES YOU"
       label="What the feed infers about you"
       className="hud-file"
     >

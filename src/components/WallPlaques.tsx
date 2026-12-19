@@ -26,7 +26,7 @@ const MARKS: Record<RoomMarkAnchor, MarkSpec> = {
   tally: {
     at: [TALLY.x + TALLY.gap, TALLY.y - 26, CLOCK[2] + 20],
     size: [150, 110],
-    label: "The tally marks: videos you have watched",
+    label: "The tally marks: videos you’ve seen, including ads",
   },
   tv: {
     at: [355, 250, -600],
@@ -41,7 +41,7 @@ const MARKS: Record<RoomMarkAnchor, MarkSpec> = {
   fire: {
     at: [STOVE[0] + 30, 140, STOVE[2] + 10],
     size: [210, 220],
-    label: "The stove: your attention span",
+    label: "The stove: how long you watch each video",
   },
   scale: {
     at: [815, 268, -765],
