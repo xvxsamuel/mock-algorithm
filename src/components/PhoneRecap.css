@@ -187,7 +187,8 @@
   font-size: 47px;
 }
 
-.is-mix .recap-big {
+.is-mix .recap-big,
+.is-heat .recap-big {
   font-size: 50px;
 }
 

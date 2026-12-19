@@ -204,6 +204,13 @@ function RoomScene() {
   // Set once you drag; let go and the view stays where you left it.
   const [free, setFree] = useState<Look | null>(null);
   const [dragging, setDragging] = useState(false);
+  // A run can finish while the phone is out of sight. Ease back to the
+  // reflection once, after any drag or inspection, then allow a new look.
+  const [wasEnded, setWasEnded] = useState(feed.ended);
+  if (wasEnded !== feed.ended && !dragging && !inspection) {
+    setWasEnded(feed.ended);
+    setFree(null);
+  }
   const { brightness, changeBrightness } = useBrightness();
   const calibrating = brightness === null && !ScreenshotMenu;
   const [volume, setVolumeShown] = useState(getVolume);
@@ -593,7 +600,7 @@ function RoomScene() {
                 persona={reflection.persona.id}
                 preview={preview !== null}
                 menuOpen={paused || sources}
-                paused={preview !== null || hoveredAnchor !== null}
+                paused={preview !== null || hoveredAnchor !== null || dragging}
                 onShown={setShown}
                 onScrolled={(cards) => {
                   // The thumb swipes these as it swiped the videos.
