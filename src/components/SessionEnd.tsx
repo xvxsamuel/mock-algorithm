@@ -233,7 +233,9 @@ function SessionEnd({ feed, onBack, onRestart, returnTo }: SessionEndProps) {
             <h3 className="eyebrow">What it keeps and guesses</h3>
             <p className="end-points">
               {feed.counters.dataPoints.toLocaleString("en")}
-              <span>data points</span>
+              <span>
+                {feed.counters.dataPoints === 1 ? "data point" : "data points"}
+              </span>
             </p>
             <ul className="end-chips">
               {traits.map((trait) => (

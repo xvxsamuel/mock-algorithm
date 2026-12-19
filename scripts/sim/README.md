@@ -14,6 +14,7 @@ fifty targets in three groups: recommender, flow, overlay.
 
 ```
 node scripts/sim/check-library.mjs                           # offline filter and ad fixtures
+node scripts/sim/check-data-points.mjs                       # offline counter and profile checks
 node scripts/sim/check-library.mjs --local                   # also require all steps and ad variants
 node scripts/sim/run.mjs --label try1 --seeds 8 --jobs 6      # 128 sessions, about 2 min
 node scripts/sim/report.mjs --label try1 --against baseline   # scorecard, with the change
@@ -57,8 +58,9 @@ the left. One temporary explanation at a time appears on the right, briefly
 covering the TV. Drag the room to check that both panels turn with the phone.
 In portrait, the explanation goes above the video and the profile below it.
 
-- Like a reel, then swipe. Each action gets a floating +1. The profile counts
-  simulated data points separately. Pause and resume with the hamburger.
+- Like a reel, then swipe. Each floating +1 adds one data point to the
+  profile. Check that the total holds between signals and matches the
+  views, actions and guesses on the window. Pause and resume with the hamburger.
 - On a sponsored reel, check the disclosure. Swipe away to see **Why this ad?**
   for 7.6 seconds. Compare the winning bid with the same bidder's base bid
   and check the simulated cost of one view. Return to the ad and leave it
@@ -69,7 +71,7 @@ In portrait, the explanation goes above the video and the profile below it.
 - In the simulator transcript, **BOARD** marks what was visible. The raw
   trace also keeps internal milestones that no longer open a panel.
 
-![The room after leaving an ad, using the offline cards](feed-feedback.png)
+![The profile at 11 data points with a +1 for watching half a reel](feed-feedback.png)
 
 In the legacy `#split` view, open **Why this ad?** on the phone. The clock
 and video pause until you choose **Back to feed** or press Escape.

@@ -1,15 +1,5 @@
 ﻿import { useLayoutEffect, useRef, useState } from "react";
-import {
-  watchRatio,
-  type Impression,
-  type Interactions,
-} from "../algorithm/impression";
 import type { FeedController } from "../hooks/useFeed";
-import {
-  COMPLETION_RATIO,
-  QUICK_SKIP_MS,
-  REWATCH_RATIO,
-} from "../algorithm/signals";
 import "./SignalTicks.css";
 
 // Leave a story clock update after the CSS fade before removing the node.
@@ -19,7 +9,6 @@ const REEL = { x: 0.4, y: 0.42 };
 type Source = {
   x: number;
   y: number;
-  repeat?: string;
 };
 
 type Tick = {
@@ -28,31 +17,6 @@ type Tick = {
   source: Source;
   at: number;
 };
-
-function watchTick(impression: Impression): string {
-  if (impression.watchMs < QUICK_SKIP_MS) return "SKIPPED FAST";
-  const ratio = watchRatio(impression);
-  if (ratio >= REWATCH_RATIO) return "REWATCHED REEL";
-  if (ratio >= COMPLETION_RATIO) return "FINISHED REEL";
-  if (ratio >= 0.5) return "WATCHED HALF";
-  return "WATCHED A BIT";
-}
-
-function actionTick(before: Interactions, after: Interactions, source: Source) {
-  if (after.pauses > before.pauses) return "PAUSED REEL";
-  if (after.liked !== before.liked)
-    return after.liked ? "LIKED REEL" : "UNLIKED REEL";
-  if (after.saved !== before.saved)
-    return after.saved ? "SAVED REEL" : "REMOVED SAVE";
-  if (after.followed && !before.followed) return "FOLLOWED CREATOR";
-  if (after.notInterested && !before.notInterested) return "NOT INTERESTED";
-  if (after.commentsOpened && !before.commentsOpened) return "OPENED COMMENTS";
-  if (after.commented && !before.commented) return "COMMENTED";
-  if (after.shared && !before.shared) return "SHARED REEL";
-  // A second share, post or open writes the same boolean again. Closing
-  // comments also updates interactions, but only to record reading time.
-  if (after.commentsDwellMs === before.commentsDwellMs) return source.repeat;
-}
 
 // Capture the point on the glass before a sheet closes or a button disappears.
 // Keyboard activation has no pointer, so use the centre of the control.
@@ -67,21 +31,10 @@ function sourceOf(phone: Element, event: MouseEvent | SubmitEvent): Source {
   const tap = event instanceof MouseEvent && event.detail > 0;
   const x = tap ? event.clientX : button.left + button.width / 2;
   const y = tap ? event.clientY : button.top + button.height / 2;
-  const source: Source = {
+  return {
     x: (x - box.left) / box.width,
     y: (y - box.top) / box.height,
   };
-  if (target.matches('[data-kind="comments"]'))
-    source.repeat = "OPENED COMMENTS";
-  if (target.matches(".comments-input")) source.repeat = "COMMENTED";
-  if (target.matches(".share-item")) source.repeat = "SHARED REEL";
-  // On a revisit the stored like or save can be removed before the new
-  // impression has seen a like or save of its own.
-  if (target.matches('[data-kind="like"][aria-pressed="true"]'))
-    source.repeat = "UNLIKED REEL";
-  if (target.matches('[data-kind="save"][aria-pressed="true"]'))
-    source.repeat = "REMOVED SAVE";
-  return source;
 }
 
 function clamp(n: number, min: number, max: number) {
@@ -183,13 +136,10 @@ type SignalTicksProps = { feed: FeedController; now: number };
 export default function SignalTicks({ feed, now }: SignalTicksProps) {
   const layer = useRef<HTMLDivElement>(null);
   const [source, setSource] = useState<Source>(REEL);
-  const count = feed.history.length;
-  const { interactions } = feed.current;
+  const count = feed.points.length;
   const [seen, setSeen] = useState({
     count,
-    interactions,
     ticks: [] as Tick[],
-    next: 1,
   });
   const { ticks } = seen;
 
@@ -206,26 +156,18 @@ export default function SignalTicks({ feed, now }: SignalTicksProps) {
     };
   }, []);
 
-  if (
-    count !== seen.count ||
-    interactions !== seen.interactions ||
-    (ticks.length && now - ticks[0].at >= TICK_MS)
-  ) {
+  if (count !== seen.count || (ticks.length && now - ticks[0].at >= TICK_MS)) {
     const live = ticks.filter((tick) => now - tick.at < TICK_MS);
-    let next = seen.next;
-    for (const { impression } of feed.history.slice(seen.count)) {
+    for (let id = seen.count; id < count; id++) {
+      const point = feed.points[id];
       live.push({
-        id: next++,
-        label: watchTick(impression),
-        source: REEL,
+        id,
+        label: point.label,
+        source: point.kind === "action" ? source : REEL,
         at: now,
       });
     }
-    if (count === seen.count && interactions !== seen.interactions) {
-      const label = actionTick(seen.interactions, interactions, source);
-      if (label) live.push({ id: next++, label, source, at: now });
-    }
-    setSeen({ count, interactions, ticks: live.slice(-3), next });
+    setSeen({ count, ticks: live.slice(-Math.max(3, count - seen.count)) });
   }
 
   useLayoutEffect(() => {

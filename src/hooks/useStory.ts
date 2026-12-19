@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ProfileField } from "../algorithm/dataPoints";
 import { cappedWatchRatio, type Impression } from "../algorithm/impression";
 import { winnerOf, type Bid } from "../algorithm/market";
 import {
@@ -41,12 +42,7 @@ import {
 } from "../data/politics";
 import { STORYLINES } from "../data/storylines";
 import type { Video } from "../data/videos";
-import {
-  POINTS_PER_SECOND,
-  POINTS_PER_VIDEO,
-  type FeedController,
-  type FeedItem,
-} from "./useFeed";
+import type { FeedController, FeedItem } from "./useFeed";
 
 /** Standard event tag duration. */
 const TAG_MS = 7800;
@@ -191,7 +187,7 @@ export type ProbeData = {
 export const NOT_KNOWN = "???";
 
 export type ProfileSlot = {
-  key: string;
+  key: ProfileField;
   label: string;
   value: string;
   icon?: Category;
@@ -599,10 +595,11 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         tone: "cyan",
         icon: "user",
         name: "TRACKING",
-        value: "+1 PER ACTION",
+        value: "+1 PER SIGNAL",
         rows: [
-          { label: "Per reel", value: `+${POINTS_PER_VIDEO} points` },
-          { label: "Per second", value: `+${POINTS_PER_SECOND} points` },
+          { label: "Watch or skip", value: "+1 point" },
+          { label: "Like or pause", value: "+1 point" },
+          { label: "New guess", value: "+1 point" },
         ],
         place: "right-top",
       };
@@ -925,8 +922,15 @@ function buildProbes(
   const marked = recent.filter(Boolean).length;
   const ads = feed.market.sales.filter((s) => s.kind === "ad").length;
   const plays = Math.min(feed.history.length, 6);
-  const { dataPoints, autoplays } = feed.counters;
-  const reelPoints = autoplays * POINTS_PER_VIDEO;
+  const { dataPoints } = feed.counters;
+  const pointCounts = { watch: 0, action: 0, guess: 0 };
+  for (const point of feed.points) pointCounts[point.kind]++;
+  const pointRow = (label: string, count: number) => ({
+    label,
+    value: count / Math.max(dataPoints, 1),
+    text: String(count),
+    win: false,
+  });
   const { caseFile } = room;
   return {
     clock: {
@@ -990,25 +994,16 @@ function buildProbes(
       anchor: "window",
       title: "THE WINDOW",
       value: dataPoints.toLocaleString("en-US"),
-      caption: "DATA POINTS",
+      caption: dataPoints === 1 ? "DATA POINT" : "DATA POINTS",
       chart: {
         kind: "versus",
         rows: [
-          {
-            label: "REELS",
-            value: reelPoints / Math.max(dataPoints, 1),
-            text: String(reelPoints),
-            win: false,
-          },
-          {
-            label: "TIME",
-            value: (dataPoints - reelPoints) / Math.max(dataPoints, 1),
-            text: String(dataPoints - reelPoints),
-            win: false,
-          },
+          pointRow("VIEWS", pointCounts.watch),
+          pointRow("ACTIONS", pointCounts.action),
+          pointRow("GUESSES", pointCounts.guess),
         ],
       },
-      fact: `The simulation adds ${POINTS_PER_VIDEO} points per reel and ${POINTS_PER_SECOND} per second watched. Both build the profile.`,
+      fact: "Each watch, skip or replay adds one point. So does each action you take and each new guess about you.",
       hot: room.eyes || telemetry.persuadability >= 0.55,
     },
     door: {
@@ -1424,6 +1419,17 @@ export function useStory(
       ...openSlot("leave"),
     },
   ];
+
+  // Only the first real guess in each field counts. The topic starts open
+  // but unknown, and an age can still be unsure when its slot opens.
+  if (live && !hoveringRoom) {
+    for (const slot of slots) {
+      if (!slot.open || slot.value === NOT_KNOWN || slot.value === "UNSURE")
+        continue;
+      if (!feed.points.some((p) => p.kind === "guess" && p.field === slot.key))
+        feed.guess(slot.key, `GUESSED ${slot.label}`);
+    }
+  }
 
   const profile: ProfileState = {
     signals: feed.counters.dataPoints,
