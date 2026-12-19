@@ -1,18 +1,19 @@
-/* The overlays and the phone share one set of signals. Gold for focus,
+/* The room overlays share one set of signals. Gold for focus,
    green for observations, coral for a change the feed made. */
 .room {
   --scan-green: #c5dcad;
   --scan-red: #f2ac91;
   --scan-amber: #f3d9a8;
-  --scan-ink: #0f0f10;
+  --scan-ink: #09130f;
   --scan-text: #fff0d2;
   --scan-tan: #e2d4b8;
   --scan-dim: #bfb49d;
   --scan-frame: #ada486;
-  --scan-panel: #18181a;
-  --scan-off: #43463a;
-  --scan-well: #131514;
-  --finder: url("../assets/viewfinder.svg") center / 100% 100% no-repeat;
+  --scan-panel: #12201c;
+  --scan-off: #384b40;
+  --scan-well: #0a1612;
+  --finder:
+    var(--scan), url("../assets/viewfinder.svg") center / 100% 100% no-repeat;
   --panel-shadow: drop-shadow(0 3px 1px rgb(6 5 4 / 65%))
     drop-shadow(0 6px 6px rgb(6 5 4 / 26%));
   --selection: linear-gradient(
@@ -126,7 +127,7 @@
   max-width: 100%;
   margin-inline: auto;
   padding: 4px 12px;
-  background: var(--scan-panel);
+  background: var(--scan), var(--scan-panel);
   border: 3px solid var(--scan-ink);
   border-bottom: 0;
   clip-path: var(--notch);
@@ -187,7 +188,10 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .object-probe[data-out] {
-    animation: scan-open 180ms steps(4);
+    animation: scan-open 240ms steps(6);
+  }
+  .probe-fact {
+    animation: hud-arrive 240ms steps(4);
   }
   .scan-feedback.is-leaving > .hud-win {
     animation: scan-close 180ms ease-in forwards;
@@ -282,6 +286,21 @@
   width: 100%;
 }
 
+.probe-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+.probe-head .scan-icon {
+  display: grid;
+}
+.probe-head .hud-k {
+  display: block;
+  font-size: 12px;
+  line-height: 1.15;
+  margin-bottom: 4px;
+}
 .probe-value {
   display: block;
   overflow-wrap: anywhere;
@@ -291,6 +310,26 @@
   line-height: 1.2;
 }
 
+[data-object="tv"] .probe-value {
+  font-size: 16px;
+  line-height: 1.15;
+}
+.probe-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 12px 0 -4px;
+  color: var(--scan-tan);
+  font-size: 12px;
+  line-height: 1;
+}
+.probe-action span {
+  color: var(--scan-amber);
+  padding: 3px 6px;
+  background: var(--scan-well);
+  box-shadow: inset 0 0 0 1px var(--scan-frame);
+}
 .object-probe .scan-meter {
   margin-top: 8px;
 }
@@ -299,6 +338,35 @@
   margin-top: 8px;
 }
 
+.probe-chart .slot-coins {
+  gap: 3px;
+}
+.probe-chart .slot-coins li {
+  border-color: var(--scan-frame);
+  background: var(--scan-well);
+}
+.probe-chart .slot-coins .is-held {
+  color: var(--scan-ink);
+  background: var(--scan-amber);
+  border-color: var(--scan-amber);
+}
+.probe-chart .slot-cells li {
+  height: 18px;
+  width: 100%;
+  max-width: 22px;
+}
+.probe-chart .slot-cols {
+  gap: 4px;
+}
+.probe-chart .slot-cols i {
+  background: var(--signal);
+}
+.probe-chart .slot-versus li > i > i {
+  background: var(--scan-green);
+}
+.probe-chart .slot-versus li + li > i > i {
+  background: var(--scan-amber);
+}
 .probe-fact {
   margin: 10px 0 0;
   color: var(--scan-tan);
@@ -394,7 +462,7 @@
   }
   .hud-file,
   .scan-feedback > .hud-win {
-    animation: hud-arrive 210ms ease-out;
+    animation: hud-arrive 320ms ease-out;
   }
 }
 
@@ -410,8 +478,7 @@
   padding: 0 22px 25px;
   gap: 12px;
 }
-.hud-file .hud-stamp,
-.hud-hole .hud-stamp {
+.hud-file .hud-stamp {
   margin-bottom: 0;
 }
 .hud-data {
@@ -468,8 +535,15 @@
   font-size: 16px;
   line-height: 1;
 }
-.hud-interest dd {
-  color: var(--scan-green);
+.hud-category,
+.hud-file .hud-category,
+.has-category .hud-stamp small {
+  width: fit-content;
+  padding: 3px 6px;
+  color: var(--scan-ink);
+  background: var(--scan-green);
+  line-height: 1;
+  letter-spacing: 0.03em;
 }
 
 .hud-file .radar {
@@ -490,15 +564,20 @@
   fill: color-mix(in srgb, var(--scan-green) 20%, transparent);
   filter: none;
 }
-.hud-file .radar-label {
-  stroke: var(--scan-panel);
-  stroke-width: 3;
-  paint-order: stroke;
+.radar-tag {
+  fill: var(--scan-tan);
+}
+.radar-tag.is-down {
+  fill: var(--scan-frame);
+}
+.radar-tag.is-current {
+  fill: var(--scan-green);
+}
+.radar-tag text {
+  fill: var(--scan-ink);
 }
 
-.scan-feedback
-  :is(.hud-reel, .hud-hole, .hud-ad)
-  :is(h3, p:not(.hud-stamp), strong) {
+.scan-feedback :is(.hud-reel, .hud-ad) :is(h3, p:not(.hud-stamp), strong) {
   margin: 0;
   font-weight: 400;
   overflow-wrap: anywhere;
@@ -514,20 +593,18 @@
   color: var(--signal);
   flex-shrink: 0;
 }
-.scan-feedback :is(.hud-reel, .hud-hole, .hud-ad) p:not(.hud-stamp) {
+.scan-feedback :is(.hud-reel, .hud-ad) p:not(.hud-stamp) {
   margin-top: 7px;
   color: var(--scan-tan);
   line-height: 1.35;
   font-size: 15px;
   letter-spacing: 0.01em;
 }
-.scan-feedback :is(.hud-reel, .hud-hole) strong {
+.scan-feedback .hud-reel strong {
   display: block;
   color: var(--signal);
   font-size: 16px;
   line-height: 1.2;
-}
-.scan-feedback .hud-reel strong {
   margin-top: 9px;
 }
 .hud-ad dl {
@@ -543,81 +620,115 @@
   line-height: 1.1;
 }
 
-.hud-hole {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 34%;
-  align-items: center;
-  column-gap: 10px;
-}
-.hud-hole > strong {
-  grid-column: 1/-1;
-}
-.hud-hole > div {
-  min-width: 0;
-}
-.scan-feedback .hud-hole strong {
+/* One open funnel, read from the topic down to the last decision. */
+.hud-hole p:not(.hud-stamp) {
+  margin: 0;
   color: var(--scan-tan);
-  margin-top: 6px;
+  font-size: 15px;
+  letter-spacing: 0;
+  line-height: 1.3;
 }
-.hud-hole b {
+.hole-category,
+.hole-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.hole-category {
+  justify-content: space-between;
+  margin: 0 5px 9px;
+  font-size: 17px;
+}
+.hud-funnel {
   display: block;
+  width: 100%;
+  margin-top: 12px;
+}
+.hole-band {
+  stroke: #9cad8f;
+  stroke-width: 1.5;
+}
+.hud-funnel text {
+  text-anchor: middle;
+  dominant-baseline: middle;
+  fill: var(--scan-text);
+  font-size: 18px;
+  stroke: #17241b;
+  stroke-width: 3;
+  paint-order: stroke;
+}
+.hud-funnel .is-current .hole-band {
+  fill: var(--scan-amber);
+  stroke: var(--scan-text);
+  stroke-width: 3;
+}
+.hud-funnel .is-current text,
+.hole-person {
+  fill: var(--scan-ink);
+  stroke: none;
+}
+.hole-arrow {
+  fill: var(--scan-amber);
+}
+.hole-lead,
+.hole-stop {
+  fill: none;
+  stroke: var(--scan-amber);
+  stroke-width: 2;
+}
+.hole-stop {
+  stroke: var(--scan-red);
+  stroke-width: 4;
+}
+.hole-fill {
+  fill: var(--scan-green);
+}
+.hole-step {
+  padding: 10px 11px 11px;
+  background: var(--scan), var(--scan-well);
+}
+.hole-status {
+  gap: 8px;
+  color: var(--scan-text);
+  font-size: 13px;
+  margin-bottom: 7px;
+}
+.hole-status span {
+  background: var(--scan-amber);
+  color: var(--scan-ink);
+  padding: 3px 5px;
+}
+.hole-step b {
   font-weight: 400;
   color: var(--scan-text);
 }
-.hud-hole .hud-stamp small {
-  font-size: 21px;
-  letter-spacing: 0.03em;
-  color: var(--scan-text);
-}
-.hud-hole .hud-stamp small::after {
-  content: "";
-  float: right;
-  width: 25px;
-  height: 17px;
-  background: var(--scan-eye) center / contain no-repeat;
-  opacity: 0.75;
-  image-rendering: pixelated;
-}
-.hud-hole svg {
-  width: 100%;
-  fill: var(--scan-off);
-}
-@media (min-height: 610px) and (min-width: 860px) and (aspect-ratio > 11/10) {
-  .hud-hole {
-    grid-template-columns: 1fr;
+@media (prefers-reduced-motion: no-preference) {
+  .scan-feedback:not(.is-leaving) > .hud-hole {
+    animation: hole-rise 380ms ease-out;
   }
-  .hud-hole svg {
-    grid-row: 3;
-    height: 98px;
-    margin-top: 10px;
-    padding: 5px 0;
-    background: var(--scan-well);
-    outline: 2px solid var(--scan-frame);
-    clip-path: var(--notch);
-    outline-offset: -2px;
+  .is-reached .hole-person {
+    animation: hole-drop 420ms steps(6) 140ms backwards;
   }
-  .hud-hole b {
-    display: inline;
+  .is-reached .is-current .hole-band {
+    animation: hole-light 420ms steps(5) 140ms backwards;
   }
 }
-.hud-hole .hole-edge {
-  fill: none;
-  stroke: var(--scan-frame);
-  stroke-width: 3;
-  stroke-linecap: square;
+@keyframes hole-rise {
+  from {
+    opacity: 0;
+    translate: 0 30px;
+  }
 }
-.hud-hole .is-past {
-  fill: #655f4e;
+@keyframes hole-drop {
+  from {
+    translate: 0 var(--drop-from);
+  }
 }
-.hud-hole .is-current {
-  fill: var(--signal);
-}
-.hud-hole text {
-  fill: var(--scan-text);
-  font-size: 14px;
-}
-.hud-hole .is-current text {
-  fill: var(--scan-ink);
+@keyframes hole-light {
+  from {
+    fill: var(--scan-green);
+  }
 }
 
 @media (max-height: 560px), (max-width: 930px), (max-aspect-ratio: 11/10) {
@@ -665,6 +776,22 @@
   }
   .object-probe-win {
     padding: 0 19px 24px;
+  }
+  .probe-head {
+    gap: 7px;
+  }
+  .probe-head .hud-k,
+  .probe-action {
+    font-size: 10px;
+    letter-spacing: 0;
+  }
+  .probe-action {
+    margin-top: 8px;
+    flex-wrap: wrap;
+  }
+  .probe-head .scan-icon svg {
+    width: 24px;
+    height: 24px;
   }
   .probe-fact {
     margin-top: 6px;
@@ -747,7 +874,7 @@
     font-size: 16px;
   }
   .scan-line-text,
-  .scan-feedback :is(.hud-reel, .hud-hole, .hud-ad) p:not(.hud-stamp) {
+  .scan-feedback :is(.hud-reel, .hud-ad) p:not(.hud-stamp) {
     font-size: 12px;
     line-height: 1.2;
     margin-top: 4px;
@@ -759,11 +886,57 @@
   .scan-feedback .hud-reel strong {
     margin-top: 5px;
   }
-  .hud-hole b {
-    display: inline;
+  .scan-feedback .hud-hole {
+    display: grid;
+    grid-template-columns: 33% minmax(0, 1fr);
+    gap: 3px 6px;
+    align-items: center;
   }
-  .hud-hole .hud-stamp small {
-    font-size: 16px;
+  .hud-hole .hud-stamp {
+    margin-bottom: 0;
+  }
+  .hole-category {
+    grid-column: 1/-1;
+    margin: 0 9px;
+    font-size: 13px;
+  }
+  .hud-funnel {
+    margin-top: 0;
+  }
+  .hole-lead {
+    display: none;
+  }
+  .hole-step {
+    padding: 4px;
+  }
+  .hole-status {
+    font-size: 10px;
+    gap: 4px;
+    letter-spacing: 0;
+    margin-bottom: 3px;
+  }
+  .hole-status span {
+    padding: 1px 3px;
+  }
+  .hud-hole p:not(.hud-stamp) {
+    font-size: 12px;
+    line-height: 1.14;
+  }
+  .hole-definition {
+    grid-column: 1/-1;
+    text-wrap: balance;
+  }
+  .hud-hole .hole-step {
+    padding: 3px 4px;
+  }
+  .room .scan-feedback .hud-hole {
+    padding-bottom: 20px;
+  }
+  .hud-funnel {
+    height: 66px;
+  }
+  .hud-funnel text {
+    font-size: 22px;
   }
   .hud-stamp small {
     padding-inline: 7px;
@@ -781,7 +954,7 @@
   .scan-tag .scan-head {
     gap: 6px;
   }
-  .scan-feedback :is(.hud-reel, .hud-hole) strong {
+  .scan-feedback .hud-reel strong {
     font-size: 14px;
   }
   .hud-ad dl {
@@ -795,6 +968,22 @@
     width: min(320px, max(270px, 100vw - 88px), 100vw - 32px);
   }
 }
+@media (min-width: 460px) and (max-width: 930px) and (aspect-ratio > 11/10) {
+  .hole-category,
+  .hole-status {
+    margin-inline: 0;
+    font-size: 12px;
+    gap: 3px;
+  }
+  .hole-step {
+    padding: 5px;
+  }
+  .hud-hole p:not(.hud-stamp) {
+    font-size: 13px;
+    line-height: 1.2;
+  }
+}
+
 @media (min-width: 460px) and (max-width: 759px) and (aspect-ratio > 11/10) {
   .hud-file dt,
   .hud-ad dt,
@@ -822,9 +1011,9 @@
   .hud-ad dd {
     font-size: 15px;
   }
-  .scan-feedback :is(.hud-reel, .hud-hole, .hud-ad) p:not(.hud-stamp),
+  .scan-feedback :is(.hud-reel, .hud-ad) p:not(.hud-stamp),
   .scan-line-text,
-  .scan-feedback :is(.hud-reel, .hud-hole) strong {
+  .scan-feedback .hud-reel strong {
     font-size: 12px;
   }
   .scan-icon {
@@ -850,9 +1039,6 @@
   }
 }
 @media (min-width: 460px) and (max-width: 579px) and (aspect-ratio > 11/10) {
-  .hud-hole .hud-stamp small {
-    font-size: 15px;
-  }
   .hud-file .hud-interest {
     display: grid;
     gap: 2px;
@@ -899,7 +1085,7 @@
   .scan-value {
     font-size: 15px;
   }
-  .scan-feedback :is(.hud-reel, .hud-hole, .hud-ad) p:not(.hud-stamp),
+  .scan-feedback :is(.hud-reel, .hud-ad) p:not(.hud-stamp),
   .scan-line-text {
     font-size: 12px;
   }

@@ -13,7 +13,7 @@ import {
 import "./SignalTicks.css";
 
 // Leave a story clock update after the CSS fade before removing the node.
-const TICK_MS = 2000;
+const TICK_MS = 2900;
 const REEL = { x: 0.4, y: 0.42 };
 
 type Source = {
@@ -96,15 +96,12 @@ function placeTicks(layer: HTMLElement, phone: DOMRect, ticks: Tick[]) {
   const upper = viewport?.offsetTop ?? 0;
   const width = viewport?.width ?? layer.clientWidth;
   const height = viewport?.height ?? layer.clientHeight;
-  const tv = document
-    .querySelector('[data-mark="tv"]')
-    ?.getBoundingClientRect();
-  const occupied = Array.from(
-    document.querySelectorAll(
-      ".scan-profile, .scan-feedback, .scan-tag, .object-probe, .room-menu-toggle",
-    ),
-    (panel) => panel.getBoundingClientRect(),
-  ).filter((box) => box.width && box.height);
+  const bounds = (selector: string) =>
+    Array.from(document.querySelectorAll(selector), (panel) =>
+      panel.getBoundingClientRect(),
+    ).filter((box) => box.width && box.height);
+  const panels = bounds(".scan-profile, .scan-feedback");
+  const occupied = bounds(".object-probe, .room-menu-toggle");
   const nodes = layer.querySelectorAll<HTMLElement>(".signal-tick");
   const sizes = Array.from(nodes, (node) => ({
     w: node.offsetWidth,
@@ -129,27 +126,29 @@ function placeTicks(layer: HTMLElement, phone: DOMRect, ticks: Tick[]) {
       upper,
       upper + height,
     );
-    // Launch from the signal, then read it in the gap below the TV.
-    // If there's no right margin, hug the window side, away from the rail.
-    const beside = phone.right + edge;
-    const underTV = tv ? clamp(tv.left + tv.width / 2, beside, maxX) : beside;
-    const windowSide = clamp(phone.left - edge, minX, maxX);
+    // Float up beside the action. Let the lettering graze the bezel,
+    // switching sides if the right rail would be covered.
+    const beside = phone.right + half - 6;
+    const windowSide = clamp(phone.left - half + 6, minX, maxX);
+    const columns =
+      source.x < 0.5 ? [windowSide, beside] : [beside, windowSide];
+    // On small screens the HUD can fill both sides. Stack over the
+    // middle of the reel before letting two labels land on each other.
+    const middle = clamp(phone.left + phone.width / 2, minX, maxX);
+    columns.push(middle);
     const minY = upper + h / 2 + 20;
     const maxY = upper + height - h / 2 - 14;
-    const below =
-      tv && beside <= maxX && tv.left < maxX && tv.bottom > upper
-        ? tv.bottom + h / 2 + 52
-        : fromY - 44;
-    const start = clamp(below, minY, maxY);
+    const start = clamp(fromY - 44, minY, maxY);
     let x = windowSide;
     let y = start;
     let rise = 0;
-    for (const column of [underTV, beside, windowSide]) {
+    for (const column of columns) {
       if (column < minX || column > maxX) continue;
-      const blocks = occupied.filter(
+      const obstacles = column === middle ? occupied : [...occupied, ...panels];
+      const blocks = obstacles.filter(
         (b) => column + edge > b.left && column - edge < b.right,
       );
-      const gap = h / 2 + 20;
+      const gap = h / 2 + 12;
       const options = [
         start,
         ...blocks.flatMap((b) => [b.top - gap, b.bottom + gap]),
@@ -168,9 +167,7 @@ function placeTicks(layer: HTMLElement, phone: DOMRect, ticks: Tick[]) {
       const above = blocks
         .filter((b) => b.bottom <= y)
         .map((b) => b.bottom + gap);
-      const screen =
-        tv && column >= beside && y > tv.bottom ? tv.bottom + gap : minY;
-      rise = Math.min(0, Math.max(-76, Math.max(minY, screen, ...above) - y));
+      rise = Math.min(0, Math.max(-76, Math.max(minY, ...above) - y));
       break;
     }
     occupied.push(new DOMRect(x - half, y - h / 2, w, h));

@@ -173,6 +173,8 @@ export type HutFrame = {
   sunriseSeconds: number;
   /** How far the sunset has progressed through this session. */
   sunset: number;
+  /** Screen and spill dim together for the reflection. */
+  tvBrightness: number;
   /** The broadcast on the CRT TV. */
   report: NewsReport;
   /** The colour of the light from the phone's screen. */
@@ -861,7 +863,7 @@ function createRendererHandle(
     ].reduce(multiply);
     const tvAt = tvLightAt(tvPose);
     const tvFace = tvFacing(tvPose);
-    const tvLight = title ? scale(currentTvLight, 0.12) : currentTvLight;
+    const tvLight = scale(currentTvLight, title ? 0.12 : frame.tvBrightness);
     // With no light coming through the window there is none in the air
     // either, and no steps are taken through it.
     const beamLit = beam.some((part) => part > 0);
@@ -1064,8 +1066,8 @@ function createRendererHandle(
     screenInputs.number("uGlitch", glitch);
     screenInputs.number("uSeverity", currentSeverity);
     screenInputs.number("uNight", light.night);
-    // The room's darkness itself (decay grows as its 1.6th power).
-    screenInputs.number("uDark", decay ** (1 / 1.6));
+    screenInputs.number("uDark", frame.sunset);
+    screenInputs.number("uTvBrightness", frame.tvBrightness);
     screenInputs.number("uTime", frame.time);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);

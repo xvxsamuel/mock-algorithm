@@ -30,7 +30,7 @@ const OPENING = 0.08;
     kind of video and the last swipe can add together, so no step is skipped. */
 const WAIT = 3;
 /** Staying this much of a clip counts as staying on its step. */
-const STAY_RATIO = 0.6;
+export const STAY_RATIO = 0.6;
 /** Swiping the next step away this often in a row stops the storyline. */
 const REFUSALS_TO_STALL = 2;
 /** What the time you gave a topic still counts for, one video later. */

@@ -18,6 +18,7 @@ import {
   caseFilesFor,
   clockText,
   darknessOf,
+  pressureOf,
   tvShareOf,
   windowOf,
   type BeatId,
@@ -28,13 +29,7 @@ import { tierOf, TOP_TIER, type LeadStory } from "../algorithm/storyline";
 import type { SessionTelemetry } from "../algorithm/telemetry";
 import type { TvSessionBridge } from "../scene/tvScreen";
 import { CATEGORIES, type Category } from "../data/categories";
-import { MINUTES_PER_DAY } from "../data/experiments";
-import {
-  isStoryReport,
-  reportFor,
-  storyBulletins,
-  type NewsReport,
-} from "../data/news";
+import { reportFor, storyBulletins, type NewsReport } from "../data/news";
 import {
   CASE_FILES,
   LADDERS,
@@ -53,9 +48,9 @@ import {
 } from "./useFeed";
 
 /** Standard event tag duration. */
-const TAG_MS = 5200;
+const TAG_MS = 7800;
 /** Political & A/B tags carry more to read. */
-const LONG_TAG_MS = 8200;
+const LONG_TAG_MS = 10000;
 /** No new board until the one before has had its full time on screen. */
 const BEAT_GAP_MS = 9000;
 /** A board that is overdue waits only for the one before to close. */
@@ -171,12 +166,20 @@ export type SlotChart =
   /** The last few reels, lit when they were in your lane. */
   | { kind: "cells"; cells: readonly boolean[] };
 
-/** A room object, hovered: what it stands for, one number, one picture
-    and one fact from the real world. */
+export type Inspection = {
+  anchor: RoomMarkAnchor;
+  input: "mouse" | "touch" | "keyboard";
+  expanded: boolean;
+};
+
+/** A short reading on hover. The object itself reveals the explanation. */
 export type ProbeData = {
   anchor: RoomMarkAnchor;
   title: string;
   value: string;
+  caption: string;
+  input?: Inspection["input"];
+  expanded?: boolean;
   meter?: number;
   chart?: SlotChart;
   fact: string;
@@ -216,6 +219,7 @@ export type PushState = {
 
 export type RoomState = {
   darkness: number;
+  pressure: number;
   arcProgress: number;
   persona: PersonaId | null;
   tv: number;
@@ -357,11 +361,11 @@ function topicsChart(feed: FeedController): SlotChart {
   };
 }
 
-function attentionChart(feed: FeedController): SlotChart {
+function attentionChart(feed: FeedController, count = 10): SlotChart {
   return {
     kind: "spark",
     values: feed.history
-      .slice(-10)
+      .slice(-count)
       .map((entry) => Math.min(entry.impression.watchMs / 15_000, 1)),
   };
 }
@@ -539,39 +543,19 @@ function leanText(lean: number): string {
   return size < FIRM_LEAN ? `LEANS ${way}` : `FIRMLY ${way}`;
 }
 
-/** The real-world fact on the scales' board when no audience nudged them. */
-const LEAN_STUDY =
-  "In a 2023 survey of 525 young adults, people who watched short videos more often trusted them more and had a stronger political identity.";
-
-/** Why an audience nudges the scales. The direction is reported; the size
-    is not, so the board says so. */
-const AUDIENCE_LINE: Record<NonNullable<PoliticalLean["audience"]>, string> = {
-  "male-coded":
-    "Some of your videos are mostly watched by men. Feeds show men more right-wing politics, so those videos pull a little right. Nobody knows how much.",
-  "female-coded":
-    "Some of your videos are mostly watched by women. Feeds show women more left-wing politics, so those videos pull a little left. Nobody knows how much.",
-};
-
-/** What the scales say when you inspect them. */
+/** Viewing time can shift this estimate even without agreement. */
 function scaleProbe(read: PoliticalLean | null): ProbeData {
-  if (read === null) {
-    return {
-      anchor: "scale",
-      title: "THE SCALES",
-      value: "NO SIDE YET",
-      fact: "They tip toward whichever political side you watch longer. Nothing you have watched says anything about that yet.",
-      hot: false,
-    };
-  }
+  const audience = read?.audience;
   return {
     anchor: "scale",
     title: "THE SCALES",
-    value: leanText(read.lean),
-    chart: leanChart(read.lean),
-    fact: `They tip toward whichever side you watch longer, whether or not you agree. ${
-      read.audience === null ? LEAN_STUDY : AUDIENCE_LINE[read.audience]
-    }`,
-    hot: Math.abs(read.lean) >= HOT_LEAN,
+    value: read ? leanText(read.lean) : "NO SIGNAL YET",
+    caption: "FEED’S POLITICAL GUESS",
+    chart: read ? leanChart(read.lean) : undefined,
+    fact: audience
+      ? `Watch time tips the scales. Clips popular with ${audience === "male-coded" ? "men nudge this model right" : "women nudge this model left"}. That nudge is a guess.`
+      : "Watching one side longer tips the scales, even without agreeing with it.",
+    hot: read !== null && Math.abs(read.lean) >= HOT_LEAN,
   };
 }
 
@@ -634,10 +618,13 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         key: beat,
         anchor: "phone",
         tone: "cyan",
-        icon: "eye",
-        name: "NEW FILE",
-        value: "WHAT +1 MEANS",
-        line: `Each +1 marks an action. The simulation logs ${POINTS_PER_VIDEO} data points per reel and ${POINTS_PER_SECOND} per second watched.`,
+        icon: "user",
+        name: "TRACKING",
+        value: "+1 PER ACTION",
+        rows: [
+          { label: "Per reel", value: `+${POINTS_PER_VIDEO} points` },
+          { label: "Per second", value: `+${POINTS_PER_SECOND} points` },
+        ],
         place: "right-top",
       };
     case "why":
@@ -791,7 +778,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         line:
           side !== null
             ? "Watch time and reactions tipped the choice."
-            : "You skipped both reels. Neither topic won.",
+            : "Both reels were skipped.",
         place: "right-top",
       };
     }
@@ -895,8 +882,8 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             tone: "red",
             icon: "tv",
             name: "REAL CASES",
-            value: "INFLUENCE IN THE NEWS",
-            line: "Inspect the TV to see each report’s source.",
+            value: "ON AIR NOW",
+            line: "Select the TV for sources.",
             place: "right-top",
           }
         : {
@@ -906,7 +893,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             icon: "tv",
             name: "REAL CASES",
             value: `REAL ${STORYLINES[telemetry.story.topic].name} FEEDS`,
-            line: "Inspect the TV to see each report’s source.",
+            line: "Select the TV for sources.",
             place: "right-top",
           };
   }
@@ -947,11 +934,7 @@ export function scaleNotchOf(scale: number | null): number | null {
   return scale === null ? null : Math.round(scale * SCALE_NOTCHES);
 }
 
-/*
- * One idea for each thing in the room, and the thing changes with that
- * idea's number: the board says what you can see happening to it first,
- * then one fact from the real world.
- */
+/** Put the measurement first. Each chart uses real session data. */
 function buildProbes(
   feed: FeedController,
   room: RoomState,
@@ -961,84 +944,118 @@ function buildProbes(
   const { telemetry } = feed;
   const { metrics } = telemetry;
 
-  const redTallies = room.tallyRed.filter(Boolean).length;
-  const adSales = feed.market.sales.filter((s) => s.kind === "ad");
+  const recent = room.tallyRed.slice(-12);
+  const marked = recent.filter(Boolean).length;
+  const ads = feed.market.sales.filter((s) => s.kind === "ad").length;
+  const plays = Math.min(feed.history.length, 6);
+  const { dataPoints, autoplays } = feed.counters;
+  const reelPoints = autoplays * POINTS_PER_VIDEO;
+  const { caseFile } = room;
   return {
     clock: {
       anchor: "clock",
       title: "THE CLOCK",
-      value: `${clockText(activeMs)} IN THE FEED`,
+      value: clockText(activeMs),
+      caption: "TIME IN FEED",
       meter: room.arcProgress,
-      fact: `The wall clock shows your local time. The timer counts active time in the feed. In a 2025 study, participants averaged ${MINUTES_PER_DAY} minutes a day on personalised TikTok feeds.`,
+      fact: "The wall clock shows local time. The bar tracks session progress as time passes and reels play.",
       hot: room.arcProgress >= 0.7,
     },
     fire: {
       anchor: "fire",
       title: "THE STOVE",
-      value: feed.history.length
-        ? `${(telemetry.receipts.avgWatchMs / 1000).toFixed(1)}S PER PLAY`
+      value: plays
+        ? `${(telemetry.receipts.avgWatchMs / 1000).toFixed(1)}s / PLAY`
         : "FIRST PLAY",
-      chart: attentionChart(feed),
-      fact: "The fire reflects your recent viewing pace. Each bar shows one play, up to 15 seconds. The average covers the last six plays or fewer.",
+      caption: plays
+        ? countOf(plays, "LAST PLAY", "RECENT PLAYS")
+        : "WATCH TIME",
+      chart: plays ? attentionChart(feed, plays) : undefined,
+      fact: "Longer views fuel the fire. Each bar shows one play, up to 15 seconds.",
       hot: telemetry.attentionStep === "FRAGMENTED" || room.fire <= 0.3,
     },
     tally: {
       anchor: "tally",
       title: "THE TALLY",
       value: countOf(room.tallyRed.length, "1 FEED ITEM", "FEED ITEMS"),
-      chart:
-        redTallies > 0
-          ? { kind: "cells", cells: room.tallyRed.slice(-12) }
-          : undefined,
-      fact:
-        redTallies > 0
-          ? "Each mark represents one item in the feed. Red marks political or high-intensity videos."
-          : "Each mark represents one item in the feed, including ads.",
-      hot: redTallies > 0 || metrics.r_skip >= 0.5,
+      caption: `${marked} MARKED IN LAST ${recent.length}`,
+      chart: { kind: "cells", cells: recent },
+      fact: "One mark per feed item, including ads. Coral flags political or intense videos.",
+      hot: marked > 0 || metrics.r_skip >= 0.5,
     },
-    tv:
-      room.caseFile !== null
-        ? {
-            anchor: "tv",
-            title: room.caseFile.place,
-            value: room.caseFile.big + " " + room.caseFile.label,
-            fact: `${room.caseFile.detail ?? room.caseFile.ticker.join(" · ")} (${room.caseFile.source})`,
-            hot: false,
-          }
-        : {
-            anchor: "tv",
-            title: "THE TV",
-            value: isStoryReport(report)
-              ? `ON AIR · ${report.desk} NEWS`
-              : report.headline,
-            fact: `${report.summary} (${report.sources[0]?.name ?? "source on the last screen"})`,
-            hot: report.severity >= 0.35,
+    tv: caseFile
+      ? {
+          anchor: "tv",
+          title: "THE TV",
+          caption: `${caseFile.place} · ${caseFile.year}`,
+          value: `${caseFile.big} ${caseFile.label}`,
+          fact: `${caseFile.detail ?? caseFile.ticker.join(" · ")} (${caseFile.source})`,
+          hot: false,
+        }
+      : {
+          anchor: "tv",
+          title: "THE TV",
+          caption: `ON AIR · ${report.desk}`,
+          value: report.headline,
+          chart: {
+            kind: "scale",
+            value: report.severity,
+            from: "CALM",
+            to: "HEATED",
           },
+          fact: `${report.summary} (${report.sources[0]?.name ?? "source on the last screen"})`,
+          hot: report.severity >= 0.35,
+        },
     scale: scaleProbe(telemetry.politicalLean),
     window: {
       anchor: "window",
       title: "THE WINDOW",
-      value: `${feed.counters.dataPoints.toLocaleString("en-US")} DATA POINTS`,
-      fact: `This simulation counts ${POINTS_PER_VIDEO} data points per reel and ${POINTS_PER_SECOND} per second watched. Sites using the TikTok Pixel can also share activity with TikTok.`,
+      value: dataPoints.toLocaleString("en-US"),
+      caption: "DATA POINTS",
+      chart: {
+        kind: "versus",
+        rows: [
+          {
+            label: "REELS",
+            value: reelPoints / Math.max(dataPoints, 1),
+            text: String(reelPoints),
+            win: false,
+          },
+          {
+            label: "TIME",
+            value: (dataPoints - reelPoints) / Math.max(dataPoints, 1),
+            text: String(dataPoints - reelPoints),
+            win: false,
+          },
+        ],
+      },
+      fact: `The simulation adds ${POINTS_PER_VIDEO} points per reel and ${POINTS_PER_SECOND} per second watched. Both build the profile.`,
       hot: room.eyes || telemetry.persuadability >= 0.55,
     },
     door: {
       anchor: "door",
       title: "THE DOOR",
-      value: `€${feed.market.earned.toFixed(4)} IN SIMULATED BIDS`,
-      chart:
-        adSales.length > 0
-          ? { kind: "coins", sold: adSales.length, held: metrics.adHeldCount }
-          : undefined,
-      fact: "Each flyer marks one ad. This total adds up the winning bids in the simulation. No money changes hands.",
-      hot: adSales.length >= 2 || metrics.adHeldCount >= 1,
+      value: `€${feed.market.earned.toFixed(4)}`,
+      caption: `SIMULATED · ${countOf(ads, "1 AD", "ADS")}`,
+      chart: ads
+        ? { kind: "coins", sold: ads, held: metrics.adHeldCount }
+        : undefined,
+      fact: "Each flyer marks an ad. The total adds up winning bids. Lit coins count ads that held attention.",
+      hot: ads >= 2 || metrics.adHeldCount >= 1,
     },
     body: {
       anchor: "body",
       title: "YOUR HANDS",
       value: telemetry.exitRisk >= 0.55 ? "LIKELY TO LEAVE" : "STILL WATCHING",
-      fact: "After several quick skips, the feed can try a reel it thinks will keep you watching.",
-      hot: telemetry.exitRisk >= 0.5,
+      caption: "FEED’S PREDICTION",
+      chart: {
+        kind: "scale",
+        value: telemetry.exitRisk,
+        from: "STAY",
+        to: "LEAVE",
+      },
+      fact: "Quick skips signal a possible exit. The feed can then pick a reel to keep the session going.",
+      hot: telemetry.exitRisk >= 0.55,
     },
   };
 }
@@ -1203,7 +1220,8 @@ export function useStory(
 
   // Room state computation
   const seen = seenOf(feed);
-  const darkness = darknessOf(arcP, telemetry);
+  const darkness = darknessOf(ended ? 1 : arcP);
+  const pressure = pressureOf(arcP, telemetry);
   const flyers: RoomState["flyers"] = [];
   for (const item of seen) {
     if (item.auction !== null) flyers.push("ad");
@@ -1267,7 +1285,7 @@ export function useStory(
 
   const steerRamp = steering
     ? Math.min(
-        Math.max(0, Math.floor((darkness - 0.5) * 18)),
+        Math.max(0, Math.floor((pressure - 0.5) * 18)),
         2 + Math.floor(Math.max((arcP - 0.84) / 0.03, 0)),
         7,
       )
@@ -1277,7 +1295,7 @@ export function useStory(
   const hole = telemetry.rabbitHole;
   const tvStep = tvShareOf(pushHeld);
   const tvVal = tvShareOf(pushHeld, leanOf(hole), storyHeld);
-  const eyesVal = nextFired.you !== undefined && darkness >= 0.58;
+  const eyesVal = nextFired.you !== undefined && pressure >= 0.58;
 
   // Detect room-object shifts to trigger 1.5s Room Shift Pings
   const nextPings = { ...track.pings };
@@ -1356,6 +1374,7 @@ export function useStory(
 
   const room: RoomState = {
     darkness,
+    pressure,
     arcProgress: arcP,
     persona: ended ? telemetry.persona.id : track.livePersona,
     tv: tvVal,

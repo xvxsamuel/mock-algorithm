@@ -11,7 +11,6 @@ import {
   scale,
   smoothstep,
   sub,
-  type Mat4,
   type Vec3,
 } from "./math";
 import {
@@ -19,8 +18,8 @@ import {
   addQuad,
   addRoundCone,
   addSlab,
+  addSurface,
   addTube,
-  withTransform,
   type Mesh,
   type Paint,
 } from "./mesh";
@@ -34,8 +33,8 @@ import { MATERIAL } from "./shaders";
    patterns are shaping. The seated body is built separately in static
    hut-space by `renderer.ts` so looking up never drags the torso forward. */
 
-const SIDES = 24;
-const ROWS = 6;
+const SIDES = 14;
+const ROWS = 4;
 
 function cone(
   mesh: Mesh,
@@ -79,34 +78,36 @@ const LEFT = -HALF_WIDTH;
 function gripFinger(
   y: number,
   rise: number,
+  curl: number,
   radii: readonly [number, number, number, number],
 ): Finger {
   const press = 0.35;
   return {
     joints: [
       [-1, y, BACK - radii[0] + press],
-      [LEFT - radii[1] * 0.62, y + rise * 0.35, BACK - radii[1] * 0.62],
-      [LEFT - radii[2] + press, y + rise * 0.7, -1.4],
-      [LEFT - radii[3] + 0.5, y + rise, 1.3],
+      [LEFT - radii[1] * 0.62, y + rise * 0.6, BACK - radii[1] * 0.62],
+      // Curl over the edge, with the last joint pointing slightly down.
+      [LEFT - radii[2] + press, y + rise, -0.8],
+      [LEFT - radii[3] + curl, y + rise - 0.32 * curl, 0.7],
     ],
     radii,
   };
 }
 
 const FINGERS: readonly Finger[] = [
-  gripFinger(2, 6.4, [3.7, 3.45, 3.25, 3.05]),
-  gripFinger(-5.6, 6.6, [3.8, 3.55, 3.35, 3.15]),
-  gripFinger(-13.2, 6.2, [3.6, 3.35, 3.15, 2.95]),
-  gripFinger(-20.2, 5.6, [3.1, 2.9, 2.7, 2.55]),
+  gripFinger(2, 6.4, 1.4, [3.25, 3, 2.75, 2.45]),
+  gripFinger(-4.6, 6.1, 1.7, [3.35, 3.1, 2.85, 2.55]),
+  gripFinger(-11, 5.8, 1.5, [3.1, 2.85, 2.65, 2.35]),
+  gripFinger(-16.7, 5.6, 1, [2.65, 2.45, 2.2, 1.95]),
 ];
 
 const THUMB: Joints = [
   [12, -31, -9],
-  [20.1, -27, -3],
-  [18.8, -19.5, 0.2],
-  [18.1, -11.5, 0.9],
+  [19, -27, -3],
+  [18.6, -19.5, 0.2],
+  [17.1, -12, 0.9],
 ];
-const THUMB_RADII = [5.2, 4.5, 4, 3.5] as const;
+const THUMB_RADII = [4.6, 3.85, 3.3, 2.9] as const;
 const THUMB_REACH = 42;
 const THUMB_LIFT = 3;
 
@@ -152,14 +153,14 @@ function thumbOnGlass(x: number, y: number): Vec3[] {
     tipX *= THUMB_REACH / reach;
     tipY *= THUMB_REACH / reach;
   }
-  const tip: Vec3 = [root[0] + tipX, root[1] + tipY, 3.9];
+  const tip: Vec3 = [root[0] + tipX, root[1] + tipY, THUMB_RADII[3]];
   const first: Vec3 = [
-    20.4,
+    19.3,
     Math.min(Math.max(-26.5 + (tip[1] + 15.5) * 0.2, -28), -22),
     -1.4,
   ];
   const middle: Vec3 = add(mix(first, tip, 0.5), [4.3, 1.2, 0]);
-  return [root, first, [middle[0], middle[1], 4.6], tip];
+  return [root, first, [middle[0], middle[1], 3.9], tip];
 }
 
 function thumbAt(press: number, tip: readonly [number, number]): Vec3[] {
@@ -208,14 +209,14 @@ export function addFinger(
         depth: jointRadius(i) * 0.94,
       })),
       {
-        at: add(points[3], scale(along, tip * 0.65)),
-        width: tip * 0.76,
-        depth: tip * 0.72,
+        at: add(points[3], scale(along, tip * 0.58)),
+        width: tip * 0.8,
+        depth: tip * 0.73,
       },
       {
-        at: add(points[3], scale(along, tip * 0.96)),
-        width: tip * 0.28,
-        depth: tip * 0.26,
+        at: add(points[3], scale(along, tip * 0.86)),
+        width: tip * 0.48,
+        depth: tip * 0.42,
       },
       { at: add(points[3], scale(along, tip)), width: 0.02, depth: 0.02 },
     ],
@@ -285,15 +286,28 @@ export function addFinger(
 
   const up = normalize(sub(nailFaces, scale(along, dot(nailFaces, along))));
   const across = cross(up, along);
-  const long = tip * (0.56 + visuals.nailGrowth * scaleFactor);
-  const middle = add(
-    add(points[3], scale(along, long - tip * 0.95)),
-    scale(up, tip * 0.93),
-  );
-  const frame: Mat4 = [...across, 0, ...up, 0, ...along, 0, ...middle, 1];
-  withTransform(mesh, frame, () =>
-    ball(mesh, [0, 0, 0], [tip * 0.67, tip * 0.13, long], nail),
-  );
+  const growth = visuals.nailGrowth * scaleFactor;
+  // The cuticle stays buried in the finger. The plate arches across the
+  // pad and slopes down towards its free edge, even as the nail grows.
+  const plate = [
+    [-0.82, 0, 1.01],
+    [-0.67, 0.46, 1.09],
+    [-0.4, 0.56, 1.1],
+    [0, 0.57, 1.06],
+    [0.38 + growth, 0.53, 0.97 - growth * 0.2],
+    [0.58 + growth, 0.45, 0.89 - growth * 0.2],
+    [0.66 + growth, 0, 0.82 - growth * 0.2],
+  ];
+  const rows = plate.map(([length, width, height]) => {
+    const center = add(points[3], scale(along, length * tip));
+    return Array.from({ length: 13 }, (_, j) => {
+      const angle = ((j % 12) * Math.PI) / 6;
+      const x = width * Math.cos(angle);
+      const y = height - 0.42 * x * x + 0.16 * width * (Math.sin(angle) - 1);
+      return add(center, add(scale(across, x * tip), scale(up, y * tip)));
+    });
+  });
+  addSurface(mesh, rows, nail, false, true);
 }
 
 /** Skin paint helper shared between hand and static body layer. */
@@ -339,7 +353,7 @@ export function buildHand(
       mesh,
       finger.joints,
       finger.radii,
-      [-0.45, 0, 0.9],
+      [-0.65, -0.17, 0.75],
       visuals,
       1,
       skin,
@@ -352,7 +366,7 @@ export function buildHand(
     mesh,
     thumbAt(press, tip),
     THUMB_RADII,
-    [0.3, 0, 0.95],
+    [0.15, 0, 0.98],
     visuals,
     0.7,
     skin,
@@ -362,21 +376,21 @@ export function buildHand(
   addBodySurface(
     mesh,
     [
-      { at: [10.5, -38, BACK - 5.6], width: 7.5, depth: 4.6 },
-      { at: [9, -29, BACK - 5], width: 11.5, depth: 5.3 },
-      { at: [5, -15, BACK - 4.8], width: 15, depth: 5.4 },
-      { at: [1, -2, BACK - 4.5], width: 12, depth: 4.4 },
-      { at: [-1, 4, BACK - 4], width: 8, depth: 3.4 },
+      { at: [10.5, -38, BACK - 5], width: 6.6, depth: 4.2 },
+      { at: [9, -29, BACK - 4.6], width: 10, depth: 4.8 },
+      { at: [5, -15, BACK - 4.3], width: 13, depth: 4.8 },
+      { at: [1, -2, BACK - 4], width: 11, depth: 4 },
+      { at: [-1, 4, BACK - 3.5], width: 7, depth: 3.1 },
     ],
     skin,
   );
-  ball(mesh, [13, -27, BACK - 4.1], [6.5, 9, 4.8], skin);
+  ball(mesh, [13, -27, BACK - 3.8], [5.8, 8.5, 4.3], skin);
 
   const wrist: Vec3 = [10.5, -37, -9];
   const forearm: Vec3 = [22, -75, 10];
   const elbow: Vec3 = [40, -135, 44];
-  cone(mesh, wrist, forearm, 7.6, 9, skin);
-  ball(mesh, add(wrist, [5.5, -4, 1]), [3.2, 3.6, 3.2], skin);
+  cone(mesh, wrist, forearm, 6.6, 8.7, skin);
+  ball(mesh, add(wrist, [4.9, -4, 1]), [2.8, 3.2, 2.8], skin);
   addCuff(mesh, mix(wrist, forearm, 0.41), mix(wrist, forearm, 0.63), 10.4, {
     color: visuals.cuff,
     material: MATERIAL.fabric,

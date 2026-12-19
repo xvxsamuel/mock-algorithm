@@ -19,39 +19,92 @@ function checkReelFeedback() {
   const player = mount(
     () => app.useReelFeedback.useReelFeedback(feed)?.feedback,
   );
-  const swipe = (tier, watchMs, source = "interest", variant) => {
-    const video = { category: "gaming", tier, durationSec: 8 };
-    const i = feed.history.length + 1;
-    const impression = app.impression.startImpression(
+  const refresh = () => {
+    const history = feed.history.map(({ impression }) => impression);
+    const all = [...history, feed.current];
+    feed.confirmedLayer = app.rabbitHole.rabbitHoleOf(history).confirmed;
+    feed.telemetry.rabbitHole = app.rabbitHole.rabbitHoleOf(all);
+    feed.telemetry.storylines = app.storyline.storylinesOf(all);
+    player.touch();
+    return player.flush();
+  };
+  const play = (tier, source = "interest", variant, revisit = false) => {
+    if (feed.current) {
+      feed.history.push({
+        impression: { ...feed.current, endedAt: feed.sessionMs },
+      });
+    }
+    const video =
+      typeof tier === "number"
+        ? { category: "gaming", tier, durationSec: 8 }
+        : tier;
+    feed.current = app.impression.startImpression(
       video,
-      i,
-      0,
-      0,
-      false,
+      feed.history.length + 1,
+      feed.sessionMs,
+      feed.sessionMs,
+      revisit,
       0,
       source,
       variant,
     );
-    feed.history.push({
-      impression: { ...impression, watchMs, endedAt: watchMs },
-    });
-    feed.sessionMs += watchMs;
-    player.touch();
-    return player.flush();
+    return refresh();
+  };
+  const watch = (ms) => {
+    feed.current.watchMs += ms;
+    feed.sessionMs += ms;
+    return refresh();
   };
   try {
-    assert.equal(player.flush(), undefined);
-    assert.equal(swipe(0, 6000, "explore").title, "TOPIC TEST");
-    assert.equal(swipe(0, 9000, "explore"), undefined);
-    assert.equal(swipe(1, 400), undefined);
-    const layer = swipe(1, 7000);
-    assert.equal(layer.kind, "layer");
+    assert.equal(play(0, "explore"), undefined);
+    watch(6000);
+    const introduction = play(0, "explore");
+    assert.equal(introduction.title, "TOPIC TEST");
+    watch(400);
+    assert.equal(play(0), introduction);
+    assert.equal(watch(8000), undefined);
+    assert.equal(play(1), undefined);
+    assert.equal(watch(400), undefined);
+    assert.equal(play(1), undefined);
+    const test = watch(2400);
+    assert.equal(test.state, "testing");
+    assert.equal(test.previous, 1);
+    assert.equal(test.progress, 0.5);
+    assert.equal(watch(4600).progress, 1);
+    const layer = play(1);
+    assert.equal(layer.state, "reached");
+    assert.equal(layer.total, 4);
     assert.equal(layer.layer, 2);
-    assert.equal(swipe(1, 500), layer);
-    assert.equal(swipe(1, 8500), undefined);
-    assert.equal(swipe(1, 3000, "interest", "A"), undefined);
+    watch(500);
+    assert.equal(play(1), layer);
+    assert.equal(watch(10000), undefined);
+    play(2);
+    watch(300);
+    assert.equal(play(2), undefined);
+    watch(300);
+    const stopped = play(1);
+    assert.equal(stopped.state, "stopped");
+    assert.equal(stopped.previous, 2);
+    assert.equal(stopped.layer, 3);
+    watch(10500);
+    play(1, "interest", "A");
+    assert.equal(watch(3000), undefined);
+    assert.equal(play(1, "interest", "B"), undefined);
+    watch(6000);
     feed.telemetry.exp1 = { decision: "kept_B", deltaMs: 1500 };
-    assert.equal(swipe(1, 6000, "interest", "B").title, "TEST RESULT");
+    assert.equal(play(1).title, "TEST RESULT");
+    watch(8000);
+    const [left, right] = app.politics.SIDES_TEST;
+    assert.equal(play(left, "pushed"), undefined);
+    assert.equal(watch(left.durationSec * 1000), undefined);
+    assert.equal(play(right, "pushed"), undefined);
+    watch(400);
+    const next = app.politics.LADDERS.left.rungs[1].videos[0];
+    assert.equal(play(next, "pushed", undefined, true), undefined);
+    assert.equal(watch(3000), undefined);
+    assert.equal(play(next, "pushed"), undefined);
+    assert.equal(watch(next.durationSec * 1000).total, 5);
+    assert.equal(play(0).state, "reached");
   } finally {
     player.unmount();
   }
@@ -115,7 +168,9 @@ function checkAdFeedback(run, library) {
     receipt.view(receipt.activeIndex + 1);
     assert.equal(current().feedback, receipt.feedback);
     wait(7500);
-    assert.equal(current().feedback, undefined);
+    assert.equal(current().feedback, receipt.feedback);
+    wait(2500);
+    assert.notEqual(current().feedback?.kind, "ad");
     // Return to the ad and leave it again. Its own auction must be reused.
     current().view(feed.activeIndex);
     wait(500);
@@ -308,6 +363,23 @@ try {
     endedAt: 300,
   }));
   assert.equal(app.rabbitHole.rabbitHoleOf(skipped).side, null);
+  // Sunset follows session progress, even in a run without any pressure.
+  assert.equal(app.story.darknessOf(0), 0);
+  assert.equal(app.story.darknessOf(0.5), 0.5);
+  assert.equal(app.story.darknessOf(1), 1);
+  const quiet = {
+    metrics: { p_held: -1, h_watch: 0, k_ni: 0 },
+    story: null,
+    exp1: {},
+    persuadability: 0,
+  };
+  assert.equal(app.story.pressureOf(1, quiet), 0);
+  assert.ok(
+    app.story.pressureOf(1, {
+      ...quiet,
+      metrics: { ...quiet.metrics, p_held: 4, h_watch: 1 },
+    }) > 0.9,
+  );
   checkReelFeedback();
   console.log(
     "Library filters, skipped probes, reel feedback and ad rotation passed.",

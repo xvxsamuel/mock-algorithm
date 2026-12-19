@@ -37,8 +37,8 @@
   display: block;
   width: 14px;
   height: 14px;
-  border: 3px solid rgb(140 228 242 / 0.45);
-  background: rgb(11 17 28 / 0.55);
+  border: 3px solid rgb(243 217 168 / 0.45);
+  background: rgb(9 19 15 / 0.55);
   box-shadow: 0 0 0 2px rgb(0 0 0 / 0.45);
   opacity: 0;
   transition:
@@ -54,13 +54,13 @@
 .room-mark.is-hovered .room-mark-dot,
 .room-mark:focus-visible .room-mark-dot {
   opacity: 1;
-  border-color: #8ce4f2;
-  background: rgb(140 228 242 / 0.3);
+  border-color: var(--scan-amber);
+  background: rgb(243 217 168 / 0.3);
   transform: scale(1.35);
 }
 
 .room-mark:focus-visible {
-  outline: 3px solid #8ce4f2;
+  outline: 3px solid var(--scan-amber);
   outline-offset: 4px;
 }
 
@@ -68,20 +68,20 @@
 @keyframes room-shift-ping {
   0% {
     transform: scale(1);
-    border-color: #ff4f64;
-    box-shadow: 0 0 0 0 rgb(255 79 100 / 0.85);
+    border-color: var(--scan-red);
+    box-shadow: 0 0 0 0 rgb(242 172 145 / 0.85);
     opacity: 1;
   }
   50% {
     transform: scale(1.85);
-    border-color: #ff4f64;
-    box-shadow: 0 0 0 18px rgb(255 79 100 / 0);
+    border-color: var(--scan-red);
+    box-shadow: 0 0 0 18px rgb(242 172 145 / 0);
     opacity: 1;
   }
   100% {
     transform: scale(1);
-    border-color: rgb(140 228 242 / 0.65);
-    box-shadow: 0 0 0 0 rgb(255 79 100 / 0);
+    border-color: rgb(243 217 168 / 0.65);
+    box-shadow: 0 0 0 0 rgb(242 172 145 / 0);
     opacity: 0.72;
   }
 }
@@ -94,7 +94,7 @@
 @media (prefers-reduced-motion: reduce) {
   .room-mark.is-ping .room-mark-dot {
     animation: none;
-    border-color: #ff4f64;
+    border-color: var(--scan-red);
     opacity: 1;
   }
 }

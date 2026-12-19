@@ -224,7 +224,14 @@ export function sideOf(watch: WatchOf): Side | null {
   return a >= b ? "left" : "right";
 }
 
-export function darknessOf(
+/** The same sunset for every session. An early ending still reaches night. */
+export function darknessOf(arcProgress: number): number {
+  const t = clamp01(arcProgress);
+  return t * t * (3 - 2 * t);
+}
+
+/** Only the unsettling changes follow the feed's success at holding attention. */
+export function pressureOf(
   arcProgress: number,
   {
     metrics,
@@ -234,7 +241,6 @@ export function darknessOf(
   }: Pick<SessionTelemetry, "metrics" | "story" | "exp1" | "persuadability">,
 ): number {
   const through = clamp01(arcProgress);
-  const dusk = 0.34 * through ** 1.5;
   const political = clamp01((metrics.p_held + 1) / 5);
   const heated = clamp01((metrics.h_watch - 0.2) / 0.4);
   const topic = story && !story.stalled ? story.held / 3 : 0;
@@ -247,7 +253,7 @@ export function darknessOf(
       (exp1.decision === "kept_B" ? 0.04 : 0) -
       0.16 * resistance,
   );
-  return clamp01(dusk + pressure * through);
+  return through * clamp01(pressure / 0.66);
 }
 
 /** How far the TV has come towards you after each push step held. */

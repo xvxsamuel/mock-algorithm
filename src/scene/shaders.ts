@@ -1831,6 +1831,7 @@ uniform float uNight;
 uniform float uTime;
 // How dark the room has got, from 0 (the sunny start) to 1 (the end).
 uniform float uDark;
+uniform float uTvBrightness;
 
 out vec4 outColor;
 ${SCREEN_SHARED}
@@ -1968,7 +1969,7 @@ vec3 renderTvGlass(vec2 sceneSize) {
   // Ground the CRT black floor into the cabin's inky shadow palette.
   vec3 shown = mix(uInk * 1.5, tv * tubeVignette, 0.97) * (0.12 + 0.94 * tubeMask) +
     glassTint * (glassSheen + hum) * tubeMask;
-  return clamp(shown, 0.0, 1.0);
+  return clamp(shown, 0.0, 1.0) * uTvBrightness;
 }
 
 // Maximum reach of the inner shadow in hut pixels.

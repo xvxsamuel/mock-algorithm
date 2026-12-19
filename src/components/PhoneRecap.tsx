@@ -18,7 +18,7 @@ import "./PhoneRecap.css";
 
 /** The dark glass holds this long before it answers to anything: a swipe
     that was meant for the last video must not take your reflection away. */
-const HOLD_MS = 2600;
+const HOLD_MS = 3300;
 /** Left alone, the dark glass stays this long, then each card this long.
     Once you swipe for yourself it only moves when you do. */
 const MIRROR_MS = 9000;
@@ -91,25 +91,16 @@ function count(n: number, noun: string) {
 
 type Recap = ReturnType<typeof recapOf>;
 
-/** Explain one signal used for the match, without assigning a motive. */
-function matchLine(id: PersonaId): string {
-  switch (id) {
-    case "skimmer":
-      return "The feed tracked how quickly you skipped videos.";
-    case "regular":
-      return "The feed tracked which topics you spent the most time on.";
-    case "moth":
-      return "The feed counted replays, pauses and videos you returned to.";
-    case "customer":
-      return "The feed compared how much of each ad and video you watched.";
-    case "firebrand":
-      return "The feed tracked how long you watched intense or political videos.";
-    case "skeptic":
-      return "The feed tracked which ads and political videos you skipped.";
-    case "hermit":
-      return "The feed tracked how much of each video you watched.";
-  }
-}
+/** The portrait gets a punchline. The following cards carry the evidence. */
+const TAGLINES: Record<PersonaId, string> = {
+  skimmer: "Fried attention span. Gone before the punchline.",
+  regular: "A few favourites took over the whole feed.",
+  moth: "Once for the rush. Twice to see if it was real.",
+  customer: "The ad break was the main attraction.",
+  firebrand: "Came for the news. Stayed for the outrage.",
+  skeptic: "Saw the bait. Swiped right past it.",
+  hermit: "Just one more video. Then one more.",
+};
 
 function TopicBars({ stats, seconds }: { stats: Recap; seconds: number }) {
   const bars = stats.topics.slice(0, 3).map(({ topic, ms }) => ({
@@ -180,7 +171,7 @@ function cardsOf(
       icon: "user",
       kicker: "YOUR REFLECTION",
       big: name,
-      line: preview ? undefined : matchLine(persona),
+      line: TAGLINES[persona],
     },
   ];
 

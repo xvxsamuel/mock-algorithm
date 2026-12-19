@@ -203,19 +203,30 @@ export function useStorySound(story: StoryState, scene: Scene): void {
 
   // The stove as the hut draws it (useHutScene), without the persona's tint.
   const fire = stoveLight(room.fire, room.darkness);
-  const { darkness, doorStep, tv, arcProgress } = room;
+  const { darkness, pressure, doorStep, tv, arcProgress } = room;
   useEffect(() => {
     setRoom({
       live: entered,
       ended,
       darkness,
+      pressure,
       fire,
       door: doorStep,
       tv,
       arc: arcProgress,
       focus,
     });
-  }, [entered, ended, darkness, fire, doorStep, tv, arcProgress, focus]);
+  }, [
+    entered,
+    ended,
+    darkness,
+    pressure,
+    fire,
+    doorStep,
+    tv,
+    arcProgress,
+    focus,
+  ]);
 
   const { yaw, pitch } = scene.look;
   useEffect(() => {

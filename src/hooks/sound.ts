@@ -164,6 +164,8 @@ export type RoomMix = {
   ended: boolean;
   /** 0 (a sunny afternoon) to 1 (night). */
   darkness: number;
+  /** How strongly the feed drives disturbing effects. */
+  pressure: number;
   /** How much fire is left in the stove, 1 to 0. */
   fire: number;
   /** How far the door has opened, 0 to 4. */
@@ -319,6 +321,7 @@ let mix: RoomMix = {
   live: false,
   ended: false,
   darkness: 0,
+  pressure: 0,
   fire: 1,
   door: 0,
   tv: 0,
@@ -633,7 +636,7 @@ function balance(made: Rig): void {
     (0.025 + 0.15 * smoothstep(0.12, 0.9, darkness)) * gust * near("window"),
     2,
   );
-  aim(ctx, loops.rumble.level.gain, 0.37 * darkness ** 1.6, 2);
+  aim(ctx, loops.rumble.level.gain, 0.37 * mix.pressure ** 1.6, 2);
   // It whistles through the door as far as the door stands open.
   aim(
     ctx,
@@ -680,7 +683,7 @@ function direct(made: Rig): void {
       now + lerp(16_000, 7000, mix.fire / 0.5) * (0.5 + Math.random());
   }
   // At night the timber works, somewhere in the walls or the roof.
-  if (mix.darkness > 0.5 && now >= nextCreak) {
+  if (mix.pressure > 0.5 && now >= nextCreak) {
     if (nextCreak > 0) {
       play("creak", {
         at: [

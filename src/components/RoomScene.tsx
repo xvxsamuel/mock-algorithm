@@ -35,6 +35,7 @@ import {
   ROOM_MARK_ANCHORS,
   useStory,
   type Anchor,
+  type Inspection,
   type RoomMarkAnchor,
 } from "../hooks/useStory";
 import { useStorySound } from "../hooks/useStorySound";
@@ -178,9 +179,8 @@ function RoomScene() {
   const [sessionId, setSessionId] = useState(0);
 
   // Hover/focus inspection of the 8 3D hut objects + 20 s anti-deadlock pause cap.
-  const [hoveredAnchor, setHoveredAnchor] = useState<RoomMarkAnchor | null>(
-    null,
-  );
+  const [inspection, setInspection] = useState<Inspection | null>(null);
+  const hoveredAnchor = inspection?.anchor ?? null;
   const [hoverTimedOutFor, setHoverTimedOutFor] =
     useState<RoomMarkAnchor | null>(null);
   const [hasInspectedOnce, setHasInspectedOnce] = useState(false);
@@ -269,14 +269,14 @@ function RoomScene() {
     if (preview) feed.end();
   }
 
-  const handleInspect = useCallback((anchor: RoomMarkAnchor | null) => {
-    setHoveredAnchor(anchor);
-    setHoverTimedOutFor(null);
-    if (anchor !== null) setHasInspectedOnce(true);
+  const handleInspect = useCallback((next: Inspection | null) => {
+    setInspection(next);
+    if (next) setHasInspectedOnce(true);
+    else setHoverTimedOutFor(null);
   }, []);
 
   const handlePhoneInteract = useCallback(() => {
-    setHoveredAnchor(null);
+    setInspection(null);
     setHoverTimedOutFor(null);
   }, []);
 
@@ -291,7 +291,7 @@ function RoomScene() {
     setShown(null);
     setSources(false);
     setSessionId((n) => n + 1);
-    setHoveredAnchor(null);
+    setInspection(null);
     setHoverTimedOutFor(null);
     setFree(null);
     setHasInspectedOnce(false);
@@ -438,8 +438,9 @@ function RoomScene() {
   };
   const watching = story.tagsFired > 0;
   const note = story.showing.at(0);
-  const activeProbe =
-    hoveredAnchor !== null ? story.probes[hoveredAnchor] : null;
+  const activeProbe = inspection
+    ? { ...story.probes[inspection.anchor], ...inspection }
+    : null;
   const trackingAt = story.fired.tracking?.at;
   const sinceTracking = trackingAt === undefined ? -1 : story.now - trackingAt;
   const showFile = sinceTracking >= HUD_FILE_MS;
@@ -492,7 +493,6 @@ function RoomScene() {
           : `${feed.telemetry.story.topic} ${feed.telemetry.story.held}`
       }
       style={{
-        ["--scan-eye" as string]: `url("${import.meta.env.BASE_URL}eye.svg")`,
         ["--room-light" as string]: (1 - room.darkness * 0.72).toFixed(3),
       }}
     >
@@ -508,7 +508,7 @@ function RoomScene() {
         <WallPlaques
           ref={anchors}
           interactive={entered && (watching || feed.ended)}
-          hovered={hoveredAnchor}
+          inspection={inspection}
           pings={story.pings}
           now={story.now}
           showBodyMark={look.pitch < -28 || feed.ended}
@@ -645,7 +645,14 @@ function RoomScene() {
           profile={showFile && <ScanProfile profile={story.profile} />}
           feedback={
             feedback ? (
-              <ReelFeedback key={reading.until} feedback={feedback} />
+              <ReelFeedback
+                key={
+                  feedback.kind === "layer"
+                    ? `${feedback.topic}-${feedback.layer}-${feedback.state}`
+                    : reading.until
+                }
+                feedback={feedback}
+              />
             ) : note ? (
               <ScanTag key={note.key} tag={note} />
             ) : null

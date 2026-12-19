@@ -53,7 +53,9 @@ function ScanProfile({ profile }: { profile: ProfileState }) {
         <dl>
           <div className="hud-interest">
             <dt>MAIN INTEREST</dt>
-            <dd>{topTopic ? topicLabel(topTopic) : "UNSURE"}</dd>
+            <dd className={topTopic ? "hud-category" : undefined}>
+              {topTopic ? topicLabel(topTopic) : "UNSURE"}
+            </dd>
           </div>
           <div>
             <dt>EST. AGE</dt>
