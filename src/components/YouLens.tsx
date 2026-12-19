@@ -12,6 +12,7 @@ import "./YouLens.css";
 const SIGNALS: { code: SignalCode; icon: PixelIconName; label: string }[] = [
   { code: "LIKE", icon: "heart", label: "like" },
   { code: "COMMENTS_OPEN", icon: "comment", label: "comments" },
+  { code: "COMMENT", icon: "comment", label: "commented" },
   { code: "SAVE", icon: "bookmark", label: "save" },
   { code: "SHARE", icon: "share", label: "share" },
   { code: "FOLLOW", icon: "userPlus", label: "follow" },
@@ -59,7 +60,9 @@ function YouLens({ feed, notes }: YouLensProps) {
           )}
           <div className="you-points">
             <p className="figure">{counters.dataPoints.toLocaleString("en")}</p>
-            <p className="eyebrow">data points</p>
+            <p className="eyebrow">
+              {counters.dataPoints === 1 ? "data point" : "data points"}
+            </p>
           </div>
         </header>
 

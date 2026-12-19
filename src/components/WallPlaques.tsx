@@ -36,7 +36,7 @@ const MARKS: Record<RoomMarkAnchor, MarkSpec> = {
   window: {
     at: [-512, 562, -905],
     size: [190, 110],
-    label: "The window: data points collected by the feed",
+    label: "The window: data points from views, actions and guesses",
   },
   fire: {
     at: [STOVE[0] + 30, 140, STOVE[2] + 10],

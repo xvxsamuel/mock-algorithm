@@ -97,7 +97,8 @@ function PlanBreak({ feed, onKeep, onLeave }: PlanBreakProps) {
 
       <ul className="brk-chips">
         <li className="is-you">
-          {feed.counters.dataPointsBefore.toLocaleString("en")} data points
+          {feed.counters.dataPointsBefore.toLocaleString("en")}{" "}
+          {feed.counters.dataPointsBefore === 1 ? "data point" : "data points"}
         </li>
         {sold > 0 && (
           <li className="is-ad">
