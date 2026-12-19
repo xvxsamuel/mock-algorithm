@@ -13,7 +13,7 @@
   justify-content: center;
   padding: 18px 12px;
   gap: clamp(8px, 2.4dvh, 26px);
-  color: #cec6bb;
+  color: var(--scan-tan);
 }
 .calibration h2 {
   font: inherit;
@@ -98,15 +98,20 @@
   font-size: 20px;
   letter-spacing: 0.12em;
   padding: 0 18px;
-  border: 2px solid currentColor;
+  background: var(--focus-corners), var(--scan-well);
+  background-repeat: no-repeat;
 }
 .calibration button:hover,
-.calibration :focus-visible {
-  outline: 2px solid var(--scan-cyan);
+.calibration button:focus-visible {
+  background-color: var(--scan-off);
+  outline: 2px solid var(--scan-green);
   outline-offset: 2px;
 }
+.calibration input:focus-visible {
+  outline: 2px solid var(--scan-green);
+}
 .calibration small {
-  color: #979199;
+  color: var(--scan-dim);
   text-transform: uppercase;
   letter-spacing: 0.1em;
   font-size: 12px;

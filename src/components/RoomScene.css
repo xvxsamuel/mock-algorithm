@@ -142,6 +142,8 @@
 /* The feed's own phone frame, at the size the room gives it (also on small
    screens, where it would otherwise fill the page). */
 .room .phone {
+  --tiktok-red: var(--scan-red);
+  --tiktok-cyan: var(--scan-green);
   width: 100%;
   height: 100%;
   aspect-ratio: auto;
@@ -150,6 +152,74 @@
   box-shadow: none;
   /* Whatever is stacked inside it stays under the dots. */
   isolation: isolate;
+}
+
+/* Keep the footage unobstructed. The viewfinder appears on controls and sheets. */
+.room .phone-tab.is-active,
+.room .phone-nav-item.is-active {
+  color: var(--scan-text);
+}
+.room .phone-tab.is-active::after {
+  background: var(--scan-amber);
+}
+.room .phone-nav-create {
+  background: var(--scan-text);
+}
+.room .rail-button.is-on[data-kind="save"] svg {
+  color: var(--scan-amber);
+}
+.room .phone :is(.rail-follow, .comments-send) {
+  color: var(--scan-ink);
+}
+.room .phone .rail-follow.is-following {
+  background: var(--scan-green);
+}
+.room .phone-sheet {
+  border-radius: 0;
+  filter: var(--panel-shadow);
+}
+.room :is(.comments, .share, .ad-sheet) {
+  padding: 12px 14px 26px;
+  background: var(--finder);
+  color: var(--scan-text);
+}
+.room .ad-sheet {
+  padding: 24px 28px 34px;
+}
+.room .ad-sheet button {
+  border-radius: 0;
+  background: var(--focus-corners), var(--scan-amber);
+  background-repeat: no-repeat;
+  color: var(--scan-ink);
+  font: 16px/1.3 var(--font-pixel);
+}
+.room :is(.share-header, .comments-header, .ad-sheet h2) {
+  color: var(--scan-amber);
+  font: 17px/1.2 var(--font-pixel);
+}
+.room :is(.comment-user, .comment-meta, .comment-like, .ad-sheet-note) {
+  color: var(--scan-tan);
+}
+.room :is(.share-circle-plain, .comments-input input, .comment-avatar-me) {
+  background: var(--scan-off);
+  color: var(--scan-text);
+}
+.room .comments-input input::placeholder {
+  color: var(--scan-tan);
+}
+.room .phone-sheet :focus-visible {
+  outline: 2px solid var(--scan-amber);
+}
+.room .phone-toast {
+  color: var(--scan-text);
+  background: var(--focus-corners), var(--scan-panel);
+  background-repeat: no-repeat;
+  border-radius: 0;
+  font: 15px/1.35 var(--font-pixel);
+  filter: var(--panel-shadow);
+  max-width: 90%;
+  white-space: normal;
+  text-align: center;
 }
 
 /* --- What the algorithm sees, over the hut --- */

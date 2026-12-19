@@ -31,9 +31,9 @@ const SWIPE_SHARE = 0.18;
 const LAND_MS = 800;
 
 const INK = "#050302";
-const RED = "#ff886e";
-const CYAN = "#78eada";
-const GOLD = "#ffd083";
+const RED = "var(--scan-red)";
+const GREEN = "var(--scan-green)";
+const GOLD = "var(--scan-amber)";
 
 /** What the phone is showing at the end, for the room around it. */
 export type RecapShown = {
@@ -175,8 +175,8 @@ function cardsOf(
   const cards: Card[] = [
     {
       key: "match",
-      accent: CYAN,
-      glow: "#33474e",
+      accent: GREEN,
+      glow: "#394b34",
       icon: "user",
       kicker: "YOUR REFLECTION",
       big: name,
@@ -187,8 +187,8 @@ function cardsOf(
   if (videoMs > 0) {
     cards.push({
       key: "topics",
-      accent: CYAN,
-      glow: "#36928f",
+      accent: GREEN,
+      glow: "#76a269",
       icon: "play",
       kicker: "WATCH TIME",
       big: duration(videoSeconds, videoMs),
@@ -205,8 +205,8 @@ function cardsOf(
       change === 0 ? "just as often" : change > 0 ? "more often" : "less often";
     cards.push({
       key: "mix",
-      accent: "#a1c6ff",
-      glow: "#526fa1",
+      accent: GOLD,
+      glow: "#a78953",
       icon: topic,
       kicker: "IN YOUR FEED",
       big: topicLabel(topic),
@@ -267,8 +267,8 @@ function cardsOf(
     const hot = winner === "heated" || heated.plays * 3 >= plays;
     cards.push({
       key: "heat",
-      accent: hot ? RED : CYAN,
-      glow: hot ? "#a7483c" : "#33474e",
+      accent: hot ? RED : GREEN,
+      glow: hot ? "#a7483c" : "#394b34",
       icon: "target",
       kicker: "CALM OR HEATED",
       big: `${heated.plays} of ${plays}`,
@@ -324,8 +324,8 @@ function cardsOf(
 
   cards.push({
     key: "summary",
-    accent: CYAN,
-    glow: "#527e8c",
+    accent: GREEN,
+    glow: "#557849",
     icon: "eye",
     kicker: "YOUR SESSION",
     big: duration(sessionSeconds, sessionMs),
