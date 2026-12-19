@@ -5,7 +5,8 @@
  *   node scripts/sim/run.mjs --label try --personas dog-lover,gamer --seeds 3 --run demo
  *
  * --label     folder name under the output folder (default "run")
- * --personas  comma-separated ids (default: all of personas.mjs)
+ * --personas  comma-separated ids, or "habits" for one ordinary visitor
+ *             scrolling in seven ways (default: the scored roster)
  * --seeds     sessions per persona (default 8)
  * --run       full (the 8 minute exhibition run, default) or demo
  * --jobs      worker processes (default 4)
@@ -17,7 +18,7 @@ import { fork } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { PERSONAS, personaById } from "./personas.mjs";
+import { HABITS, PERSONAS, personaById } from "./personas.mjs";
 
 export const OUT_ROOT =
   process.env.SIM_OUT ?? "D:/mock-algorithm-media/work/sim";
@@ -88,9 +89,12 @@ if (isWorker) {
   const label = args.label ?? "run";
   const seeds = Number(args.seeds ?? 8);
   const runName = args.run === "demo" ? "demo" : "full";
-  const ids = args.personas
-    ? String(args.personas).split(",")
-    : PERSONAS.map((persona) => persona.id);
+  const ids =
+    args.personas === "habits"
+      ? HABITS.map((persona) => persona.id)
+      : args.personas
+        ? String(args.personas).split(",")
+        : PERSONAS.map((persona) => persona.id);
   const jobs = [];
   for (const persona of ids) {
     personaById(persona);
