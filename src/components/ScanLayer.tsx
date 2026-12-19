@@ -126,6 +126,7 @@ function rootOf(anchor: Anchor, target: Rect, box: Rect): Point {
 function probeSpot(
   target: Rect,
   phone: Rect | null,
+  menu: Rect | null,
   w: number,
   h: number,
   width: number,
@@ -133,26 +134,40 @@ function probeSpot(
 ): Spot {
   const centre = (target.left + target.right - w) / 2;
   const level = (target.top + target.bottom - h) / 2;
+  const right = width - w - EDGE;
+  const bottom = height - h - EDGE;
   const options = [
     [target.right + BOARD_GAP, level],
     [target.left - w - BOARD_GAP, level],
     [centre, target.bottom + BOARD_GAP],
     [centre, target.top - h - BOARD_GAP],
-    [width - w - EDGE, 32],
-    [EDGE, 32],
+    [right, EDGE],
+    [EDGE, EDGE],
+    [right, bottom],
+    [EDGE, bottom],
   ];
+  if (menu) {
+    // On small screens a wide reading may need its own row beside the phone.
+    options.push([centre, menu.bottom + EDGE], [centre, menu.top - h - EDGE]);
+  }
+  if (phone) {
+    options.push([centre, phone.top - h - 12], [centre, phone.bottom + 12]);
+  }
   const places = options.map(([ox, oy]) => {
-    const x = clamp(ox, EDGE, width - w - EDGE);
-    const y = clamp(oy, 28, height - h - EDGE);
+    const x = clamp(ox, EDGE, right);
+    const y = clamp(oy, EDGE, bottom);
     const rect = { left: x, top: y, right: x + w, bottom: y + h };
     const cost =
-      Math.abs(x - ox) +
-      Math.abs(y - oy) +
+      Math.hypot(x - centre, y - level) +
       overlap(rect, target, 8) * 2 +
       (phone ? overlap(rect, phone, 12) : 0);
-    return { x, y, cost };
+    return { x, y, cost, blocksMenu: menu && overlap(rect, menu, 8) > 0 };
   });
-  return places.reduce((a, b) => (a.cost <= b.cost ? a : b));
+  // Even a small overlap with the pause button makes it harder to tap.
+  return places.reduce((a, b) => {
+    if (a.blocksMenu !== b.blocksMenu) return a.blocksMenu ? b : a;
+    return a.cost <= b.cost ? a : b;
+  });
 }
 
 /** Hinge both panels about the inner edges in phone-local space. With a
@@ -167,19 +182,23 @@ function projectPanels(
   still: boolean,
 ) {
   const inner = pose.halfWidth + clamp(width * 0.025, 12, 40);
-  const top = clamp(
-    -pose.halfHeight * 0.32,
-    28 - height / 2,
-    height / 2 - Math.max(file.offsetHeight, review.offsetHeight) - 24,
-  );
   const angle = still ? 0 : Math.PI / 20;
   const transform = (element: HTMLElement, side: number) => {
     if (!element.childElementCount) return;
-    // At rest, the projected outer edge should fit the layout width.
-    // The edge nearer the eye would otherwise grow past the viewport.
+    // The profile stays put as notes of different heights arrive. Raise
+    // short readings towards the top of the phone to leave the TV visible.
+    const available = Math.max(1, height - (side === 1 ? 84 : 40));
+    const top = clamp(
+      -pose.halfHeight * (side === 1 ? 0.9 : 0.48),
+      20 - height / 2,
+      20 - height / 2 + available - element.offsetHeight,
+    );
+    // Keep the near edge in the viewport when the panels turn.
     const outer = inner + element.offsetWidth;
-    const scale =
-      pose.depth / (pose.depth * Math.cos(angle) + outer * Math.sin(angle));
+    const scale = Math.min(
+      pose.depth / (pose.depth * Math.cos(angle) + outer * Math.sin(angle)),
+      available / element.offsetHeight,
+    );
     element.style.transform = [
       pose.transform,
       `translate3d(${side * inner}px, ${top}px, 0)`,
@@ -306,9 +325,13 @@ function ScanLayer({
         if (target) {
           const w = pBox.offsetWidth;
           const h = pBox.offsetHeight;
+          const menu = layer
+            .closest(".room")
+            ?.querySelector(".room-menu-toggle");
           const { x, y } = probeSpot(
             target,
             phone,
+            menu ? localRect(menu.getBoundingClientRect(), origin) : null,
             w,
             h,
             origin.width,
@@ -326,7 +349,7 @@ function ScanLayer({
             markers.push({
               at,
               to: gripOf(box, at),
-              tone: now.probe.hot ? "red" : "cyan",
+              tone: now.probe.hot ? "red" : "green",
               active: true,
             });
           }
@@ -359,7 +382,7 @@ function ScanLayer({
         markers.push({
           at: markerAt(anchor, target),
           active: stirs || waking,
-          tone: stirs ? "red" : waking ? "cyan" : "plain",
+          tone: stirs ? "red" : waking ? "green" : "plain",
         });
       }
 
@@ -371,7 +394,7 @@ function ScanLayer({
           delete hand.dataset.on;
         } else {
           const [x, y] = markerAt(now.lead, leadTo);
-          markers.push({ at: [x, y], active: true, tone: "cyan" });
+          markers.push({ at: [x, y], active: true, tone: "green" });
           hand.dataset.on = "";
           hand.style.transform = `translate(${Math.round(x - HAND_TIP)}px, ${Math.round(y + 8)}px)`;
         }
