@@ -1,0 +1,89 @@
+﻿.signal-ticks {
+  position: absolute;
+  inset: 0;
+  z-index: 26;
+  pointer-events: none;
+  user-select: none;
+}
+
+.signal-tick {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  justify-items: center;
+  width: max-content;
+  font: 18px/1 var(--font-pixel);
+  letter-spacing: 0.04em;
+  color: var(--scan-text);
+  -webkit-text-stroke: 4px var(--scan-ink);
+  paint-order: stroke fill;
+  text-shadow: 0 3px 0 var(--scan-ink);
+  animation: signal-float 1800ms ease-in-out both;
+  transition: translate 150ms ease-out;
+}
+
+.signal-tick b {
+  font: 44px/1 var(--font-pixel);
+  letter-spacing: -0.05em;
+  color: var(--scan-cyan);
+  -webkit-text-stroke-width: 6px;
+  text-shadow: 0 4px 0 var(--scan-ink);
+}
+
+@keyframes signal-float {
+  0% {
+    opacity: 0;
+    transform: translate(var(--from-x), var(--from-y)) scale(0);
+    animation-timing-function: ease-out;
+  }
+  6% {
+    opacity: 1;
+  }
+  17% {
+    transform: translateY(-4px) scale(1.09);
+    opacity: 1;
+  }
+  26%,
+  64% {
+    transform: none;
+    opacity: 1;
+  }
+  45% {
+    transform: translateY(-6px);
+  }
+  100% {
+    transform: translateY(var(--rise)) scale(0.9);
+    opacity: 0;
+  }
+}
+
+.room.is-in-menu .signal-tick {
+  animation-play-state: paused;
+  visibility: hidden;
+}
+
+@media (max-width: 600px), (max-height: 540px) {
+  .signal-tick {
+    font-size: 15px;
+  }
+  .signal-tick b {
+    font-size: 36px;
+  }
+}
+@media (max-width: 559px) {
+  .signal-tick {
+    width: 64px;
+    text-align: center;
+    font-size: 12px;
+    line-height: 1.15;
+    text-wrap: balance;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .signal-tick {
+    animation: none;
+    transition: none;
+  }
+}

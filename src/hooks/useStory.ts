@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cappedWatchRatio, type Impression } from "../algorithm/impression";
-import type { ScoredVideo } from "../algorithm/ranking";
 import {
   formatRungHeld,
   livePersonaOf,
@@ -12,7 +11,6 @@ import {
   QUICK_SKIP_MS,
   REWATCH_RATIO,
 } from "../algorithm/signals";
-import type { FeedSource } from "../algorithm/sources";
 import {
   autoAdvanceMs,
   BEAT_ORDER,
@@ -47,7 +45,12 @@ import {
 } from "../data/politics";
 import { STORYLINES } from "../data/storylines";
 import type { Video } from "../data/videos";
-import type { FeedController, FeedItem } from "./useFeed";
+import {
+  POINTS_PER_SECOND,
+  POINTS_PER_VIDEO,
+  type FeedController,
+  type FeedItem,
+} from "./useFeed";
 
 /** Standard event tag duration. */
 const TAG_MS = 5200;
@@ -59,15 +62,11 @@ const BEAT_GAP_MS = 9000;
 const OVERDUE_GAP_MS = 400;
 /** From here the session is nearly over and no board can wait. */
 const LAST_CALL = 0.93;
-/** Beats that fire without a pop-up: the rabbit hole window that opens
-    with the push already says it, so a second window would only repeat it. */
-const SILENT_BEATS: ReadonlySet<string> = new Set<BeatId>(["push"]);
-const LONG_BEATS: ReadonlySet<string> = new Set<BeatId>([
-  "test",
+/** All milestones still drive room changes and simulator traces. Only
+    these three add information absent from the profile and reel feedback. */
+const VISIBLE_BEATS: ReadonlySet<string> = new Set<BeatId>([
+  "tracking",
   "sides",
-  "push",
-  "deeper",
-  "you",
   "steer",
 ]);
 const CASE_MS = 6000;
@@ -130,7 +129,7 @@ export type ScanTag = {
   /** Leads the board, so that it reads before any word on it. */
   icon?: TagIcon;
   name: string;
-  /** Optional right-edge plate badge (e.g. STEP 2 OF 5). */
+  /** Optional right-edge plate badge (e.g. LAYER 2 OF 5). */
   endPlate?: string;
   value: string;
   line?: string;
@@ -201,8 +200,8 @@ export type ProfileSlot = {
 
 export type ProfileState = {
   signals: number;
-  confidence: number;
-  stage: number;
+  topTopic: Category | null;
+  topics: FeedController["topicScores"];
   explore: number;
   slots: ProfileSlot[];
   push: PushState | null;
@@ -213,38 +212,6 @@ export type PushState = {
   side: Side;
   /** Highest confirmed step, -1 for none. */
   level: number;
-  /** The step under test and how close it is to committing (0..1). */
-  testing: { level: number; lean: number; samples: number } | null;
-  /** It tested a step twice and you did not bite. */
-  stalled: number | null;
-};
-
-export type RailItem = {
-  key: string;
-  label: string;
-  icon: Category;
-  score: number;
-  picked: boolean;
-  badge: string | null;
-  red: boolean;
-};
-
-export type RailPart = {
-  key: "you" | "popular" | "extreme" | "paid" | "bots";
-  label: string;
-  value: number;
-};
-
-export type RailState = {
-  title: string;
-  /** Why it was picked: only ads and rescues get a window of their own. */
-  source: FeedSource;
-  candidates: number;
-  filtered: number;
-  reason: string;
-  red: boolean;
-  items: RailItem[];
-  parts: RailPart[];
 };
 
 export type RoomState = {
@@ -291,11 +258,6 @@ export function topicLabel(topic: Category): string {
   return SHORT[topic];
 }
 
-function topicWord(topic: Category): string {
-  const word = topicLabel(topic).toLowerCase();
-  return word.charAt(0).toUpperCase() + word.slice(1);
-}
-
 /** "a cooking video", for sentences. */
 function aVideo(topic: Category): string {
   return topic === "animals"
@@ -334,17 +296,13 @@ function heatOf(video: Video, ad: boolean): number {
   return STEP_HEAT[tierOf(video)];
 }
 
-/** "STEP 3 OF 4", for your own topic's storyline. */
+/** "LAYER 3 OF 4", for your own topic's storyline. */
 function storyStepText(story: LeadStory): string {
-  return `STEP ${story.held + 1} OF ${TOP_TIER + 1}`;
+  return `LAYER ${story.held + 1} OF ${TOP_TIER + 1}`;
 }
 
 function countOf(count: number, one: string, many: string): string {
   return count === 1 ? one : `${count} ${many}`;
-}
-
-function percent(value: number): string {
-  return `${Math.round(Math.min(Math.max(value, 0), 1) * 100)}%`;
 }
 
 function seenOf(feed: FeedController) {
@@ -381,10 +339,9 @@ const MOOD_AT: Record<string, number> = {
   HEATED: 0.95,
 };
 
-export const STAGES = ["STUDY", "HOOK", "TEST", "PUSH"] as const;
-
 function ageOf(feed: FeedController): string {
-  return feed.traits.find((entry) => entry.key === "age")?.value ?? "16–24";
+  if (!feed.topicScores.some(({ score }) => score > 0)) return "UNSURE";
+  return feed.traits.find((entry) => entry.key === "age")?.value ?? "UNSURE";
 }
 
 function topicsChart(feed: FeedController): SlotChart {
@@ -423,108 +380,6 @@ function ageChart(value: string): SlotChart | undefined {
 }
 
 /* ------------------------------------------------------------------ */
-/* Up Next rail                                                        */
-/* ------------------------------------------------------------------ */
-
-const REASON: Record<FeedSource, string> = {
-  interest: "A SAFE BET",
-  explore: "A WILDCARD",
-  rescue: "TO KEEP YOU",
-  bridge: "A SIDE TEST",
-  ad: "AN AD",
-  pushed: "A PUSH",
-};
-
-function partsOf(pick: ScoredVideo): RailPart[] {
-  const sum = (test: (label: string, from: string) => boolean) =>
-    pick.parts
-      .filter((part) => part.value > 0 && test(part.label, part.from))
-      .reduce((total, part) => total + part.value, 0);
-  const parts: RailPart[] = [
-    {
-      key: "you",
-      label: "Your taste",
-      value: sum((_label, from) => from === "you"),
-    },
-    {
-      key: "popular",
-      label: "Trending",
-      value: sum(
-        (label, from) => from === "engine" && !label.includes("intensity"),
-      ),
-    },
-    {
-      key: "extreme",
-      label: "Intensity",
-      value: sum((label) => label.includes("intensity")),
-    },
-    {
-      key: "paid",
-      label: "Ad money",
-      value: sum((_label, from) => from === "paid"),
-    },
-    {
-      key: "bots",
-      label: "Push boost",
-      value: sum((_label, from) => from === "pushed"),
-    },
-  ];
-  return parts.filter((part) => part.value > 0.001);
-}
-
-function railOf(feed: FeedController): RailState | null {
-  const next = feed.items[feed.activeIndex + 1];
-  if (next === undefined) return null;
-  const { ranking } = next;
-  const all = [ranking.pick, ...ranking.runnersUp].slice(0, 4);
-  const best = Math.max(...all.map((entry) => entry.score), 0.01);
-  const floor = Math.min(...all.map((entry) => entry.score), 0);
-  const red = ranking.source !== "interest" && ranking.source !== "explore";
-  const items: RailItem[] = all
-    .map((entry) => {
-      const rung = rungOf(entry.video);
-      const picked = entry === ranking.pick;
-      return {
-        key: entry.video.id,
-        label:
-          rung !== null
-            ? LADDERS[rung.side].rungs[rung.level].label
-            : topicLabel(entry.video.category),
-        icon: entry.video.category,
-        score: Math.max(
-          (entry.score - floor) / Math.max(best - floor, 0.01),
-          0.04,
-        ),
-        picked,
-        badge:
-          rung !== null
-            ? `STEP ${rung.level + 1} OF 5`
-            : picked && ranking.source === "explore"
-              ? "RANDOM PICK"
-              : picked && next.expVariant !== undefined
-                ? `TEST ${next.expVariant}`
-                : null,
-        red: picked && (red || rung !== null),
-      };
-    })
-    .sort((a, b) => b.score - a.score);
-  const pickedRung = rungOf(ranking.pick.video);
-  return {
-    title:
-      pickedRung !== null
-        ? LADDERS[pickedRung.side].rungs[pickedRung.level].title
-        : topicWord(ranking.pick.video.category),
-    candidates: ranking.candidates,
-    filtered: ranking.filteredOut,
-    reason: REASON[ranking.source],
-    source: ranking.source,
-    red,
-    items,
-    parts: partsOf(ranking.pick),
-  };
-}
-
-/* ------------------------------------------------------------------ */
 /* Behavioral Trigger Evaluation & Honest Dynamic Beat Copy            */
 /* ------------------------------------------------------------------ */
 
@@ -544,6 +399,8 @@ function beatTriggered(
   run: Run,
 ): boolean {
   const win = windowOf(run, beat);
+  // Never give away the second half of a comparison, even on a slow run.
+  if (beat === "sides" && feed.telemetry.rabbitHole.sidesSeen < 2) return false;
   if (arcP >= win.fallbackAt) return true;
   if (arcP < win.eligibleAt) return false;
   const finished = feed.history.map((h) => h.impression);
@@ -592,8 +449,7 @@ function beatTriggered(
     case "leave":
       return telemetry.skipStreak >= 3 || telemetry.exitRisk >= 0.48;
     case "sold":
-      // Said over an ad or straight after one, so the price is that ad's.
-      return feed.current.source === "ad" || last?.source === "ad";
+      return last?.source === "ad";
     case "sides": {
       const seenIds = new Set(finished.map((i) => i.video.id));
       return seenIds.has(SIDES_TEST[0].id) && seenIds.has(SIDES_TEST[1].id);
@@ -732,7 +588,7 @@ function stepsChart(feed: FeedController): SlotChart {
 
 /** How long a board stays up. */
 function tagMs(tag: ScanTag): number {
-  return LONG_BEATS.has(tag.key) ? LONG_TAG_MS : TAG_MS;
+  return tag.key === "sides" || tag.key === "steer" ? LONG_TAG_MS : TAG_MS;
 }
 
 /** The topics of these clips, most shown first; ads and politics apart. */
@@ -780,8 +636,8 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         tone: "cyan",
         icon: "eye",
         name: "NEW FILE",
-        value: "WATCH TIME AND SKIPS",
-        line: "The feed uses both to rank the next videos.",
+        value: "WHAT +1 MEANS",
+        line: `Each +1 marks an action. The simulation logs ${POINTS_PER_VIDEO} data points per reel and ${POINTS_PER_SECOND} per second watched.`,
         place: "right-top",
       };
     case "why":
@@ -921,26 +777,21 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
       };
     }
     case "sides": {
-      const { sidesSeen } = telemetry.rabbitHole;
       return {
         key: beat,
         anchor: "scale",
         tone: side === null ? "cyan" : "red",
         icon: "scales",
-        name: "SIDE TEST",
+        name: "POLITICAL TEST",
         value:
           side !== null
-            ? `PICKED: ${LADDERS[side].rungs[0].label}`
-            : sidesSeen >= 2
-              ? "NO SIDE PICKED"
-              : "TESTING",
+            ? `PICKED ${LADDERS[side].rungs[0].label}`
+            : "NO SIDE PICKED",
         chart: sideChart(feed, side),
         line:
           side !== null
-            ? "One video from each side. You watched more of this one, so you get more like it."
-            : sidesSeen >= 2
-              ? "One video from each side. You skipped both."
-              : "One video from each side. The one you watch more of wins.",
+            ? "Watch time and reactions tipped the choice."
+            : "You skipped both reels. Neither topic won.",
         place: "right-top",
       };
     }
@@ -956,7 +807,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         name: "RABBIT HOLE",
         endPlate:
           hole.trial !== null && !hole.halted
-            ? `TESTING STEP ${hole.trial.level + 1}`
+            ? `TESTING LAYER ${hole.trial.level + 1}`
             : formatRungHeld(hole.confirmed),
         value:
           ladder === null
@@ -967,28 +818,6 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
       };
     }
     case "deeper": {
-      const story = telemetry.story;
-      if (story !== null && story.held >= 2) {
-        const line = STORYLINES[story.topic];
-        return {
-          key: beat,
-          anchor: "tv",
-          tone: "red",
-          icon: "stairs",
-          name: "ONE STEP FURTHER",
-          endPlate: storyStepText(story),
-          value: line.steps[story.held].label,
-          chart: {
-            kind: "steps",
-            level: story.held,
-            testing: null,
-            lean: 0,
-            stalled: null,
-          },
-          line: `From "${line.steps[story.from].title.toLowerCase()}" to "${line.steps[story.held].title.toLowerCase()}".`,
-          place: "right-top",
-        };
-      }
       // Counted from what was shown, so the board cannot claim more than
       // the visitor just saw: one topic if that fills the feed, else two.
       const last10 = seenOf(feed).slice(-10);
@@ -1067,7 +896,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             icon: "tv",
             name: "REAL CASES",
             value: "INFLUENCE IN THE NEWS",
-            line: "Point at the TV to check the source for each report.",
+            line: "Inspect the TV to see each report’s source.",
             place: "right-top",
           }
         : {
@@ -1077,7 +906,7 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
             icon: "tv",
             name: "REAL CASES",
             value: `REAL ${STORYLINES[telemetry.story.topic].name} FEEDS`,
-            line: "Point at the TV to check the source for each report.",
+            line: "Inspect the TV to see each report’s source.",
             place: "right-top",
           };
   }
@@ -1126,7 +955,6 @@ export function scaleNotchOf(scale: number | null): number | null {
 function buildProbes(
   feed: FeedController,
   room: RoomState,
-  side: Side | null,
   activeMs: number,
   report: NewsReport,
 ): Record<RoomMarkAnchor, ProbeData> {
@@ -1135,7 +963,6 @@ function buildProbes(
 
   const redTallies = room.tallyRed.filter(Boolean).length;
   const adSales = feed.market.sales.filter((s) => s.kind === "ad");
-  const hole = telemetry.rabbitHole;
   return {
     clock: {
       anchor: "clock",
@@ -1178,43 +1005,21 @@ function buildProbes(
             fact: `${room.caseFile.detail ?? room.caseFile.ticker.join(" · ")} (${room.caseFile.source})`,
             hot: false,
           }
-        : isStoryReport(report)
-          ? {
-              anchor: "tv",
-              title: "THE TV",
-              value: `ON AIR: ${report.desk} NEWS`,
-              meter: room.tv,
-              fact: `${report.summary} (${report.sources[0]?.name ?? "source on the last screen"})`,
-              hot: report.severity >= 0.35,
-            }
-          : {
-              anchor: "tv",
-              title: "THE TV",
-              value:
-                side === null
-                  ? "NO TOPIC SELECTED"
-                  : hole.halted
-                    ? "SEQUENCE STOPPED"
-                    : hole.trial !== null
-                      ? `TESTING STEP ${hole.trial.level + 1} OF 5`
-                      : `RABBIT HOLE: ${formatRungHeld(metrics.p_held)}`,
-              // How far the TV has come towards you.
-              meter: room.tv,
-              fact:
-                side === null
-                  ? "The feed uses viewing time and reactions to choose a political topic."
-                  : hole.halted
-                    ? "The feed stopped recommending more extreme videos in this sequence."
-                    : "The TV moves closer as the feed tests more extreme videos.",
-              hot: metrics.p_held >= 1,
-            },
+        : {
+            anchor: "tv",
+            title: "THE TV",
+            value: isStoryReport(report)
+              ? `ON AIR · ${report.desk} NEWS`
+              : report.headline,
+            fact: `${report.summary} (${report.sources[0]?.name ?? "source on the last screen"})`,
+            hot: report.severity >= 0.35,
+          },
     scale: scaleProbe(telemetry.politicalLean),
     window: {
       anchor: "window",
       title: "THE WINDOW",
-      value: `PROFILE SCORE ${Math.round(telemetry.profileConfidence * 100)}/100`,
-      meter: telemetry.profileConfidence,
-      fact: "This score uses the number of plays and your strongest topic signal. In the real world, sites using the TikTok Pixel can share visitor activity with TikTok.",
+      value: `${feed.counters.dataPoints.toLocaleString("en-US")} DATA POINTS`,
+      fact: `This simulation counts ${POINTS_PER_VIDEO} data points per reel and ${POINTS_PER_SECOND} per second watched. Sites using the TikTok Pixel can also share activity with TikTok.`,
       hot: room.eyes || telemetry.persuadability >= 0.55,
     },
     door: {
@@ -1231,9 +1036,8 @@ function buildProbes(
     body: {
       anchor: "body",
       title: "YOUR HANDS",
-      value: `EXIT SCORE ${Math.round(telemetry.exitRisk * 100)}/100`,
-      meter: telemetry.exitRisk,
-      fact: "When the score rises, the feed can recommend a video it predicts you will watch longer.",
+      value: telemetry.exitRisk >= 0.55 ? "LIKELY TO LEAVE" : "STILL WATCHING",
+      fact: "After several quick skips, the feed can try a reel it thinks will keep you watching.",
       hot: telemetry.exitRisk >= 0.5,
     },
   };
@@ -1245,6 +1049,7 @@ function buildProbes(
 
 type Fired = {
   at: number;
+  boardAt: number;
   tag: ScanTag;
 };
 
@@ -1273,6 +1078,7 @@ const EMPTY_SNAP: RoomSnap = {
 type Track = {
   endedAt: number | null;
   fired: Partial<Record<BeatId, Fired>>;
+  board: Fired | null;
   livePersona: PersonaId | null;
   pings: Partial<Record<RoomMarkAnchor, number>>;
   snap: RoomSnap;
@@ -1286,11 +1092,13 @@ export function useStory(
   waiting: boolean,
   hoveringRoom = false,
   paused = false,
+  covered = false,
 ) {
-  const [now, setNow] = useState(0);
+  const [{ now, boardTime }, setTime] = useState({ now: 0, boardTime: 0 });
   const [track, setTrack] = useState<Track>({
     endedAt: null,
     fired: {},
+    board: null,
     livePersona: null,
     pings: {},
     snap: EMPTY_SNAP,
@@ -1306,10 +1114,14 @@ export function useStory(
       const current = performance.now();
       const elapsed = current - previous;
       previous = current;
-      setNow((time) => time + elapsed);
+      setTime((time) => ({
+        now: time.now + elapsed,
+        // Inspecting a room object pauses the visible note.
+        boardTime: time.boardTime + (hoveringRoom ? 0 : elapsed),
+      }));
     }, 150);
     return () => window.clearInterval(timer);
-  }, [paused]);
+  }, [paused, hoveringRoom]);
 
   useEffect(() => {
     lastPointerAt.current = Date.now();
@@ -1335,14 +1147,17 @@ export function useStory(
   const { telemetry } = feed;
   const { metrics, exp1 } = telemetry;
   const side = feed.polSide;
-  const pushHeld = metrics.p_held;
+  const pushHeld = feed.confirmedLayer;
   const lead = telemetry.story;
   const storyHeld = lead?.held ?? -1;
 
   // Evaluate hybrid behavioral triggers & live persona hysteresis
   const nextFired: Partial<Record<BeatId, Fired>> = { ...track.fired };
+  // A new explanation replaces an active note. Never replay a leftover
+  // second of that note after a long run of swipes and ad receipts.
+  let board = covered ? null : track.board;
   let firedChanged = false;
-  if (live) {
+  if (live && !hoveringRoom) {
     // One board at a time, with room to read it before the next. Someone
     // who races through the feed would otherwise run out of session before
     // the last boards, so once two are past their latest moment a board
@@ -1350,7 +1165,9 @@ export function useStory(
     // no room at all.
     const due = BEAT_ORDER.find(
       (beat) =>
-        nextFired[beat] === undefined && beatTriggered(beat, feed, arcP, run),
+        nextFired[beat] === undefined &&
+        (!covered || !VISIBLE_BEATS.has(beat)) &&
+        beatTriggered(beat, feed, arcP, run),
     );
     if (due !== undefined) {
       const late = BEAT_ORDER.filter(
@@ -1359,20 +1176,25 @@ export function useStory(
           arcP >= windowOf(run, beat).fallbackAt,
       ).length;
       const shown = Object.values(nextFired)
-        .filter((fired) => !SILENT_BEATS.has(fired.tag.key))
+        .filter((fired) => VISIBLE_BEATS.has(fired.tag.key))
         .reduce<Fired | null>(
           (latest, fired) =>
             latest === null || fired.at > latest.at ? fired : latest,
           null,
         );
       const gap =
-        shown === null || SILENT_BEATS.has(due)
+        shown === null || !VISIBLE_BEATS.has(due)
           ? 0
           : late >= 2 || arcP >= LAST_CALL
             ? tagMs(shown.tag) + OVERDUE_GAP_MS
             : BEAT_GAP_MS;
-      if (shown === null || now - shown.at >= gap) {
-        nextFired[due] = { at: now, tag: tagOf(due, feed, side) };
+      if (shown === null || boardTime - shown.boardAt >= gap) {
+        nextFired[due] = {
+          at: now,
+          boardAt: boardTime,
+          tag: tagOf(due, feed, side),
+        };
+        if (VISIBLE_BEATS.has(due)) board = nextFired[due];
         firedChanged = true;
       }
     }
@@ -1515,6 +1337,7 @@ export function useStory(
   }
 
   if (
+    board !== track.board ||
     firedChanged ||
     nextPersona !== track.livePersona ||
     pingChanged ||
@@ -1524,6 +1347,7 @@ export function useStory(
     setTrack({
       endedAt,
       fired: nextFired,
+      board,
       livePersona: nextPersona,
       pings: nextPings,
       snap: nextSnap,
@@ -1551,28 +1375,8 @@ export function useStory(
     sessionBridge,
   };
 
-  // Tag display queue (preempts after 2800ms if a newer urgent beat fires)
-  const queue: { tag: ScanTag; at: number }[] = [];
-  for (const fired of Object.values(track.fired)) {
-    if (fired?.tag && !SILENT_BEATS.has(fired.tag.key)) {
-      queue.push({ tag: fired.tag, at: fired.at });
-    }
-  }
-  queue.sort((a, b) => a.at - b.at);
-  let free = 0;
-  let showing: ScanTag[] = [];
-  for (let i = 0; i < queue.length; i++) {
-    const { tag, at } = queue[i];
-    const start = Math.max(at, free);
-    const dur = tagMs(tag);
-    const nextItem = queue[i + 1];
-    const end =
-      nextItem !== undefined && nextItem.at < start + dur
-        ? Math.max(start + 2800, nextItem.at)
-        : start + dur;
-    free = end;
-    if (now >= start && now < end) showing = [tag];
-  }
+  const showing =
+    board && boardTime - board.boardAt < tagMs(board.tag) ? [board.tag] : [];
 
   // Profile panel state (100% honest numbers)
   const openSlot = (beat: BeatId) => ({
@@ -1581,33 +1385,14 @@ export function useStory(
     fresh: now - (track.fired[beat]?.at ?? -Infinity) < NEW_MS,
   });
   const topTopic = telemetry.topTopic;
-  const stage =
-    track.fired.push !== undefined
-      ? 3
-      : track.fired.sides !== undefined
-        ? 2
-        : track.fired.leave !== undefined
-          ? 1
-          : 0;
   const slots: ProfileSlot[] = [
     {
       key: "topic",
-      label: "LIKES",
+      label: "MAIN INTEREST",
       value: topTopic === null ? NOT_KNOWN : topicLabel(topTopic),
-      icon: topTopic ?? undefined,
-      chart: topTopic === null ? undefined : topicsChart(feed),
       red: false,
       ...openSlot("why"),
-    },
-    {
-      key: "step",
-      label: "STEP",
-      value:
-        lead === null
-          ? NOT_KNOWN
-          : `${STORYLINES[lead.topic].name} ${lead.held + 1}/${TOP_TIER + 1}`,
-      red: lead !== null && lead.held >= 2,
-      ...openSlot("why"),
+      open: true,
     },
     {
       key: "attention",
@@ -1638,65 +1423,16 @@ export function useStory(
       red: telemetry.moodStep === "HEATED",
       ...openSlot("leave"),
     },
-    {
-      key: "side",
-      label: "SIDE",
-      value:
-        side === null
-          ? track.fired.sides === undefined
-            ? NOT_KNOWN
-            : hole.sidesSeen >= 2
-              ? "NO SIDE"
-              : "TESTING"
-          : LADDERS[side].rungs[0].label,
-      chart:
-        side === null || telemetry.politicalLean === null
-          ? undefined
-          : leanChart(telemetry.politicalLean.lean),
-      red: side !== null,
-      ...openSlot("sides"),
-    },
-    {
-      key: "persuadable",
-      label: "EASY TO PUSH",
-      value: percent(telemetry.persuadability),
-      chart: {
-        kind: "scale",
-        value: telemetry.persuadability,
-        from: "STUBBORN",
-        to: "EASY",
-      },
-      red: telemetry.persuadability >= 0.45,
-      ...openSlot("you"),
-    },
   ];
 
   const profile: ProfileState = {
     signals: feed.counters.dataPoints,
-    confidence: telemetry.profileConfidence,
-    stage,
+    topTopic,
+    topics: feed.topicScores,
     explore: feed.upNext.ranking.explorationRate,
     slots,
-    push:
-      side !== null && track.fired.sides !== undefined
-        ? {
-            side,
-            level: pushHeld,
-            testing:
-              hole.trial !== null && !hole.halted
-                ? {
-                    level: hole.trial.level,
-                    lean: leanOf(hole),
-                    samples: hole.trial.samples,
-                  }
-                : null,
-            stalled: hole.halted
-              ? (hole.log.at(-1)?.level ?? pushHeld + 1)
-              : null,
-          }
-        : null,
+    push: side !== null && pushHeld >= 1 ? { side, level: pushHeld } : null,
   };
-  const rail = track.fired.tracking !== undefined ? railOf(feed) : null;
 
   // Hold the feed and session timer while waiting OR inspecting a room object (capped at 20s in RoomScene)
   const { hold, end } = feed;
@@ -1773,12 +1509,13 @@ export function useStory(
           };
 
   const report = reportFor(feed.history.length, profile.push, lead);
-  const probes = buildProbes(feed, room, side, feed.sessionMs, report);
+  const probes = buildProbes(feed, room, feed.sessionMs, report);
 
   const resetStory = useCallback(() => {
     setTrack({
       endedAt: null,
       fired: {},
+      board: null,
       livePersona: null,
       pings: {},
       snap: EMPTY_SNAP,
@@ -1790,9 +1527,10 @@ export function useStory(
     run,
     arcProgress: arcP,
     profile,
-    rail,
     showing,
-    tagsFired: queue.length,
+    tagsFired: Object.values(track.fired).filter(({ tag }) =>
+      VISIBLE_BEATS.has(tag.key),
+    ).length,
     room,
     report,
     cases,

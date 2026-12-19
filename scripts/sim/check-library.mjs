@@ -8,9 +8,58 @@ const { app, close } = await loadApp();
 const { parseLibrary, dressed } = app.library;
 const parse = (clips) => parseLibrary({ clips }, "media/");
 
-// Inspecting the auction should never teach the feed that the viewer
-// stayed on the commercial while reading its explanation.
-function checkAdPause(run, library) {
+// Exercise the room's actual feedback hook without needing a video library.
+function checkReelFeedback() {
+  const feed = {
+    history: [],
+    sessionMs: 0,
+    previousItem: {},
+    telemetry: { exp1: { decision: null } },
+  };
+  const player = mount(
+    () => app.useReelFeedback.useReelFeedback(feed)?.feedback,
+  );
+  const swipe = (tier, watchMs, source = "interest", variant) => {
+    const video = { category: "gaming", tier, durationSec: 8 };
+    const i = feed.history.length + 1;
+    const impression = app.impression.startImpression(
+      video,
+      i,
+      0,
+      0,
+      false,
+      0,
+      source,
+      variant,
+    );
+    feed.history.push({
+      impression: { ...impression, watchMs, endedAt: watchMs },
+    });
+    feed.sessionMs += watchMs;
+    player.touch();
+    return player.flush();
+  };
+  try {
+    assert.equal(player.flush(), undefined);
+    assert.equal(swipe(0, 6000, "explore").title, "TOPIC TEST");
+    assert.equal(swipe(0, 9000, "explore"), undefined);
+    assert.equal(swipe(1, 400), undefined);
+    const layer = swipe(1, 7000);
+    assert.equal(layer.kind, "layer");
+    assert.equal(layer.layer, 2);
+    assert.equal(swipe(1, 500), layer);
+    assert.equal(swipe(1, 8500), undefined);
+    assert.equal(swipe(1, 3000, "interest", "A"), undefined);
+    feed.telemetry.exp1 = { decision: "kept_B", deltaMs: 1500 };
+    assert.equal(swipe(1, 6000, "interest", "B").title, "TEST RESULT");
+  } finally {
+    player.unmount();
+  }
+}
+
+// The split view can still pause to inspect an auction. In the room,
+// the receipt comes after the swipe and stays through a quick skip.
+function checkAdFeedback(run, library) {
   const world = createWorld({
     startAt: Date.now(),
     seed: 2,
@@ -19,8 +68,9 @@ function checkAdPause(run, library) {
   let reading = false;
   const player = mount(() => {
     const feed = app.useFeed.useFeed(run, library);
-    app.useStory.useStory(feed, run, false, reading);
-    return feed;
+    const feedback = app.useReelFeedback.useReelFeedback(feed)?.feedback;
+    app.useStory.useStory(feed, run, false, reading, false, !!feedback);
+    return { ...feed, feedback };
   });
   const current = () => {
     player.touch();
@@ -33,12 +83,15 @@ function checkAdPause(run, library) {
   world.install();
   try {
     let feed = current();
+    assert.equal(feed.feedback, undefined);
     for (let i = 0; i < 15 && !feed.currentItem.auction; i++) {
       wait(6200);
       feed.view(feed.activeIndex + 1);
       feed = current();
     }
-    assert.ok(feed.currentItem.auction);
+    const auction = feed.currentItem.auction;
+    assert.ok(auction);
+    assert.notEqual(feed.feedback?.kind, "ad");
     wait(1250);
     reading = true;
     const before = current();
@@ -53,6 +106,21 @@ function checkAdPause(run, library) {
     wait(1000);
     const played = current().current.watchMs - after.current.watchMs;
     assert.ok(played > 0 && played <= 1000);
+    feed.view(feed.activeIndex + 1);
+    const receipt = current();
+    assert.equal(receipt.feedback.kind, "ad");
+    assert.equal(receipt.feedback.bid, app.market.winnerOf(auction));
+    assert.ok(receipt.playing);
+    wait(500);
+    receipt.view(receipt.activeIndex + 1);
+    assert.equal(current().feedback, receipt.feedback);
+    wait(7500);
+    assert.equal(current().feedback, undefined);
+    // Return to the ad and leave it again. Its own auction must be reused.
+    current().view(feed.activeIndex);
+    wait(500);
+    current().view(feed.activeIndex + 1);
+    assert.equal(current().feedback.bid, receipt.feedback.bid);
   } finally {
     player.unmount();
     world.restore();
@@ -240,7 +308,10 @@ try {
     endedAt: 300,
   }));
   assert.equal(app.rabbitHole.rabbitHoleOf(skipped).side, null);
-  console.log("Library filters, skipped probes and ad rotation passed.");
+  checkReelFeedback();
+  console.log(
+    "Library filters, skipped probes, reel feedback and ad rotation passed.",
+  );
 
   if (process.argv.includes("--local")) {
     const { json } = loadLibrary();
@@ -248,8 +319,8 @@ try {
     assert.deepEqual(library.problems, []);
     assert.equal(library.attached, json.clips.length);
     assert.ok(library.videos.every((v) => v.mediaUrl && v.about));
-    checkAdPause(app.story.FULL, library);
-    checkAdPause(app.story.DEMO, library);
+    checkAdFeedback(app.story.FULL, library);
+    checkAdFeedback(app.story.DEMO, library);
     for (const topic of app.categories.ORGANIC_CATEGORIES) {
       for (let tier = 0; tier < 4; tier++) {
         assert.ok(

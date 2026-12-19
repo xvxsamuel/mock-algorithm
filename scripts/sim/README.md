@@ -50,12 +50,30 @@ node scripts/sim/thirds.mjs try1                               # liking, step an
   (`--worst`) before changing the engine: sometimes the target or the visitor
   model is what is wrong.
 
-## Checking the ad explanation
+## Checking the room feedback
 
-On an ad, open **Why this ad?**. The first paragraph identifies the
-publisher or the creator's disclosure. The second explains the simulated
-bid for that view. The clock and video should stay still while you read.
-Close with **Back to feed** or Escape and check that playback resumes.
-The local library check exercises this pause in both run modes.
+Open `?demo` and swipe through the first few reels. The profile stays on
+the left. One temporary explanation at a time appears on the right, briefly
+covering the TV. Drag the room to check that both panels turn with the phone.
+In portrait, the explanation goes above the video and the profile below it.
+
+- Like a reel, then swipe. Each action gets a floating +1. The profile counts
+  simulated data points separately. Pause and resume with the hamburger.
+- On a sponsored reel, check the disclosure. Swipe away to see **Why this ad?**
+  for 7.6 seconds. Compare the winning bid with the same bidder's base bid
+  and check the simulated cost of one view. Return to the ad and leave it
+  again to check that the same auction is used.
+- Stay with one topic. The first layer and refused clips should be quiet.
+  A deeper layer you stay on gets a single **Rabbit hole** panel after the
+  swipe. The TV continues its broadcast.
+- In the simulator transcript, **BOARD** marks what was visible. The raw
+  trace also keeps internal milestones that no longer open a panel.
+
+![The room after leaving an ad, using the offline cards](feed-feedback.png)
+
+In the legacy `#split` view, open **Why this ad?** on the phone. The clock
+and video pause until you choose **Back to feed** or press Escape.
+The local library check exercises the pause and the automatic receipt in
+both run modes.
 
 ![The ad panel for a sponsored creator post and a brand commercial](ad-examples.png)

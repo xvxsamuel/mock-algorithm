@@ -58,8 +58,8 @@ type PhoneFeedProps = {
   paused?: boolean;
   /** Called whenever the user interacts with the phone (clears room probe). */
   onInteract?: () => void;
-  /** Reading the explanation shouldn't count as watching the ad. */
-  onInspectAd: (open: boolean) => void;
+  /** Only the legacy split view opens ad explanations on the phone. */
+  onInspectAd?: (open: boolean) => void;
   /** Told how far the feed is scrolled, in videos, whenever that changes:
       1.5 is half way from the second video to the third. */
   onScrolled?: (videos: number) => void;
@@ -109,7 +109,7 @@ function PhoneFeed({
   }, [activeIndex]);
 
   useEffect(() => {
-    if (!inspectingAd) return;
+    if (!inspectingAd || !onInspectAd) return;
     onInspectAd(true);
     return () => onInspectAd(false);
   }, [inspectingAd, onInspectAd]);
@@ -182,8 +182,10 @@ function PhoneFeed({
       const step = event.key === "ArrowDown" ? 1 : -1;
       scrollToCard(scroller.current, activeIndex + step);
     }
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
+    // Let Escape dismiss an open sheet before the room handles pause.
+    const capture = sheet !== null;
+    window.addEventListener("keydown", handleKey, capture);
+    return () => window.removeEventListener("keydown", handleKey, capture);
   }, [
     activeIndex,
     sheet,
@@ -408,7 +410,8 @@ function PhoneFeed({
                 onReact={handleReact}
                 onOpenComments={openComments}
                 onOpenShare={openShare}
-                onOpenAd={item.auction === null ? undefined : openAd}
+                sponsored={item.auction !== null}
+                onOpenAd={item.auction && onInspectAd ? openAd : undefined}
               />
             )}
           </div>

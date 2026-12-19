@@ -9,8 +9,6 @@ type HudWindowProps = {
   hot?: boolean;
   /** Cyan: something it learned. */
   learned?: boolean;
-  /** It shows more when you point at it or tab to it. */
-  expands?: boolean;
   label: string;
   className?: string;
   children: ReactNode;
@@ -22,7 +20,6 @@ function HudWindow({
   end,
   hot = false,
   learned = false,
-  expands = false,
   label,
   className,
   children,
@@ -30,14 +27,9 @@ function HudWindow({
   const classes = ["hud-win"];
   if (hot) classes.push("is-hot");
   if (learned) classes.push("is-learned");
-  if (expands) classes.push("can-open");
   if (className) classes.push(className);
   return (
-    <section
-      className={classes.join(" ")}
-      aria-label={label}
-      tabIndex={expands ? 0 : undefined}
-    >
+    <section className={classes.join(" ")} aria-label={label}>
       <p className="hud-stamp">
         <span>{name}</span>
         {end && <small>{end}</small>}

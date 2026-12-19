@@ -1,142 +1,259 @@
-import { forwardRef, useState } from "react";
-import { watchRatio, type Impression } from "../algorithm/impression";
+﻿import { useLayoutEffect, useRef, useState } from "react";
+import {
+  watchRatio,
+  type Impression,
+  type Interactions,
+} from "../algorithm/impression";
 import type { FeedController } from "../hooks/useFeed";
+import {
+  COMPLETION_RATIO,
+  QUICK_SKIP_MS,
+  REWATCH_RATIO,
+} from "../algorithm/signals";
+import "./SignalTicks.css";
 
-/** A tick stays this long. */
-const TICK_MS = 2600;
-/** Only the newest signal shows; the same one again adds to its count. */
-const MAX_TICKS = 1;
+// Leave a story clock update after the CSS fade before removing the node.
+const TICK_MS = 2000;
+const REEL = { x: 0.4, y: 0.42 };
+
+type Source = {
+  x: number;
+  y: number;
+  repeat?: string;
+};
 
 type Tick = {
   id: number;
   label: string;
-  /** How much it counts: 1 to 5, or below 0 for a signal against. */
-  weight: number;
-  /** How many times in a row it happened. */
-  count: number;
+  source: Source;
   at: number;
 };
 
-/** What a video you just left told it, by how long you stayed. */
-function watchTick(impression: Impression): [string, number] {
-  if (impression.watchMs < 1500) return ["SKIPPED FAST", -2];
+function watchTick(impression: Impression): string {
+  if (impression.watchMs < QUICK_SKIP_MS) return "SKIPPED FAST";
   const ratio = watchRatio(impression);
-  if (ratio >= 1.6) return ["WATCHED TWICE", 5];
-  if (ratio >= 0.9) return ["WATCHED TO THE END", 4];
-  if (ratio >= 0.4) return ["WATCHED HALF", 2];
-  return ["WATCHED A BIT", 1];
+  if (ratio >= REWATCH_RATIO) return "REWATCHED REEL";
+  if (ratio >= COMPLETION_RATIO) return "FINISHED REEL";
+  if (ratio >= 0.5) return "WATCHED HALF";
+  return "WATCHED A BIT";
 }
 
-/** What you did on the video on screen, since the last look. */
-function actionTicks(
-  before: Impression["interactions"],
-  now: Impression["interactions"],
-): [string, number][] {
-  const ticks: [string, number][] = [];
-  if (now.shared && !before.shared) ticks.push(["SHARED", 4]);
-  if (now.followed && !before.followed) ticks.push(["FOLLOWED", 4]);
-  if (now.commented && !before.commented) ticks.push(["COMMENTED", 3]);
-  if (now.saved && !before.saved) ticks.push(["SAVED", 3]);
-  if (now.liked && !before.liked) ticks.push(["LIKED", 2]);
-  if (now.commentsOpened && !before.commentsOpened)
-    ticks.push(["READ THE COMMENTS", 2]);
-  if (now.pauses > before.pauses) ticks.push(["PAUSED", 1]);
-  if (now.notInterested && !before.notInterested)
-    ticks.push(["NOT INTERESTED", -3]);
-  return ticks;
+function actionTick(before: Interactions, after: Interactions, source: Source) {
+  if (after.pauses > before.pauses) return "PAUSED REEL";
+  if (after.liked !== before.liked)
+    return after.liked ? "LIKED REEL" : "UNLIKED REEL";
+  if (after.saved !== before.saved)
+    return after.saved ? "SAVED REEL" : "REMOVED SAVE";
+  if (after.followed && !before.followed) return "FOLLOWED CREATOR";
+  if (after.notInterested && !before.notInterested) return "NOT INTERESTED";
+  if (after.commentsOpened && !before.commentsOpened) return "OPENED COMMENTS";
+  if (after.commented && !before.commented) return "COMMENTED";
+  if (after.shared && !before.shared) return "SHARED REEL";
+  // A second share, post or open writes the same boolean again. Closing
+  // comments also updates interactions, but only to record reading time.
+  if (after.commentsDwellMs === before.commentsDwellMs) return source.repeat;
 }
 
-type Seen = {
-  count: number;
-  index: number;
-  key: string;
-  interactions: Impression["interactions"];
-  ticks: Tick[];
-  next: number;
-};
+// Capture the point on the glass before a sheet closes or a button disappears.
+// Keyboard activation has no pointer, so use the centre of the control.
+function sourceOf(phone: Element, event: MouseEvent | SubmitEvent): Source {
+  const box = phone.getBoundingClientRect();
+  if (!(event.target instanceof Element) || !box.width || !box.height)
+    return REEL;
+  const target = event.target.closest("button") ?? event.target;
+  const control =
+    event instanceof SubmitEvent ? (event.submitter ?? target) : target;
+  const button = control.getBoundingClientRect();
+  const tap = event instanceof MouseEvent && event.detail > 0;
+  const x = tap ? event.clientX : button.left + button.width / 2;
+  const y = tap ? event.clientY : button.top + button.height / 2;
+  const source: Source = {
+    x: (x - box.left) / box.width,
+    y: (y - box.top) / box.height,
+  };
+  if (target.matches('[data-kind="comments"]'))
+    source.repeat = "OPENED COMMENTS";
+  if (target.matches(".comments-input")) source.repeat = "COMMENTED";
+  if (target.matches(".share-item")) source.repeat = "SHARED REEL";
+  // On a revisit the stored like or save can be removed before the new
+  // impression has seen a like or save of its own.
+  if (target.matches('[data-kind="like"][aria-pressed="true"]'))
+    source.repeat = "UNLIKED REEL";
+  if (target.matches('[data-kind="save"][aria-pressed="true"]'))
+    source.repeat = "REMOVED SAVE";
+  return source;
+}
+
+function clamp(n: number, min: number, max: number) {
+  return Math.max(min, Math.min(n, max));
+}
+
+// Use the projected phone, not the unscaled layout of the feed. Keep the
+// text upright as the camera moves, and give earlier ticks their own space.
+function placeTicks(layer: HTMLElement, phone: DOMRect, ticks: Tick[]) {
+  const viewport = window.visualViewport;
+  const left = viewport?.offsetLeft ?? 0;
+  const upper = viewport?.offsetTop ?? 0;
+  const width = viewport?.width ?? layer.clientWidth;
+  const height = viewport?.height ?? layer.clientHeight;
+  const tv = document
+    .querySelector('[data-mark="tv"]')
+    ?.getBoundingClientRect();
+  const occupied = Array.from(
+    document.querySelectorAll(
+      ".scan-profile, .scan-feedback, .scan-tag, .object-probe, .room-menu-toggle",
+    ),
+    (panel) => panel.getBoundingClientRect(),
+  ).filter((box) => box.width && box.height);
+  const nodes = layer.querySelectorAll<HTMLElement>(".signal-tick");
+  const sizes = Array.from(nodes, (node) => ({
+    w: node.offsetWidth,
+    h: node.offsetHeight,
+  }));
+  // Place the newest first so expiring ticks never move the ones left behind.
+  for (let i = ticks.length - 1; i >= 0; i--) {
+    const { source } = ticks[i];
+    const node = nodes[i];
+    const { w, h } = sizes[i];
+    const half = w / 2;
+    const edge = half + (width < 560 ? 4 : 14);
+    const minX = left + edge;
+    const maxX = left + width - edge;
+    const fromX = clamp(
+      phone.left + phone.width * source.x,
+      left,
+      left + width,
+    );
+    const fromY = clamp(
+      phone.top + phone.height * source.y,
+      upper,
+      upper + height,
+    );
+    // Launch from the signal, then read it in the gap below the TV.
+    // If there's no right margin, hug the window side, away from the rail.
+    const beside = phone.right + edge;
+    const underTV = tv ? clamp(tv.left + tv.width / 2, beside, maxX) : beside;
+    const windowSide = clamp(phone.left - edge, minX, maxX);
+    const minY = upper + h / 2 + 20;
+    const maxY = upper + height - h / 2 - 14;
+    const below =
+      tv && beside <= maxX && tv.left < maxX && tv.bottom > upper
+        ? tv.bottom + h / 2 + 52
+        : fromY - 44;
+    const start = clamp(below, minY, maxY);
+    let x = windowSide;
+    let y = start;
+    let rise = 0;
+    for (const column of [underTV, beside, windowSide]) {
+      if (column < minX || column > maxX) continue;
+      const blocks = occupied.filter(
+        (b) => column + edge > b.left && column - edge < b.right,
+      );
+      const gap = h / 2 + 20;
+      const options = [
+        start,
+        ...blocks.flatMap((b) => [b.top - gap, b.bottom + gap]),
+      ];
+      const free = options
+        .sort((a, b) => Math.abs(a - start) - Math.abs(b - start))
+        .find(
+          (at) =>
+            at >= minY &&
+            at <= maxY &&
+            blocks.every((b) => at <= b.top - gap || at >= b.bottom + gap),
+        );
+      if (free === undefined) continue;
+      x = column;
+      y = free;
+      const above = blocks
+        .filter((b) => b.bottom <= y)
+        .map((b) => b.bottom + gap);
+      const screen =
+        tv && column >= beside && y > tv.bottom ? tv.bottom + gap : minY;
+      rise = Math.min(0, Math.max(-76, Math.max(minY, screen, ...above) - y));
+      break;
+    }
+    occupied.push(new DOMRect(x - half, y - h / 2, w, h));
+    node.style.translate = `${Math.round(x - half)}px ${Math.round(y - h / 2)}px`;
+    node.style.setProperty("--from-x", `${Math.round(fromX - x)}px`);
+    node.style.setProperty("--from-y", `${Math.round(fromY - y)}px`);
+    node.style.setProperty("--rise", `${rise}px`);
+  }
+}
 
 type SignalTicksProps = { feed: FeedController; now: number };
 
-/**
- * Every thing you do pops out under the phone as a signal, with the
- * points it scores. One at a time: the same signal again adds to
- * its count instead of stacking. The weights are only an example: watching to the end
- * and rewatching count most, a like counts less than you think, and a
- * fast skip counts against.
- */
-const SignalTicks = forwardRef<HTMLDivElement, SignalTicksProps>(
-  function SignalTicks({ feed, now }, ref) {
-    const current = feed.current;
-    const key = JSON.stringify(current.interactions);
-    const [seen, setSeen] = useState<Seen>({
-      count: feed.history.length,
-      index: current.index,
-      key,
-      interactions: current.interactions,
-      ticks: [],
-      next: 1,
-    });
+export default function SignalTicks({ feed, now }: SignalTicksProps) {
+  const layer = useRef<HTMLDivElement>(null);
+  const [source, setSource] = useState<Source>(REEL);
+  const count = feed.history.length;
+  const { interactions } = feed.current;
+  const [seen, setSeen] = useState({
+    count,
+    interactions,
+    ticks: [] as Tick[],
+    next: 1,
+  });
+  const { ticks } = seen;
 
-    // New signals since the last render: kept as state, the React way.
-    const changed =
-      feed.history.length !== seen.count ||
-      current.index !== seen.index ||
-      key !== seen.key;
-    if (changed) {
-      const fresh: [string, number][] = [];
-      if (feed.history.length > seen.count) {
-        const last = feed.history.at(-1)?.impression;
-        if (last) fresh.push(watchTick(last));
-      }
-      if (current.index === seen.index) {
-        fresh.push(...actionTicks(seen.interactions, current.interactions));
-      }
-      let next = seen.next;
-      const ticks = [...seen.ticks];
-      for (const [label, weight] of fresh) {
-        const last = ticks.at(-1);
-        const again = last?.label === label && now - last.at < TICK_MS * 2;
-        ticks.push({
-          id: next++,
-          label,
-          weight,
-          count: again && last ? last.count + 1 : 1,
-          at: now,
-        });
-      }
-      ticks.splice(0, Math.max(ticks.length - MAX_TICKS, 0));
-      setSeen({
-        count: feed.history.length,
-        index: current.index,
-        key,
-        interactions: current.interactions,
-        ticks,
-        next,
+  useLayoutEffect(() => {
+    const phone = document.querySelector<HTMLElement>(".room-phone-body");
+    if (!phone) return;
+    const capture = (event: MouseEvent | SubmitEvent) =>
+      setSource(sourceOf(phone, event));
+    phone.addEventListener("click", capture, true);
+    phone.addEventListener("submit", capture, true);
+    return () => {
+      phone.removeEventListener("click", capture, true);
+      phone.removeEventListener("submit", capture, true);
+    };
+  }, []);
+
+  if (
+    count !== seen.count ||
+    interactions !== seen.interactions ||
+    (ticks.length && now - ticks[0].at >= TICK_MS)
+  ) {
+    const live = ticks.filter((tick) => now - tick.at < TICK_MS);
+    let next = seen.next;
+    for (const { impression } of feed.history.slice(seen.count)) {
+      live.push({
+        id: next++,
+        label: watchTick(impression),
+        source: REEL,
+        at: now,
       });
     }
+    if (count === seen.count && interactions !== seen.interactions) {
+      const label = actionTick(seen.interactions, interactions, source);
+      if (label) live.push({ id: next++, label, source, at: now });
+    }
+    setSeen({ count, interactions, ticks: live.slice(-3), next });
+  }
 
-    const live = seen.ticks.filter((tick) => now - tick.at < TICK_MS);
-    return (
-      <div className="scan-ticks" ref={ref} aria-live="polite">
-        {live.map((tick) => {
-          const against = tick.weight < 0;
-          return (
-            <div
-              key={tick.id}
-              className={against ? "scan-tick is-red" : "scan-tick"}
-            >
-              <b className="scan-tick-points">
-                {against ? "−" : "+"}
-                {Math.abs(tick.weight) * tick.count}
-              </b>
-              <span>{tick.label}</span>
-              <small>{against ? "LESS OF THIS" : "MORE OF THIS"}</small>
-            </div>
-          );
-        })}
-      </div>
-    );
-  },
-);
+  useLayoutEffect(() => {
+    const root = layer.current;
+    const phone = document.querySelector(".room-phone-body");
+    if (!root || !phone || !ticks.length) return;
+    let frame: number;
+    const draw = () => {
+      if (!root.closest(".is-in-menu")) {
+        placeTicks(root, phone.getBoundingClientRect(), ticks);
+      }
+      frame = requestAnimationFrame(draw);
+    };
+    draw();
+    return () => cancelAnimationFrame(frame);
+  }, [ticks]);
 
-export default SignalTicks;
+  return (
+    <div ref={layer} className="signal-ticks" aria-live="polite">
+      {ticks.map(({ id, label }) => (
+        <div key={id} className="signal-tick">
+          <b>+1</b>
+          <span>{label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}

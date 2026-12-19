@@ -38,8 +38,16 @@ export function playSession({
     let hovering = false;
     const comp = mount(() => {
       const feed = app.useFeed.useFeed(run, library);
-      const story = app.useStory.useStory(feed, run, waiting, hovering);
-      return { feed, story };
+      const reading = app.useReelFeedback.useReelFeedback(feed);
+      const story = app.useStory.useStory(
+        feed,
+        run,
+        waiting,
+        hovering,
+        false,
+        !!reading,
+      );
+      return { feed, story, reading };
     });
     let out = comp.flush();
     waiting = false;
@@ -62,7 +70,7 @@ export function playSession({
       for (const [beat, fired] of Object.entries(story.fired)) {
         if (beats[beat] !== undefined) continue;
         beats[beat] = {
-          at: fired.at - START_AT,
+          at: fired.at,
           clock: feed.sessionMs,
           arc: round(feed.arcProgress),
           reel: feed.activeIndex,
@@ -73,15 +81,27 @@ export function playSession({
           anchor: fired.tag.anchor,
         };
       }
-      const shown = story.showing[0] ?? null;
-      const key = shown?.key ?? null;
-      if (key !== (openTag?.key ?? null)) {
+      const feedback = out.reading?.feedback;
+      const note = story.showing[0];
+      const key = feedback?.kind ?? note?.key ?? null;
+      const until = out.reading?.until;
+      if (key !== (openTag?.key ?? null) || until !== openTag?.expires) {
         if (openTag !== null) openTag.until = world.now() - START_AT;
         openTag =
-          shown === null
+          key === null
             ? null
             : {
                 key,
+                expires: until,
+                clock: feed.sessionMs,
+                title:
+                  feedback?.kind === "reel"
+                    ? feedback.title
+                    : feedback?.kind === "layer"
+                      ? `RABBIT HOLE · ${feedback.topic} · LAYER ${feedback.layer}`
+                      : feedback?.kind === "ad"
+                        ? `WHY THIS AD? · ${feedback.sponsor}`
+                        : `${note.name} · ${note.value}`,
                 from: world.now() - START_AT,
                 until: null,
                 reel: feed.activeIndex,

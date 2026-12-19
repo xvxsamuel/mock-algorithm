@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import type {
-  Anchor,
-  ProbeData,
-  RoomMarkAnchor,
-  ScanTag as ScanTagData,
-} from "../hooks/useStory";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type ReactElement,
+  type RefObject,
+} from "react";
+import type { Anchor, ProbeData, RoomMarkAnchor } from "../hooks/useStory";
 import {
   drawMarkers,
   type Rect,
@@ -12,22 +14,13 @@ import {
   type Marker,
 } from "../scene/roomMarkers";
 import ObjectProbe from "./ObjectProbe";
+import { COMPACT_ROOM } from "../hooks/useMedia";
 import PixelIcon from "./PixelIcon";
-import ScanTag from "./ScanTag";
+import type { PhoneProjection } from "../hooks/useHutScene";
 
 const EDGE = 16;
 
-const NEAR = 10;
-const PLATE = 14;
-const CORNER = 34;
 const BOARD_GAP = 44;
-const LEAVE_MS = 140;
-/** A board stays where it was put unless another place is better by this
-    much: enough not to hop about while you look around, not so much that
-    it is left in a corner when the place beside its object is free again. */
-const STAY = 900;
-/** How quickly a board follows its object when you look around (0 to 1). */
-const FOLLOW = 0.22;
 const WAKE_GAP_MS = 180;
 const WAKE_MS = 700;
 /** Keep the markers off the readable areas of the room objects. */
@@ -46,8 +39,7 @@ const MARK_AT: Record<RoomMarkAnchor, Point> = {
 const HAND = 36;
 const HAND_TIP = 10;
 
-export type DockItem = { key: string; node: ReactNode };
-type Spot = { x: number; y: number; pick: number };
+type Spot = { x: number; y: number };
 
 function anchorRect(anchor: Anchor, origin: DOMRect): Rect | null {
   const element =
@@ -113,22 +105,10 @@ function outOfSight(
   return x < 0 || x > width || y < 0 || y > height;
 }
 
-/** Whether a thing that is out of the picture is off to the left of it. */
-function offLeft(target: Rect | null, width: number): boolean {
-  return target !== null && (target.left + target.right) / 2 < width / 2;
-}
-
 /** Attach to the visible object edge nearest the reading. */
 function rootOf(anchor: Anchor, target: Rect, box: Rect): Point {
   const boardX = (box.left + box.right) / 2;
   const boardY = (box.top + box.bottom) / 2;
-  if (anchor === "phone") {
-    const right = boardX > (target.left + target.right) / 2;
-    return [
-      right ? target.right + 4 : target.left - 4,
-      clamp(boardY, target.top + 50, target.bottom - 50),
-    ];
-  }
   const edgeX = clamp(boardX, target.left, target.right);
   const edgeY = clamp(boardY, target.top, target.bottom);
   const far = Math.hypot(boardX - edgeX, boardY - edgeY);
@@ -141,121 +121,82 @@ function rootOf(anchor: Anchor, target: Rect, box: Rect): Point {
       ];
 }
 
-/**
- * Where a board goes: beside the object it is about, on the side away from
- * the phone if there is room, never over the phone or another board, and
- * not over the TV (`screen`) unless the board is about the TV.
- * `held` is where it was put last time: it stays there unless somewhere
- * else is clearly better.
- */
-function roamSpot(
-  anchor: Anchor,
-  target: Rect | null,
+/** The inspection follows a room object, including while looking away from
+    the phone. Prefer a place beside it and keep the object itself readable. */
+function probeSpot(
+  target: Rect,
   phone: Rect | null,
-  keepClear: readonly Rect[],
-  screen: Rect | null,
   w: number,
   h: number,
   width: number,
   height: number,
-  held: number,
 ): Spot {
-  const clampX = (x: number) => clamp(x, EDGE, width - w - EDGE);
-  const clampY = (y: number) => clamp(y, EDGE, height - h - EDGE);
-  const phoneMiddle = phone ? (phone.left + phone.right) / 2 : width / 2;
-  const gone = outOfSight(target, width, height);
-  /** Each place it could go, and how much it is liked before anything is
-      in the way (less is better; never, if it cannot go there now). */
-  const options: [x: number, y: number, liked: number][] = [];
-  if (anchor === "phone" && phone) {
-    options.push(
-      [phone.right + BOARD_GAP, phone.top + 64, 0],
-      [phone.left - w - BOARD_GAP, phone.top + 64, 400],
-    );
-  } else if (target === null || gone) {
-    for (let i = 0; i < 4; i++) options.push([0, 0, Infinity]);
-    // Past the edge of the picture: at that edge, level with it.
-    options.push(
-      target === null
-        ? [0, 0, Infinity]
-        : [
-            offLeft(target, width) ? EDGE : width - w - EDGE,
-            (target.top + target.bottom) / 2 - h / 2,
-            1400,
-          ],
-    );
-  } else {
-    const middle = (target.left + target.right) / 2;
-    const level = (target.top + target.bottom) / 2 - h * 0.3;
-    const out = middle >= phoneMiddle ? 1 : -1;
-    const beside = (side: number) =>
-      side > 0 ? target.right + BOARD_GAP : target.left - w - BOARD_GAP;
-    options.push(
-      [beside(out), level, 0],
-      [middle - w / 2 + out * 60, target.bottom + BOARD_GAP, 400],
-      [middle - w / 2 + out * 60, target.top - h - BOARD_GAP, 800],
-      [beside(-out), level, 1200],
-      [0, 0, Infinity],
-    );
-  }
-  // Somewhere to go when the thing is behind you or every place by it is
-  // taken.
-  options.push(
-    [width - w - EDGE, EDGE + 44, 1600],
-    [EDGE, height - h - EDGE - 70, 2000],
-  );
-
-  const places = options.map(([ox, oy, liked]) => {
-    const x = clampX(ox);
-    let y = clampY(oy);
-    let cost = liked;
-    // Try a gap immediately above or below a fixed panel.
-    const blocked = keepClear.filter(
-      (other) =>
-        overlap({ left: x, top: y, right: x + w, bottom: y + h }, other, 8) > 0,
-    );
-    if (blocked.length > 0) {
-      const under = Math.max(...blocked.map((other) => other.bottom)) + 10;
-      const over = Math.min(...blocked.map((other) => other.top)) - h - 10;
-      const fits = [under, over].filter(
-        (to) => to >= EDGE && to + h <= height - EDGE,
-      );
-      if (fits.length > 0) {
-        y = fits.reduce((a, b) => (Math.abs(a - y) <= Math.abs(b - y) ? a : b));
-        cost += 150;
-      }
-    }
+  const centre = (target.left + target.right - w) / 2;
+  const level = (target.top + target.bottom - h) / 2;
+  const options = [
+    [target.right + BOARD_GAP, level],
+    [target.left - w - BOARD_GAP, level],
+    [centre, target.bottom + BOARD_GAP],
+    [centre, target.top - h - BOARD_GAP],
+    [width - w - EDGE, 32],
+    [EDGE, 32],
+  ];
+  const places = options.map(([ox, oy]) => {
+    const x = clamp(ox, EDGE, width - w - EDGE);
+    const y = clamp(oy, 28, height - h - EDGE);
     const rect = { left: x, top: y, right: x + w, bottom: y + h };
-    // Being pushed along the wall by the top or bottom of the picture costs
-    // little; being pushed off its side of the object costs a lot.
-    cost += Math.abs(x - ox) * 60 + Math.abs(y - oy) * 10;
-    if (phone) cost += overlap(rect, phone, 18) * 12;
-    for (const other of keepClear) cost += overlap(rect, other, 8) * 5;
-    if (screen && anchor !== "tv") cost += overlap(rect, screen, 6) * 4;
-    if (target && !gone && anchor !== "phone") {
-      cost += overlap(rect, target, 4) * 2;
-    }
+    const cost =
+      Math.abs(x - ox) +
+      Math.abs(y - oy) +
+      overlap(rect, target, 8) * 2 +
+      (phone ? overlap(rect, phone, 12) : 0);
     return { x, y, cost };
   });
-  let pick = 0;
-  for (let i = 1; i < places.length; i++) {
-    if (places[i].cost < places[pick].cost) pick = i;
-  }
-  if (
-    held >= 0 &&
-    held < places.length &&
-    places[held].cost <= places[pick].cost + STAY
-  ) {
-    pick = held;
-  }
-  return { x: places[pick].x, y: places[pick].y, pick };
+  return places.reduce((a, b) => (a.cost <= b.cost ? a : b));
+}
+
+/** Hinge both panels about the inner edges in phone-local space. With a
+    common focal length and equal opposite angles, their vanishing lines
+    follow the same camera as the glass, even during a drag. */
+function projectPanels(
+  file: HTMLElement,
+  review: HTMLElement,
+  pose: PhoneProjection,
+  width: number,
+  height: number,
+  still: boolean,
+) {
+  const inner = pose.halfWidth + clamp(width * 0.025, 12, 40);
+  const top = clamp(
+    -pose.halfHeight * 0.32,
+    28 - height / 2,
+    height / 2 - Math.max(file.offsetHeight, review.offsetHeight) - 24,
+  );
+  const angle = still ? 0 : Math.PI / 20;
+  const transform = (element: HTMLElement, side: number) => {
+    if (!element.childElementCount) return;
+    // At rest, the projected outer edge should fit the layout width.
+    // The edge nearer the eye would otherwise grow past the viewport.
+    const outer = inner + element.offsetWidth;
+    const scale =
+      pose.depth / (pose.depth * Math.cos(angle) + outer * Math.sin(angle));
+    element.style.transform = [
+      pose.transform,
+      `translate3d(${side * inner}px, ${top}px, 0)`,
+      `rotateY(${-side * angle}rad)`,
+      `scale(${scale})`,
+      side === -1 ? "translateX(-100%)" : "",
+    ].join(" ");
+  };
+  transform(file, -1);
+  transform(review, 1);
 }
 
 const NO_ANCHORS: readonly RoomMarkAnchor[] = [];
 
 type ScanLayerProps = {
   paused?: boolean;
-  tags: readonly ScanTagData[];
+  projection?: RefObject<PhoneProjection | null>;
   /** Live hover/focus metric probe over a 3D room object, or null. */
   probe?: ProbeData | null;
   /** The one thing a hand leads you to point at, before you have found out
@@ -264,81 +205,41 @@ type ScanLayerProps = {
   /** Inspectable objects and recent changes, respectively. */
   awake?: readonly RoomMarkAnchor[];
   stirring?: readonly RoomMarkAnchor[];
-  topLeft?: readonly DockItem[];
-  topRight?: readonly DockItem[];
-  bottomLeft?: readonly DockItem[];
-  bottomRight?: readonly DockItem[];
-  above?: readonly DockItem[];
-  below?: readonly DockItem[];
+  profile?: ReactNode;
+  feedback?: ReactElement | null;
   className?: string;
 };
-
-type Leaving = { tag: ScanTagData; batch: number };
 
 /** Position the HUD around the phone and track the objects being inspected. */
 function ScanLayer({
   paused = false,
-  tags,
+  projection,
   probe = null,
   lead = null,
   awake = NO_ANCHORS,
   stirring = NO_ANCHORS,
-  topLeft = [],
-  topRight = [],
-  bottomLeft = [],
-  bottomRight = [],
-  above = [],
-  below = [],
+  profile,
+  feedback,
   className,
 }: ScanLayerProps) {
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const boxes = useRef(new Map<string, HTMLDivElement>());
-  const docks = useRef(new Map<string, HTMLDivElement>());
+  const file = useRef<HTMLDivElement>(null);
+  const review = useRef<HTMLDivElement>(null);
   const probeBox = useRef<HTMLDivElement>(null);
   const leadHand = useRef<HTMLSpanElement>(null);
 
-  const [seen, setSeen] = useState<{
-    tags: readonly ScanTagData[];
-    leaving: Leaving[];
-    batch: number;
-  }>({ tags, leaving: [], batch: 0 });
-  const tagKeys = tags.map((tag) => tag.key).join("|");
-  if (seen.tags.map((tag) => tag.key).join("|") !== tagKeys) {
-    const keys = new Set(tags.map((tag) => tag.key));
-    const batch = seen.batch + 1;
-    const gone = seen.tags
-      .filter((tag) => !keys.has(tag.key))
-      .map((tag) => ({ tag, batch }));
-    setSeen({
-      tags,
-      batch,
-      leaving: [
-        ...seen.leaving.filter((item) => !keys.has(item.tag.key)),
-        ...gone,
-      ],
-    });
-  }
-  const batch = seen.batch;
+  // Retain the last reading just long enough for it to leave the room.
+  const [leaving, setLeaving] = useState(feedback);
+  if (feedback && feedback.key !== leaving?.key) setLeaving(feedback);
   useEffect(() => {
-    if (paused) return;
-    const timer = window.setTimeout(() => {
-      setSeen((old) =>
-        old.leaving.length === 0
-          ? old
-          : {
-              ...old,
-              leaving: old.leaving.filter((item) => item.batch > batch),
-            },
-      );
-    }, LEAVE_MS);
+    if (feedback || !leaving || paused) return;
+    const timer = window.setTimeout(() => setLeaving(null), 180);
     return () => window.clearTimeout(timer);
-  }, [batch, paused]);
+  }, [feedback, leaving, paused]);
 
   const latest = useRef({
     paused,
-    tags,
-    leaving: seen.leaving,
     probe,
     lead,
     awake,
@@ -347,8 +248,6 @@ function ScanLayer({
   useEffect(() => {
     latest.current = {
       paused,
-      tags,
-      leaving: seen.leaving,
       probe,
       lead,
       awake,
@@ -359,11 +258,8 @@ function ScanLayer({
   useEffect(() => {
     let request = 0;
     let drawn = "";
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const compact = window.matchMedia(
-      "(max-width: 930px), (max-aspect-ratio: 11/10)",
-    );
-    const spots = new Map<string, Spot>();
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const compact = window.matchMedia(COMPACT_ROOM);
     const woke = new Map<RoomMarkAnchor, number>();
 
     const frame = () => {
@@ -373,6 +269,7 @@ function ScanLayer({
       if (layer === null) return;
       const origin = layer.getBoundingClientRect();
       const nowMs = performance.now();
+      const still = reducedMotion.matches;
       const now = latest.current;
       const rects = new Map<Anchor, Rect | null>();
       const rectOf = (anchor: Anchor) => {
@@ -381,202 +278,58 @@ function ScanLayer({
       };
       const phone = rectOf("phone");
 
-      // The boards that stay, in their corners round the phone.
-      if (phone) {
-        const place = (name: string, x: number, y: number) => {
-          const element = docks.current.get(name);
-          if (!element) return;
-          element.style.transform =
-            compact.matches && name !== "above"
-              ? ""
-              : `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
-        };
-        const size = (name: string) => {
-          const element = docks.current.get(name);
-          return element
-            ? { w: element.offsetWidth, h: element.offsetHeight }
-            : { w: 0, h: 0 };
-        };
-        const top = EDGE + PLATE;
-        const columns: [string, string, number][] = [
-          ["topLeft", "bottomLeft", -1],
-          ["topRight", "bottomRight", 1],
-        ];
-        for (const [upper, lower, side] of columns) {
-          const a = size(upper);
-          const b = size(lower);
-          const x = (w: number) => (side < 0 ? EDGE : origin.width - w - EDGE);
-          place(upper, x(a.w), top);
-          const belowY = a.h > 0 ? top + a.h + NEAR : top;
-          const bottom = origin.height - b.h - EDGE - CORNER;
-          const maxY = Math.max(top, origin.height - b.h - EDGE);
-          place(lower, x(b.w), Math.min(Math.max(bottom, belowY), maxY));
+      const profile = file.current;
+      const reading = review.current;
+      const pose = projection?.current;
+      if (profile && reading) {
+        if (pose && !compact.matches) {
+          projectPanels(
+            profile,
+            reading,
+            pose,
+            origin.width,
+            origin.height,
+            still,
+          );
+        } else {
+          profile.style.transform = "";
+          reading.style.transform = "";
         }
-        const middle = (phone.left + phone.right) / 2;
-        const centred = (w: number) =>
-          Math.min(Math.max(middle - w / 2, EDGE), origin.width - w - EDGE);
-        const up = size("above");
-        place("above", centred(up.w), Math.max(phone.top - up.h - NEAR, EDGE));
-        const down = size("below");
-        place(
-          "below",
-          centred(down.w),
-          Math.min(phone.bottom + NEAR, origin.height - down.h - EDGE),
-        );
-      }
-
-      const keepClear: Rect[] = [];
-      for (const element of docks.current.values()) {
-        if (element.childElementCount === 0) continue;
-        const rect = element.getBoundingClientRect();
-        if (rect.width < 4 || rect.height < 4) continue;
-        keepClear.push(localRect(rect, origin));
       }
 
       const markers: Marker[] = [];
-      const linked = new Set<Anchor>();
       const probing = now.probe !== null;
-      const placeReading = (
-        element: HTMLElement,
-        x: number,
-        y: number,
-        w: number,
-        h: number,
-        anchor: Anchor,
-        tone: Marker["tone"],
-        connect: boolean,
-      ) => {
-        element.style.left = `${x}px`;
-        element.style.top = `${y}px`;
-        if (!element.hasAttribute("data-out")) element.dataset.out = "";
-        if (!connect) return;
-        const target = rectOf(anchor);
-        if (!target || outOfSight(target, origin.width, origin.height)) return;
-        const box = { left: x, top: y, right: x + w, bottom: y + h };
-        const at = rootOf(anchor, target, box);
-        const to = gripOf(box, at);
-        linked.add(anchor);
-        if (
-          at[0] > box.left - 8 &&
-          at[0] < box.right + 8 &&
-          at[1] > box.top - 8 &&
-          at[1] < box.bottom + 8
-        )
-          return;
-        markers.push({ at, to, tone, active: true });
-      };
-
-      const coming = now.tags.map((tag) => ({ tag, gone: false }));
-      const going = now.leaving.map(({ tag }) => ({ tag, gone: true }));
-      const active = [...coming, ...going];
-      for (const { tag, gone } of active) {
-        const box = boxes.current.get(tag.key);
-        if (!box) continue;
-        const target = rectOf(tag.anchor);
-        const w = box.offsetWidth;
-        const h = box.offsetHeight;
-        let spot = spots.get(tag.key);
-        if (!gone) {
-          let want: Spot;
-          if (compact.matches) {
-            want = { x: Math.round((origin.width - w) / 2), y: EDGE, pick: 0 };
-          } else if (tag.place === "near") {
-            if (target === null) {
-              box.style.visibility = "hidden";
-              continue;
-            }
-            const [ox, oy] = tag.offset ?? [40, 40];
-            want = {
-              x: clamp(
-                (target.left + target.right) / 2 + ox,
-                EDGE,
-                origin.width - w - EDGE,
-              ),
-              y: clamp(
-                (target.top + target.bottom) / 2 + oy,
-                EDGE + PLATE,
-                origin.height - h - EDGE,
-              ),
-              pick: 0,
-            };
-          } else {
-            want = roamSpot(
-              tag.anchor,
-              target,
-              phone,
-              keepClear,
-              rectOf("tv"),
-              w,
-              h,
-              origin.width,
-              origin.height,
-              spot?.pick ?? -1,
-            );
-          }
-          box.style.visibility = "";
-          if (spot === undefined || still) {
-            spot = want;
-          } else {
-            spot = {
-              x: spot.x + (want.x - spot.x) * FOLLOW,
-              y: spot.y + (want.y - spot.y) * FOLLOW,
-              pick: want.pick,
-            };
-          }
-          spots.set(tag.key, spot);
-        }
-        if (spot === undefined) continue;
-        const x = Math.round(spot.x);
-        const y = Math.round(spot.y);
-        placeReading(
-          box,
-          x,
-          y,
-          w,
-          h,
-          tag.anchor,
-          tag.tone,
-          !probing && !gone && !compact.matches,
-        );
-      }
-      for (const key of spots.keys())
-        if (!active.some(({ tag }) => tag.key === key)) spots.delete(key);
-
-      // The board for the object under the pointer: beside it, clear of the
-      // phone.
       const pBox = probeBox.current;
       if (now.probe && pBox) {
         const target = rectOf(now.probe.anchor);
-        if (target === null) {
-          pBox.style.visibility = "hidden";
-        } else {
-          pBox.style.visibility = "visible";
-          const w = pBox.offsetWidth || 312;
-          const h = pBox.offsetHeight || 220;
-          const spot = roamSpot(
-            now.probe.anchor,
+        pBox.style.visibility = target ? "visible" : "hidden";
+        if (target) {
+          const w = pBox.offsetWidth;
+          const h = pBox.offsetHeight;
+          const { x, y } = probeSpot(
             target,
             phone,
-            [],
-            rectOf("tv"),
             w,
             h,
             origin.width,
             origin.height,
-            -1,
           );
-          const x = Math.round(spot.x);
-          const y = Math.round(spot.y);
-          placeReading(
-            pBox,
-            x,
-            y,
-            w,
-            h,
-            now.probe.anchor,
-            now.probe.hot ? "red" : "cyan",
-            true,
-          );
+          pBox.style.left = `${Math.round(x)}px`;
+          pBox.style.top = `${Math.round(y)}px`;
+          if (!pBox.hasAttribute("data-out")) pBox.dataset.out = "";
+          const box = { left: x, top: y, right: x + w, bottom: y + h };
+          if (
+            !outOfSight(target, origin.width, origin.height) &&
+            !overlap(box, target, 8)
+          ) {
+            const at = rootOf(now.probe.anchor, target, box);
+            markers.push({
+              at,
+              to: gripOf(box, at),
+              tone: now.probe.hot ? "red" : "cyan",
+              active: true,
+            });
+          }
         }
       }
 
@@ -596,7 +349,7 @@ function ScanLayer({
       }
       const marked = new Set<RoomMarkAnchor>([...now.awake, ...now.stirring]);
       for (const anchor of probing ? [] : marked) {
-        if (anchor === now.lead || linked.has(anchor)) continue;
+        if (anchor === now.lead) continue;
         const target = inSight(anchor);
         if (target === null) continue;
         const age = nowMs - (woke.get(anchor) ?? nowMs);
@@ -640,7 +393,7 @@ function ScanLayer({
     };
     request = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(request);
-  }, []);
+  }, [projection]);
 
   return (
     <div
@@ -651,50 +404,20 @@ function ScanLayer({
       inert={paused}
     >
       <canvas className="scan-markers" ref={canvas} aria-hidden="true" />
-      {/* Keep the same element mounted through its exit animation. */}
-      {[
-        ...tags.map((tag) => ({ tag, gone: false })),
-        ...seen.leaving.map(({ tag }) => ({ tag, gone: true })),
-      ].map(({ tag, gone }) => (
-        <ScanTag
-          key={tag.key}
-          tag={tag}
-          className={gone ? `is-${tag.place} is-leaving` : `is-${tag.place}`}
-          ref={(element) => {
-            if (element) boxes.current.set(tag.key, element);
-            else boxes.current.delete(tag.key);
-          }}
-        />
-      ))}
       {probe && <ObjectProbe ref={probeBox} probe={probe} />}
       <span className="scan-lead" ref={leadHand} aria-hidden="true">
         <PixelIcon name="point" size={HAND} />
       </span>
-      {(
-        [
-          ["topLeft", topLeft],
-          ["bottomLeft", bottomLeft],
-          ["topRight", topRight],
-          ["bottomRight", bottomRight],
-          ["above", above],
-          ["below", below],
-        ] as const
-      ).map(([name, items]) => (
-        <div
-          key={name}
-          className={`scan-dock is-${name}`}
-          ref={(element) => {
-            if (element) docks.current.set(name, element);
-            else docks.current.delete(name);
-          }}
-        >
-          {items.map((item) => (
-            <div key={item.key} className="scan-slot">
-              <div>{item.node}</div>
-            </div>
-          ))}
-        </div>
-      ))}
+      <div className="scan-profile" ref={file}>
+        {profile}
+      </div>
+      <div
+        className={feedback ? "scan-feedback" : "scan-feedback is-leaving"}
+        ref={review}
+        role="status"
+      >
+        {feedback || leaving}
+      </div>
     </div>
   );
 }

@@ -60,7 +60,7 @@ function MirrorEnd({
       className="mirror"
       aria-label="The room, where it ended"
     >
-      <ScanLayer paused={paused} tags={[]} probe={probe} />
+      <ScanLayer paused={paused} probe={probe} />
 
       {sources && (
         <div className="mirror-sources" role="dialog" aria-label="Sources">
