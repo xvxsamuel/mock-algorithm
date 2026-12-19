@@ -3,8 +3,6 @@ import type { ReactNode } from "react";
 type HudWindowProps = {
   /** Short panel title. */
   name: string;
-  /** Supporting label below the title. */
-  end?: string;
   /** Coral marks a change made by the feed. */
   hot?: boolean;
   /** Green marks something the feed learned. */
@@ -17,7 +15,6 @@ type HudWindowProps = {
 /** Shared frame for readings, the profile and room inspection. */
 function HudWindow({
   name,
-  end,
   hot = false,
   learned = false,
   label,
@@ -32,7 +29,6 @@ function HudWindow({
     <section className={classes.join(" ")} aria-label={label}>
       <p className="hud-stamp">
         <span>{name}</span>
-        {end && <small>{end}</small>}
       </p>
       {children}
     </section>

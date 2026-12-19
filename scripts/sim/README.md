@@ -62,9 +62,9 @@ In portrait, the explanation goes above the video and the profile below it.
   profile. Check that the total holds between signals and matches the
   views, actions and guesses on the window. Pause and resume with the hamburger.
 - On a sponsored reel, check the disclosure. Swipe away to see **Why this ad?**
-  for 7.6 seconds. Compare the winning bid with the same bidder's base bid
-  and check the simulated cost of one view. Return to the ad and leave it
-  again to check that the same auction is used.
+  Check the price of one view. If the advertiser paid extra, the next line
+  gives the percentage increase and the reasons. Return to the ad and leave
+  it again to check that the price and reasons stay the same.
 - Stay with one topic. The first layer and refused clips should be quiet.
   A deeper layer you stay on gets a single **Rabbit hole** panel after the
   swipe. The TV continues its broadcast.
@@ -78,4 +78,4 @@ and video pause until you choose **Back to feed** or press Escape.
 The local library check exercises the pause and the automatic receipt in
 both run modes.
 
-![The ad panel for a sponsored creator post and a brand commercial](ad-examples.png)
+![A targeted creator post and a brand commercial with no extra charge](ad-examples.png)

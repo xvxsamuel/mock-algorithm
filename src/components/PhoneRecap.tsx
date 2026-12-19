@@ -304,12 +304,12 @@ function cardsOf(
       detail: `across ${count(ads, "ad play")}`,
       art: (
         <div className="recap-receipt">
-          <div>SIMULATED AD BIDS</div>
-          <b>€{feed.market.earned.toFixed(4)}</b>
+          <div>PAID TO REACH YOU</div>
+          <b>€{feed.market.earned.toFixed(5)}</b>
           <i aria-hidden="true" />
         </div>
       ),
-      line: "The simulation gives each ad slot to the highest bidder.",
+      line: "You saw the ads from the highest bidders.",
     });
   }
 
