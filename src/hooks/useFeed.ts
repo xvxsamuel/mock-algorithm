@@ -207,7 +207,7 @@ type Action =
   | { type: "release"; now: number; seed: number }
   | { type: "end"; now: number }
   | { type: "resume"; now: number }
-  | { type: "reset"; now: number; run?: Run | null }
+  | { type: "reset"; now: number; run?: Run | null; snapshot?: State }
   | { type: "setLibrary"; library: Library; now: number };
 
 function initialPolState(): PoliticalState {
@@ -233,7 +233,7 @@ function advancePoliticalState(
   };
 }
 
-function feedReducer(state: State, action: Action): State {
+export function feedReducer(state: State, action: Action): State {
   const next = updateFeed(state, action);
   if (
     next === state ||
@@ -264,6 +264,7 @@ function feedReducer(state: State, action: Action): State {
 
 function updateFeed(state: State, action: Action): State {
   if (action.type === "reset") {
+    if (import.meta.env.DEV && action.snapshot) return action.snapshot;
     return createInitialState({
       run: action.run === undefined ? state.run : action.run,
       catalog: state.catalog,
@@ -977,17 +978,20 @@ function addOnce(list: string[], value: string): string[] {
   return list.includes(value) ? list : [...list, value];
 }
 
-function createInitialState({
-  run,
-  catalog,
-  standIns,
-}: {
-  run: Run | null;
-  catalog: readonly Video[];
-  standIns: ReadonlyMap<string, StandIn>;
-}): State {
-  const now = Date.now();
-  const adSeed = Math.random();
+export function createInitialState(
+  {
+    run,
+    catalog,
+    standIns,
+  }: {
+    run: Run | null;
+    catalog: readonly Video[];
+    standIns: ReadonlyMap<string, StandIn>;
+  },
+  now = Date.now(),
+  random = Math.random,
+): State {
+  const adSeed = random();
   const ranking = rankNext({
     videos: catalog,
     profile: buildProfile([]),
@@ -1054,7 +1058,7 @@ function createInitialState({
     answered: 0,
     pol: initialPolState(),
   };
-  return queueNextVideo(state, Math.random());
+  return queueNextVideo(state, random());
 }
 
 /** The whole mock app: the feed, what the user does, and what the algorithm makes of it. */
@@ -1196,6 +1200,10 @@ export function useFeed(
   });
 
   return {
+    ...(import.meta.env.DEV && {
+      loadSnapshot: (snapshot: State) =>
+        dispatch({ type: "reset", now: snapshot.now, snapshot }),
+    }),
     started: state.started,
     ended: state.endedAt !== null,
     endedAt: state.endedAt,
