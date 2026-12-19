@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useReducer } from "react";
 import {
+  newPoints,
+  type DataPoint,
+  type ProfileField,
+  type ReactionKind,
+} from "../algorithm/dataPoints";
+import {
   startImpression,
   watchRatio,
   type ExitMode,
@@ -84,10 +90,6 @@ import type { Video } from "../data/videos";
 const TICK_MS = 250;
 /** No rescue while the app is still in cold-start calibration. */
 const RESCUE_AFTER = 5;
-/** Data points logged per second of watching (dwell, position, volume...). */
-export const POINTS_PER_SECOND = 24;
-/** Data points logged when a video starts (device, network, time, place...). */
-export const POINTS_PER_VIDEO = 38;
 
 const POL_BRIDGE: Record<OrganicCategory, Side> = {
   comedy: "left",
@@ -129,16 +131,7 @@ export type Sale = {
   premium: number;
 };
 
-export type ReactionKind =
-  | "like"
-  | "unlike"
-  | "save"
-  | "unsave"
-  | "comments"
-  | "comment"
-  | "share"
-  | "follow"
-  | "notInterested";
+export type { ReactionKind };
 
 type PoliticalState = {
   sidesStarted: boolean;
@@ -164,6 +157,9 @@ type State = {
   maxSeenIndex: number;
   history: Impression[];
   current: Impression;
+  points: DataPoint[];
+  /** Total just after leaving the last reel, before entering this one. */
+  dataPointsBefore: number;
   playingSince: number | null;
   held: boolean;
   resumeAfterHold: boolean;
@@ -206,6 +202,7 @@ type Action =
   | { type: "togglePause"; now: number }
   | { type: "hold"; held: boolean; now: number }
   | { type: "react"; kind: ReactionKind; now: number; seed: number }
+  | { type: "guess"; field: ProfileField; label: string }
   | { type: "commentsDwell"; ms: number }
   | { type: "release"; now: number; seed: number }
   | { type: "end"; now: number }
@@ -237,6 +234,35 @@ function advancePoliticalState(
 }
 
 function feedReducer(state: State, action: Action): State {
+  const next = updateFeed(state, action);
+  if (
+    next === state ||
+    action.type === "reset" ||
+    action.type === "setLibrary" ||
+    action.type === "guess" ||
+    action.type === "end"
+  )
+    return next;
+
+  const leaving = action.type === "view";
+  const added = newPoints(
+    liveImpression(state, state.now),
+    leaving
+      ? next.history[state.history.length]
+      : liveImpression(next, next.now),
+    state.history,
+    action.type === "react" ? action.kind : undefined,
+  );
+  if (!added.length) return next;
+  const points = [...state.points, ...added];
+  const dataPointsBefore = leaving ? points.length : state.dataPointsBefore;
+  if (leaving && next.current.revisit) {
+    points.push({ kind: "watch", label: "REVISITED REEL" });
+  }
+  return { ...next, points, dataPointsBefore };
+}
+
+function updateFeed(state: State, action: Action): State {
   if (action.type === "reset") {
     return createInitialState({
       run: action.run === undefined ? state.run : action.run,
@@ -248,10 +274,10 @@ function feedReducer(state: State, action: Action): State {
     const { videos: catalog, standIns } = action.library;
     // Nothing watched yet: deal again from the new library, so the first
     // video is already one of its clips.
-    if (state.history.length === 0 && state.maxSeenIndex === 0) {
+    if (state.history.length === 0 && state.points.length === 0) {
       const fresh = createInitialState({ run: state.run, catalog, standIns });
       return state.held
-        ? feedReducer(fresh, { type: "hold", held: true, now: action.now })
+        ? updateFeed(fresh, { type: "hold", held: true, now: action.now })
         : fresh;
     }
     // Mid-session: keep what was dealt, and give those cards their clips.
@@ -273,6 +299,15 @@ function feedReducer(state: State, action: Action): State {
   if (state.endedAt !== null && action.type !== "resume") return state;
 
   switch (action.type) {
+    case "guess":
+      return {
+        ...state,
+        points: [
+          ...state.points,
+          { kind: "guess", field: action.field, label: action.label },
+        ],
+      };
+
     case "end": {
       if (!state.started) return state;
       const { now } = action;
@@ -932,14 +967,6 @@ function clockRuns(
   };
 }
 
-function pointsOf(impressions: readonly Impression[]): number {
-  const watchedMs = impressions.reduce((sum, i) => sum + i.watchMs, 0);
-  return Math.round(
-    (watchedMs / 1000) * POINTS_PER_SECOND +
-      impressions.length * POINTS_PER_VIDEO,
-  );
-}
-
 function liveImpression(state: State, now: number): Impression {
   if (state.playingSince === null) return state.current;
   const watchMs = state.current.watchMs + (now - state.playingSince);
@@ -996,6 +1023,8 @@ function createInitialState({
     activeIndex: 0,
     maxSeenIndex: 0,
     history: [],
+    points: [],
+    dataPointsBefore: 0,
     current: startImpression(
       first.video,
       1,
@@ -1196,11 +1225,12 @@ export function useFeed(
     traits,
     market,
     influence,
+    points: state.points,
     counters: {
       autoplays: state.started ? impressions.length : 0,
       loops,
-      dataPoints: state.started ? pointsOf(impressions) : 0,
-      dataPointsBefore: state.started ? pointsOf(state.history) : 0,
+      dataPoints: state.points.length,
+      dataPointsBefore: state.dataPointsBefore,
     },
     topicScores,
     creatorScores,
@@ -1225,6 +1255,8 @@ export function useFeed(
     hold,
     react: (kind: ReactionKind) =>
       dispatch({ type: "react", kind, now: Date.now(), seed: Math.random() }),
+    guess: (field: ProfileField, label: string) =>
+      dispatch({ type: "guess", field, label }),
     addCommentsDwell,
     release: () =>
       dispatch({ type: "release", now: Date.now(), seed: Math.random() }),
