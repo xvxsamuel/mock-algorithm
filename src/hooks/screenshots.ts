@@ -78,7 +78,9 @@ export function replay(moment: Moment, run: Run, library: Library) {
   // The funnel appears only after the viewer has stayed past a quick skip.
   if (moment === "rabbit") {
     state = feedReducer(state, {
-      type: "tick", now: state.now + QUICK_SKIP_MS, seed: random(),
+      type: "tick",
+      now: state.now + QUICK_SKIP_MS,
+      seed: random(),
     });
   }
 

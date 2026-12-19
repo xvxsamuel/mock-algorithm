@@ -99,6 +99,12 @@ export function usePopupSurface<T extends HTMLElement = HTMLDivElement>({
     }
 
     function outside(event: Event) {
+      if (
+        import.meta.env.DEV &&
+        event.target instanceof Element &&
+        event.target.closest(".shot-menu")
+      )
+        return;
       const path = event.composedPath();
       if (!panel || path.includes(panel) || (anchor && path.includes(anchor)))
         return;

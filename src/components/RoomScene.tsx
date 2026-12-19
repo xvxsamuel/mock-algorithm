@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -57,6 +59,11 @@ import SignalTicks from "./SignalTicks";
 import WallPlaques from "./WallPlaques";
 import "./RoomScene.css";
 import "./Scan.css";
+
+const ScreenshotMenu =
+  import.meta.env.DEV && new URLSearchParams(location.search).has("shots")
+    ? lazy(() => import("./ScreenshotMenu"))
+    : null;
 
 /** Degrees the view turns for each px you drag. */
 const LOOK_SPEED = 0.12;
@@ -169,7 +176,8 @@ function RoomScene() {
   const realMedia = library.attached > 0;
   const shades = realMedia ? REAL_SHADES : SHADES;
   const feed = useFeed(run, library);
-  const preview = usePortraitPreview();
+  const { preview, select } = usePortraitPreview();
+  const [frozen, setFrozen] = useState(false);
 
   // Show real load progress, then the cabin reveal. Play unlocks the audio.
   const [logoReady, setLogoReady] = useState(false);
@@ -182,6 +190,7 @@ function RoomScene() {
   const [popup, setPopup] = usePopup();
   const inspection = typeof popup === "object" ? popup : null;
   const menuOpen = popup === "menu" || popup === "settings";
+  const paused = menuOpen || (import.meta.env.DEV && frozen);
   const sources = popup === "sources";
   const sheetOpen = popup === "comments" || popup === "share";
   const hoveredAnchor = inspection?.anchor ?? null;
@@ -196,6 +205,7 @@ function RoomScene() {
   const [free, setFree] = useState<Look | null>(null);
   const [dragging, setDragging] = useState(false);
   const { brightness, changeBrightness } = useBrightness();
+  const calibrating = brightness === null && !ScreenshotMenu;
   const [volume, setVolumeShown] = useState(getVolume);
   const reading = useReelFeedback(feed);
   const feedback = reading?.feedback;
@@ -230,7 +240,7 @@ function RoomScene() {
     run,
     !entered,
     hoverPauseActive,
-    menuOpen ||
+    paused ||
       sources ||
       sheetOpen ||
       (hoveredAnchor === "tv" && (feed.ended || hoverPauseActive)),
@@ -238,7 +248,7 @@ function RoomScene() {
   );
   useStorySound(story, {
     entered,
-    paused: menuOpen,
+    paused,
     ended: feed.ended,
     pulls: feed.history.length,
     look,
@@ -318,7 +328,7 @@ function RoomScene() {
 
   // Kiosk mode: auto-reset after 90 s of inactivity on MirrorEnd.
   useEffect(() => {
-    if (!kiosk || !feed.ended || menuOpen) return;
+    if (!kiosk || !feed.ended || paused) return;
     let timer = window.setTimeout(handleRestart, KIOSK_RESET_MS);
     const bump = () => {
       window.clearTimeout(timer);
@@ -331,7 +341,7 @@ function RoomScene() {
       window.removeEventListener("pointerdown", bump);
       window.removeEventListener("keydown", bump);
     };
-  }, [kiosk, feed.ended, menuOpen, handleRestart]);
+  }, [kiosk, feed.ended, paused, handleRestart]);
 
   const projection = useRef<PhoneProjection | null>(null);
   const caseNumber = room.caseIndex === null ? 0 : room.caseIndex + 1;
@@ -363,10 +373,11 @@ function RoomScene() {
       heat: feed.ended ? 0 : room.heat,
       aside: false,
       logoReady,
-      calibrating: brightness === null,
+      calibrating,
       gamma: displayGamma(brightness ?? DEFAULT_BRIGHTNESS),
       title: !entered,
-      paused: menuOpen,
+      paused,
+      ...(ScreenshotMenu && { shot: sessionId }),
       onProgress: setLoadProgress,
       onReady: () => setMenuReady(true),
     },
@@ -551,7 +562,7 @@ function RoomScene() {
                 feed={feed}
                 resistance={story.scrollResistance}
                 volume={gainOf(volume)}
-                paused={menuOpen}
+                paused={paused}
                 duckAudio={hoveredAnchor !== null}
                 onInteract={handlePhoneInteract}
                 onScrolled={(videosScrolled) => {
@@ -581,7 +592,7 @@ function RoomScene() {
                 feed={feed}
                 persona={reflection.persona.id}
                 preview={preview !== null}
-                menuOpen={menuOpen || sources}
+                menuOpen={paused || sources}
                 paused={preview !== null || hoveredAnchor !== null}
                 onShown={setShown}
                 onScrolled={(cards) => {
@@ -719,7 +730,7 @@ function RoomScene() {
       )}
 
       <LoadingScreen
-        calibrating={brightness === null}
+        calibrating={calibrating}
         brightness={brightness ?? DEFAULT_BRIGHTNESS}
         onBrightness={changeBrightness}
         volume={volume}
@@ -732,6 +743,35 @@ function RoomScene() {
         onLogoReady={() => setLogoReady(true)}
         onStart={handleStart}
       />
+      {import.meta.env.DEV && ScreenshotMenu && (
+        <Suspense fallback={null}>
+          <ScreenshotMenu
+            ready={menuReady}
+            run={run}
+            library={library}
+            frozen={frozen}
+            onFreeze={setFrozen}
+            onReset={() => {
+              select(null);
+              handleTitle();
+              feed.hold(true);
+            }}
+            onJump={(state, tv, face) => {
+              setEntered(true);
+              if (tv) setFree({ yaw: 23, pitch: 0 });
+              if (face) {
+                select(face.id);
+                feed.end();
+              }
+              if (state) {
+                feed.loadSnapshot?.(state);
+                resetStory(true);
+                setSessionId((id) => id + 1);
+              }
+            }}
+          />
+        </Suspense>
+      )}
     </main>
   );
 }

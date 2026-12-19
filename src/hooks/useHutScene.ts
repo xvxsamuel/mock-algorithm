@@ -125,6 +125,7 @@ type HutInput = {
   /** Use the view from across the couch until Play is pressed. */
   title: boolean;
   paused: boolean;
+  shot?: number;
   /** Real startup progress, from 0 to 1. */
   onProgress: (progress: number) => void;
   /** Show the menu once the phone has lit the face (or WebGL is unavailable). */
@@ -358,6 +359,7 @@ export function useHutScene(
     let tappedAt = -Infinity;
     let before = performance.now();
     let pausedMs = 0;
+    let lastShot: number | undefined;
 
     // A press on the screen (a button, a video) is a tap of the thumb, where
     // it was pressed. The phone is held almost face on, so its box on the
@@ -445,7 +447,10 @@ export function useHutScene(
       const elapsed = Math.min(interval, 0.1);
       before = now;
       const want = latest.current;
-      const calm = still.matches;
+      // Settle the camera and daylight on the first frame of a jump.
+      const jumped = import.meta.env.DEV && want.shot !== lastShot;
+      const calm = still.matches || jumped;
+      if (import.meta.env.DEV) lastShot = want.shot;
 
       const ease = want.dragging || calm ? 1 : 1 - Math.exp(-elapsed * EASE);
       yaw += (want.look.yaw - yaw) * ease;
@@ -467,6 +472,7 @@ export function useHutScene(
       darkness += (room.darkness - darkness) * driftEase;
       pressure += (room.pressure - pressure) * driftEase;
       if (want.title) sunriseSeconds = 0;
+      else if (jumped) sunriseSeconds = 5;
       else sunriseSeconds += elapsed;
       endingSeconds = room.ended ? (calm ? 4 : endingSeconds + interval) : 0;
       recapLight = room.ended
