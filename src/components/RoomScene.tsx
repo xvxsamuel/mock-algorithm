@@ -23,6 +23,7 @@ import {
   setVolume,
   unlockSound,
 } from "../hooks/sound";
+import { usePopup } from "../hooks/usePopup";
 import { useFeed } from "../hooks/useFeed";
 import {
   useHutScene,
@@ -35,7 +36,6 @@ import {
   ROOM_MARK_ANCHORS,
   useStory,
   type Anchor,
-  type Inspection,
   type RoomMarkAnchor,
 } from "../hooks/useStory";
 import { useStorySound } from "../hooks/useStorySound";
@@ -179,24 +179,24 @@ function RoomScene() {
   const [sessionId, setSessionId] = useState(0);
 
   // Hover/focus inspection of the 8 3D hut objects + 20 s anti-deadlock pause cap.
-  const [inspection, setInspection] = useState<Inspection | null>(null);
+  const [popup, setPopup] = usePopup();
+  const inspection = typeof popup === "object" ? popup : null;
+  const menuOpen = popup === "menu" || popup === "settings";
+  const sources = popup === "sources";
+  const sheetOpen = popup === "comments" || popup === "share";
   const hoveredAnchor = inspection?.anchor ?? null;
   const [hoverTimedOutFor, setHoverTimedOutFor] =
     useState<RoomMarkAnchor | null>(null);
   const [hasInspectedOnce, setHasInspectedOnce] = useState(false);
   const [cue, setCue] = useState<Cue>(NO_CUE);
-  // The ending: which card the phone is on (null is the dark glass), and
-  // whether the list of sources is open.
+  // The ending: which card the phone is on (null is the dark glass).
   const [shown, setShown] = useState<RecapShown | null>(null);
-  const [sources, setSources] = useState(false);
 
   // Set once you drag; let go and the view stays where you left it.
   const [free, setFree] = useState<Look | null>(null);
   const [dragging, setDragging] = useState(false);
   const { brightness, changeBrightness } = useBrightness();
   const [volume, setVolumeShown] = useState(getVolume);
-  // The same pause covers the menu and leaving the browser.
-  const [menuOpen, setMenuOpen] = useState(false);
   const reading = useReelFeedback(feed);
   const feedback = reading?.feedback;
   const drag = useRef<{
@@ -219,6 +219,9 @@ function RoomScene() {
     return () => window.clearTimeout(timer);
   }, [hoveredAnchor, feed.ended, menuOpen]);
 
+  if (hoverTimedOutFor !== null && hoverTimedOutFor !== hoveredAnchor)
+    setHoverTimedOutFor(null);
+
   const hoverPauseActive =
     hoveredAnchor !== null && !feed.ended && hoverTimedOutFor !== hoveredAnchor;
 
@@ -227,7 +230,7 @@ function RoomScene() {
     run,
     !entered,
     hoverPauseActive,
-    menuOpen,
+    menuOpen || sources || sheetOpen,
     !!feedback,
   );
   useStorySound(story, {
@@ -269,16 +272,9 @@ function RoomScene() {
     if (preview) feed.end();
   }
 
-  const handleInspect = useCallback((next: Inspection | null) => {
-    setInspection(next);
-    if (next) setHasInspectedOnce(true);
-    else setHoverTimedOutFor(null);
-  }, []);
-
   const handlePhoneInteract = useCallback(() => {
-    setInspection(null);
-    setHoverTimedOutFor(null);
-  }, []);
+    setPopup((current) => (typeof current === "object" ? null : current));
+  }, [setPopup]);
 
   const { reset: resetFeed } = feed;
   const { resetStory } = story;
@@ -289,13 +285,12 @@ function RoomScene() {
     feedAt.current = 0;
     setCue(NO_CUE);
     setShown(null);
-    setSources(false);
+    setPopup(null);
     setSessionId((n) => n + 1);
-    setInspection(null);
     setHoverTimedOutFor(null);
     setFree(null);
     setHasInspectedOnce(false);
-  }, [resetFeed, resetStory]);
+  }, [resetFeed, resetStory, setPopup]);
 
   // Back to the title screen, to pick the phone up again from the start.
   const handleTitle = useCallback(() => {
@@ -499,7 +494,7 @@ function RoomScene() {
       <div
         className="room-stage"
         ref={stage}
-        inert={!entered || menuOpen}
+        inert={!entered || menuOpen || sources}
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
@@ -507,12 +502,17 @@ function RoomScene() {
       >
         <WallPlaques
           ref={anchors}
-          interactive={entered && (watching || feed.ended)}
-          inspection={inspection}
+          interactive={
+            entered &&
+            !sheetOpen &&
+            !menuOpen &&
+            !sources &&
+            (watching || feed.ended)
+          }
           pings={story.pings}
           now={story.now}
           showBodyMark={look.pitch < -28 || feed.ended}
-          onInspect={handleInspect}
+          onInspect={() => setHasInspectedOnce(true)}
         />
 
         {/* In your hand. The hut moves it there every frame. It keeps its
@@ -578,15 +578,15 @@ function RoomScene() {
                 feed={feed}
                 persona={reflection.persona.id}
                 preview={preview !== null}
-                menuOpen={menuOpen}
-                paused={preview !== null || hoveredAnchor !== null || sources}
+                menuOpen={menuOpen || sources}
+                paused={preview !== null || hoveredAnchor !== null}
                 onShown={setShown}
                 onScrolled={(cards) => {
                   // The thumb swipes these as it swiped the videos.
                   scrolled.current = Math.round(feedAt.current) + cards;
                 }}
                 onRestart={handleRestart}
-                onSources={() => setSources(true)}
+                onSources={() => setPopup("sources")}
               />
             )}
           </section>
@@ -636,7 +636,7 @@ function RoomScene() {
 
       {entered && !feed.ended && (
         <ScanLayer
-          paused={menuOpen}
+          paused={menuOpen || sheetOpen}
           projection={projection}
           probe={activeProbe}
           lead={lead}
@@ -677,7 +677,7 @@ function RoomScene() {
           cases={story.cases}
           bulletins={story.bulletins}
           sources={sources}
-          onCloseSources={() => setSources(false)}
+          onCloseSources={() => setPopup(null)}
         />
       )}
 
@@ -690,7 +690,6 @@ function RoomScene() {
           demo={run.mode === "demo"}
           onDemo={handleDemo}
           onTitle={handleTitle}
-          onOpen={setMenuOpen}
         />
       )}
 

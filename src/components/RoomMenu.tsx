@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { usePopup, usePopupSurface } from "../hooks/usePopup";
 import RoomSettings, { type RoomSettingsProps } from "./RoomSettings";
 import eye from "../assets/title-eye.png";
 import "./RoomMenu.css";
@@ -6,11 +7,7 @@ import "./RoomMenu.css";
 type RoomMenuProps = Omit<RoomSettingsProps, "onBack" | "inGame"> & {
   /** Leave the room for the title screen; the session starts over. */
   onTitle: () => void;
-  /** Told when the menu opens and closes, so the room can wait meanwhile. */
-  onOpen: (open: boolean) => void;
 };
-
-type View = "closed" | "main" | "settings";
 
 /**
  * The one button in the corner of the room, and the panel it opens: back to
@@ -24,32 +21,24 @@ function RoomMenu({
   demo,
   onDemo,
   onTitle,
-  onOpen,
 }: RoomMenuProps) {
-  const [view, setView] = useState<View>("closed");
+  const [view, setPopup] = usePopup();
   const toggle = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const open = view !== "closed";
-
-  function show(next: View) {
-    if ((next === "closed") !== (view === "closed")) onOpen(next !== "closed");
-    setView(next);
-  }
-
-  // Each time it opens or changes page, the first thing on it has focus;
-  // closed, the focus goes back to the button.
-  useEffect(() => {
-    if (view === "closed") return;
-    panel.current?.querySelector<HTMLElement>("button, input")?.focus();
-  }, [view]);
+  const open = view === "menu" || view === "settings";
+  const close = () => setPopup(null);
+  const panel = usePopupSurface({
+    active: open && view,
+    onDismiss: close,
+    onEscape: () => setPopup(view === "settings" ? "menu" : null),
+    returnTo: toggle,
+  });
 
   // Losing focus and hiding a tab can both fire. Open once and wait for
   // an explicit Resume, even if the browser restores focus on its own.
   useEffect(() => {
-    if (open) return;
+    if (open || view === "sources") return;
     const pause = () => {
-      onOpen(true);
-      setView("main");
+      setPopup("menu");
     };
     const visibility = () => {
       if (document.hidden) pause();
@@ -69,43 +58,24 @@ function RoomMenu({
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("keydown", key);
     };
-  }, [open, onOpen]);
-
-  function close() {
-    show("closed");
-    toggle.current?.focus();
-  }
+  }, [open, view, setPopup]);
 
   return (
-    <div
-      className="room-menu"
-      role={open ? "dialog" : undefined}
-      aria-modal={open || undefined}
-      aria-label={
-        open ? (view === "settings" ? "Settings" : "Paused") : undefined
-      }
-      // Keys pressed in here are for the menu: arrows move the slider, not
-      // the feed behind it.
-      onKeyDown={(event) => {
-        if (!open && event.key !== "Escape") return;
-        event.stopPropagation();
-        if (event.key !== "Escape" || event.repeat) return;
-        event.preventDefault();
-        if (!open) show("main");
-        else if (view === "settings") show("main");
-        else close();
-      }}
-    >
+    <div className="room-menu">
       {open && (
-        <div className="room-menu-panel hud-win" ref={panel}>
+        <div
+          {...panel}
+          className="room-menu-panel hud-win"
+          aria-label={view === "settings" ? "Settings" : "Paused"}
+        >
           <div className="hud-stamp">
             <span>
               <img src={eye} width={32} height={22} alt="" />
-              {view === "main" ? "PAUSED" : "SETTINGS"}
+              {view === "menu" ? "PAUSED" : "SETTINGS"}
             </span>
           </div>
           <div className="room-menu-content">
-            {view === "main" ? (
+            {view === "menu" ? (
               <ul className="room-menu-list">
                 <li>
                   <button type="button" onClick={close}>
@@ -113,7 +83,7 @@ function RoomMenu({
                   </button>
                 </li>
                 <li>
-                  <button type="button" onClick={() => show("settings")}>
+                  <button type="button" onClick={() => setPopup("settings")}>
                     SETTINGS
                   </button>
                 </li>
@@ -121,7 +91,7 @@ function RoomMenu({
                   <button
                     type="button"
                     onClick={() => {
-                      show("closed");
+                      close();
                       onTitle();
                     }}
                   >
@@ -137,10 +107,10 @@ function RoomMenu({
                 onVolume={onVolume}
                 demo={demo}
                 onDemo={(enabled) => {
-                  show("closed");
+                  close();
                   onDemo(enabled);
                 }}
-                onBack={() => show("main")}
+                onBack={() => setPopup("menu")}
                 inGame
               />
             )}
@@ -154,7 +124,7 @@ function RoomMenu({
         aria-label={open ? "Resume" : "Pause"}
         aria-expanded={open}
         aria-haspopup="dialog"
-        onClick={() => (open ? close() : show("main"))}
+        onClick={() => (open ? close() : setPopup("menu"))}
       >
         <span className="room-menu-bars" aria-hidden="true" />
       </button>

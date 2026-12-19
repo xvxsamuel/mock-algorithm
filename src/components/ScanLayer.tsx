@@ -13,6 +13,7 @@ import {
   type Point,
   type Marker,
 } from "../scene/roomMarkers";
+import { usePopup, usePopupSurface } from "../hooks/usePopup";
 import ObjectProbe from "./ObjectProbe";
 import { COMPACT_ROOM } from "../hooks/useMedia";
 import PixelIcon from "./PixelIcon";
@@ -317,7 +318,42 @@ function ScanLayer({
   const canvas = useRef<HTMLCanvasElement>(null);
   const file = useRef<HTMLDivElement>(null);
   const review = useRef<HTMLDivElement>(null);
-  const probeBox = useRef<HTMLDivElement>(null);
+  const [popup, setPopup] = usePopup();
+  const reading = typeof popup === "object" ? popup : null;
+  const { ref: probeBox } = usePopupSurface({
+    active: !!probe,
+    anchor: reading?.trigger,
+    onDismiss: () => setPopup(null),
+  });
+
+  // Let the pointer cross the gap between a mark and its reading. Once
+  // selected, it stays open until another action dismisses it.
+  useEffect(() => {
+    const box = probeBox.current;
+    if (!box || !reading || reading.expanded || reading.input !== "mouse")
+      return;
+    let timer: number;
+    const stay = () => window.clearTimeout(timer);
+    const leave = () => {
+      stay();
+      timer = window.setTimeout(
+        () => setPopup((current) => (current === reading ? null : current)),
+        300,
+      );
+    };
+    const targets = [box, reading.trigger];
+    for (const target of targets) {
+      target.addEventListener("pointerenter", stay);
+      target.addEventListener("pointerleave", leave);
+    }
+    return () => {
+      stay();
+      for (const target of targets) {
+        target.removeEventListener("pointerenter", stay);
+        target.removeEventListener("pointerleave", leave);
+      }
+    };
+  }, [probeBox, reading, setPopup]);
   const leadHand = useRef<HTMLSpanElement>(null);
 
   // Retain the last reading just long enough for it to leave the room.
@@ -514,7 +550,7 @@ function ScanLayer({
     };
     request = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(request);
-  }, [projection]);
+  }, [projection, probeBox]);
 
   return (
     <div
@@ -525,7 +561,15 @@ function ScanLayer({
       inert={paused}
     >
       <canvas className="scan-markers" ref={canvas} aria-hidden="true" />
-      {probe && <ObjectProbe ref={probeBox} probe={probe} />}
+      {probe && reading && (
+        <ObjectProbe
+          ref={probeBox}
+          probe={probe}
+          onToggle={() => {
+            setPopup(reading.expanded ? null : { ...reading, expanded: true });
+          }}
+        />
+      )}
       <span className="scan-lead" ref={leadHand} aria-hidden="true">
         <PixelIcon name="point" size={HAND} />
       </span>

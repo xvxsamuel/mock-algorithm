@@ -109,6 +109,7 @@ function ActionRail({
           data-kind={button.kind}
           aria-label={button.label}
           aria-pressed={button.on ?? undefined}
+          aria-haspopup={button.on === null ? "dialog" : undefined}
           onClick={button.onClick}
         >
           <Icon name={button.icon} size={34} />

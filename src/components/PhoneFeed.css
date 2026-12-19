@@ -150,7 +150,9 @@
   right: 0;
   bottom: 0;
   z-index: 11;
-  overflow: hidden;
+  max-height: 100%;
+  overscroll-behavior: contain;
+  overflow-y: auto;
   border-radius: 12px 12px 0 0;
   animation: phone-sheet-in 0.25s ease-out;
 }
@@ -159,9 +161,22 @@
   height: 70%;
 }
 
-.phone-sheet.is-ad {
-  max-height: 100%;
-  overflow-y: auto;
+.phone-sheet :is(.comments-close, .share-close) {
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+}
+
+.phone-sheet :focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: -3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phone-sheet {
+    animation: none;
+  }
 }
 
 @keyframes phone-sheet-in {

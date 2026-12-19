@@ -30,7 +30,7 @@ function ShareSheet({
   onClose,
 }: ShareSheetProps) {
   return (
-    <div className="share" role="dialog" aria-label="Share">
+    <div className="share">
       <header className="share-header">
         <span>Send to</span>
         <button

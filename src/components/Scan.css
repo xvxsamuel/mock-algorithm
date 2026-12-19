@@ -283,7 +283,7 @@
   left: 0;
   width: 300px;
   z-index: 30;
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .object-probe-win {
@@ -323,10 +323,18 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin: 12px 0 -4px;
-  color: var(--scan-tan);
-  font-size: 12px;
+  width: 100%;
+  min-height: 40px;
+  margin: 10px 0 -6px;
+  border: 0;
+  background: var(--scan-well);
+  color: var(--scan-amber);
+  font-size: 14px;
+  cursor: pointer;
   line-height: 1;
+}
+.probe-action:is(:hover, :focus-visible) {
+  background: var(--scan-off);
 }
 .probe-action span {
   color: var(--scan-amber);
@@ -453,6 +461,7 @@
   :is(.scan-profile, .scan-feedback:not(.is-leaving)) {
   pointer-events: auto;
 }
+.scan-layer[inert],
 .room.is-in-menu .scan-layer,
 .scan-layer.is-probing :is(.scan-profile, .scan-feedback) {
   opacity: 0.12;
@@ -770,12 +779,12 @@ p .hud-category {
   .probe-head {
     gap: 7px;
   }
-  .probe-head .hud-k,
-  .probe-action {
-    font-size: 10px;
+  .probe-head .hud-k {
+    font-size: 11px;
     letter-spacing: 0;
   }
   .probe-action {
+    min-height: 40px;
     margin-top: 8px;
     flex-wrap: wrap;
   }
@@ -785,7 +794,7 @@ p .hud-category {
   }
   .probe-fact {
     margin-top: 6px;
-    font-size: 12px;
+    font-size: 14px;
     line-height: 1.25;
   }
   .probe-value {
