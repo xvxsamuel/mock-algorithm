@@ -1078,6 +1078,7 @@ const EMPTY_SNAP: RoomSnap = {
 type Track = {
   endedAt: number | null;
   fired: Partial<Record<BeatId, Fired>>;
+  board: Fired | null;
   livePersona: PersonaId | null;
   pings: Partial<Record<RoomMarkAnchor, number>>;
   snap: RoomSnap;
@@ -1097,6 +1098,7 @@ export function useStory(
   const [track, setTrack] = useState<Track>({
     endedAt: null,
     fired: {},
+    board: null,
     livePersona: null,
     pings: {},
     snap: EMPTY_SNAP,
@@ -1114,13 +1116,12 @@ export function useStory(
       previous = current;
       setTime((time) => ({
         now: time.now + elapsed,
-        // An after-swipe explanation or a room inspection can obscure
-        // readings. Keep the remaining reading time until they clear.
-        boardTime: time.boardTime + (hoveringRoom || covered ? 0 : elapsed),
+        // Inspecting a room object pauses the visible note.
+        boardTime: time.boardTime + (hoveringRoom ? 0 : elapsed),
       }));
     }, 150);
     return () => window.clearInterval(timer);
-  }, [paused, hoveringRoom, covered]);
+  }, [paused, hoveringRoom]);
 
   useEffect(() => {
     lastPointerAt.current = Date.now();
@@ -1152,6 +1153,9 @@ export function useStory(
 
   // Evaluate hybrid behavioral triggers & live persona hysteresis
   const nextFired: Partial<Record<BeatId, Fired>> = { ...track.fired };
+  // A new explanation replaces an active note. Never replay a leftover
+  // second of that note after a long run of swipes and ad receipts.
+  let board = covered ? null : track.board;
   let firedChanged = false;
   if (live && !hoveringRoom) {
     // One board at a time, with room to read it before the next. Someone
@@ -1190,6 +1194,7 @@ export function useStory(
           boardAt: boardTime,
           tag: tagOf(due, feed, side),
         };
+        if (VISIBLE_BEATS.has(due)) board = nextFired[due];
         firedChanged = true;
       }
     }
@@ -1332,6 +1337,7 @@ export function useStory(
   }
 
   if (
+    board !== track.board ||
     firedChanged ||
     nextPersona !== track.livePersona ||
     pingChanged ||
@@ -1341,6 +1347,7 @@ export function useStory(
     setTrack({
       endedAt,
       fired: nextFired,
+      board,
       livePersona: nextPersona,
       pings: nextPings,
       snap: nextSnap,
@@ -1368,28 +1375,8 @@ export function useStory(
     sessionBridge,
   };
 
-  // Tag display queue (preempts after 2800ms if a newer urgent beat fires)
-  const queue: { tag: ScanTag; at: number }[] = [];
-  for (const fired of Object.values(track.fired)) {
-    if (fired?.tag && VISIBLE_BEATS.has(fired.tag.key)) {
-      queue.push({ tag: fired.tag, at: fired.boardAt });
-    }
-  }
-  queue.sort((a, b) => a.at - b.at);
-  let free = 0;
-  let showing: ScanTag[] = [];
-  for (let i = 0; i < queue.length; i++) {
-    const { tag, at } = queue[i];
-    const start = Math.max(at, free);
-    const dur = tagMs(tag);
-    const nextItem = queue[i + 1];
-    const end =
-      nextItem !== undefined && nextItem.at < start + dur
-        ? Math.max(start + 2800, nextItem.at)
-        : start + dur;
-    free = end;
-    if (boardTime >= start && boardTime < end) showing = [tag];
-  }
+  const showing =
+    board && boardTime - board.boardAt < tagMs(board.tag) ? [board.tag] : [];
 
   // Profile panel state (100% honest numbers)
   const openSlot = (beat: BeatId) => ({
@@ -1528,6 +1515,7 @@ export function useStory(
     setTrack({
       endedAt: null,
       fired: {},
+      board: null,
       livePersona: null,
       pings: {},
       snap: EMPTY_SNAP,
@@ -1540,7 +1528,9 @@ export function useStory(
     arcProgress: arcP,
     profile,
     showing,
-    tagsFired: queue.length,
+    tagsFired: Object.values(track.fired).filter(({ tag }) =>
+      VISIBLE_BEATS.has(tag.key),
+    ).length,
     room,
     report,
     cases,

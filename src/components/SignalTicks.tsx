@@ -34,7 +34,7 @@ function watchTick(impression: Impression): string {
   const ratio = watchRatio(impression);
   if (ratio >= REWATCH_RATIO) return "REWATCHED REEL";
   if (ratio >= COMPLETION_RATIO) return "FINISHED REEL";
-  if (ratio >= 0.4) return "WATCHED HALF";
+  if (ratio >= 0.5) return "WATCHED HALF";
   return "WATCHED A BIT";
 }
 
