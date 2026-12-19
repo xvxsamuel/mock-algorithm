@@ -52,7 +52,7 @@ function CommentsSheet({
   }
 
   return (
-    <div className="comments" role="dialog" aria-label="Comments">
+    <div className="comments">
       <header className="comments-header">
         <span>{formatCount(total)} comments</span>
         <button

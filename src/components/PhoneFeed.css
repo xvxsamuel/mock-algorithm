@@ -150,7 +150,9 @@
   right: 0;
   bottom: 0;
   z-index: 11;
-  overflow: hidden;
+  max-height: 100%;
+  overscroll-behavior: contain;
+  overflow-y: auto;
   border-radius: 12px 12px 0 0;
   animation: phone-sheet-in 0.25s ease-out;
 }
@@ -159,9 +161,63 @@
   height: 70%;
 }
 
-.phone-sheet.is-ad {
-  max-height: 100%;
-  overflow-y: auto;
+.phone-sheet :is(.comments-close, .share-close) {
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+}
+
+/* The room projects the phone into a much smaller part of the screen. */
+.room .phone-sheet {
+  --sheet-text: 16px;
+  --sheet-detail: 14px;
+}
+
+.room
+  .phone-sheet
+  :is(
+    .comments-header,
+    .share-header,
+    .comment-body,
+    .comments-input input,
+    .share-cancel
+  ) {
+  font-size: var(--sheet-text);
+}
+
+.room
+  .phone-sheet
+  :is(.share-item, .comment-user, .comment-meta, .comment-like) {
+  font-size: var(--sheet-detail);
+}
+
+@media (max-aspect-ratio: 11/10) {
+  .room .phone-sheet {
+    --sheet-text: 20px;
+    --sheet-detail: 17px;
+  }
+
+  .room
+    .phone-sheet
+    :is(.share-item, .share-circle, .comments-close, .share-close) {
+    width: 60px;
+  }
+
+  .room .phone-sheet :is(.share-circle, .comments-close, .share-close) {
+    height: 60px;
+  }
+}
+
+.phone-sheet :focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: -3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phone-sheet {
+    animation: none;
+  }
 }
 
 @keyframes phone-sheet-in {

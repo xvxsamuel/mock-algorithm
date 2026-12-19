@@ -1,6 +1,6 @@
+import { usePopupSurface } from "../hooks/usePopup";
 import {
   useEffect,
-  useEffectEvent,
   useRef,
   useState,
   type ReactNode,
@@ -30,26 +30,12 @@ type FeedCardProps = {
  * "Keep scrolling" goes past it to the video.
  */
 function FeedCard({ labelledBy, onKeep, more, children }: FeedCardProps) {
-  const card = useRef<HTMLDivElement>(null);
+  const card = usePopupSurface({ onDismiss: onKeep, focusPanel: true });
   const [going, setGoing] = useState(false);
   const settle = useRef(0);
   const touchFrom = useRef<number | null>(null);
 
-  // The arrow that moves the feed moves past the card.
-  const keep = useEffectEvent(onKeep);
-  useEffect(() => {
-    card.current?.focus({ preventScroll: true });
-    function onKey(event: KeyboardEvent) {
-      if (event.key !== "ArrowDown" && event.key !== "PageDown") return;
-      event.preventDefault();
-      keep();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.clearTimeout(settle.current);
-    };
-  }, []);
+  useEffect(() => () => window.clearTimeout(settle.current), []);
 
   function onWheel(event: WheelEvent) {
     if (!going && event.deltaY <= 0) return;
@@ -72,17 +58,19 @@ function FeedCard({ labelledBy, onKeep, more, children }: FeedCardProps) {
 
   return (
     <div
-      ref={card}
       className={going ? "fcard is-going" : "fcard"}
       data-feed-card=""
-      role="dialog"
-      aria-labelledby={labelledBy}
-      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowDown" && event.key !== "PageDown") return;
+        event.preventDefault();
+        event.stopPropagation();
+        onKeep();
+      }}
       onWheel={onWheel}
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
     >
-      <div className="fcard-inner">
+      <div {...card} aria-labelledby={labelledBy} className="fcard-inner">
         {children}
         <div className="fcard-actions">
           <button

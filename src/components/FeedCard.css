@@ -32,7 +32,7 @@
   }
 }
 
-.fcard:focus {
+.fcard-inner:focus {
   outline: none;
 }
 

@@ -179,7 +179,8 @@ export type ProbeData = {
   expanded?: boolean;
   meter?: number;
   chart?: SlotChart;
-  fact: string;
+  fact?: string;
+  source?: string;
   hot: boolean;
 };
 
@@ -860,14 +861,14 @@ function tagOf(beat: BeatId, feed: FeedController, side: Side | null): ScanTag {
         anchor: "tv",
         tone: "red",
         icon: "tv",
-        name: "REAL CASES",
-        value:
+        name: "ON TV NOW",
+        value: "News and research on social media",
+        line:
           feed.confirmedLayer < 1 &&
           telemetry.story &&
           telemetry.story.held >= 2
-            ? `ON TV NOW · ${topicLabel(telemetry.story.topic)}`
-            : "ON TV NOW",
-        line: "Select the TV to see the source.",
+            ? `You watched ${topicLabel(telemetry.story.topic)}, so a related report comes first.`
+            : undefined,
         place: "right-top",
       };
   }
@@ -931,7 +932,7 @@ function buildProbes(
     text: String(count),
     win: false,
   });
-  const { caseFile } = room;
+  const { caseFile, sessionBridge } = room;
   return {
     clock: {
       anchor: "clock",
@@ -966,29 +967,39 @@ function buildProbes(
       fact: "Each mark is a video you saw, including ads. Red marks show political or intense videos.",
       hot: marked > 0 || metrics.r_skip >= 0.5,
     },
-    tv: caseFile
+    tv: sessionBridge
       ? {
           anchor: "tv",
           title: "THE TV",
-          caption: `${caseFile.place} · ${caseFile.year}`,
-          value: `${caseFile.big} ${caseFile.label}`,
-          fact: `${caseFile.detail ?? caseFile.ticker.join(" · ")} (${caseFile.source})`,
+          caption: "YOUR SESSION",
+          value: `${countOf(room.tallyRed.length, "1 VIDEO", "VIDEOS")} · ${clockText(activeMs)}`,
+          fact: "Up next, news and research about social media.",
           hot: false,
         }
-      : {
-          anchor: "tv",
-          title: "THE TV",
-          caption: `ON AIR · ${report.desk}`,
-          value: report.headline,
-          chart: {
-            kind: "scale",
-            value: report.severity,
-            from: "CALM",
-            to: "HEATED",
+      : caseFile
+        ? {
+            anchor: "tv",
+            title: "THE TV",
+            caption: `${caseFile.place} · ${caseFile.year}`,
+            value: caseFile.detail,
+            source: caseFile.source,
+            hot: false,
+          }
+        : {
+            anchor: "tv",
+            title: "THE TV",
+            caption: `ON AIR · ${report.desk}`,
+            value: report.headline,
+            chart: {
+              kind: "scale",
+              value: report.severity,
+              from: "CALM",
+              to: "HEATED",
+            },
+            fact: report.summary,
+            source: report.sources[0]?.name,
+            hot: report.severity >= 0.35,
           },
-          fact: `${report.summary} (${report.sources[0]?.name ?? "source on the last screen"})`,
-          hot: report.severity >= 0.35,
-        },
     scale: scaleProbe(telemetry.politicalLean),
     window: {
       anchor: "window",
@@ -1215,7 +1226,7 @@ export function useStory(
   const steerAt = nextFired.steer?.at ?? null;
 
   // TV: the first 5s of the ending list what the feed did in this session,
-  // then the real cases. With nothing to list, the cases start at once.
+  // then published reports. With nothing to list, start those at once.
   const sessionLabels: string[] = [];
   if (telemetry.feedNarrowing >= 0.25)
     sessionLabels.push("REPEATED A TOPIC IN RECENT VIDEOS");

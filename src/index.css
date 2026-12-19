@@ -158,7 +158,12 @@ button {
     transition: transform 0.45s var(--ease);
   }
 
+  .app-panel[inert] {
+    visibility: hidden;
+  }
+
   .app-panel.is-open {
+    height: calc(100dvh - 56px);
     transform: none;
   }
 

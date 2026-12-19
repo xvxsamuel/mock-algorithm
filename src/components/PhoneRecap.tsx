@@ -614,6 +614,7 @@ function PhoneRecap({
                     <button
                       type="button"
                       className="is-quiet"
+                      aria-haspopup="dialog"
                       onClick={onSources}
                     >
                       SOURCES

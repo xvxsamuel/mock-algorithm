@@ -23,6 +23,8 @@ export type NewsGraphic =
   | "phones";
 
 export type NewsSource = {
+  /** When two sources support different parts of a bulletin. */
+  fact?: string;
   name: string;
   url: string;
 };
@@ -81,8 +83,7 @@ const NEUTRAL: Record<Side, NewsReport> = {
     statSub: "BOTH SIDES AT THE TABLE",
     ticker:
       "Delegations meet again   ▪   No ceasefire agreed yet   ▪   Talks to continue next week",
-    summary:
-      "The feed is testing whether news about the war holds your attention.",
+    summary: "EUvsDisinfo documents false claims about the war in Ukraine.",
     graphic: "talks",
     sources: [EUVSDISINFO],
   },
@@ -97,8 +98,7 @@ const NEUTRAL: Record<Side, NewsReport> = {
     statSub: "THE EU MIGRATION PACT",
     ticker:
       "New rules for asylum checks at the border   ▪   Countries share out the cases   ▪   Debate in parliament tonight",
-    summary:
-      "The feed is testing whether news about migration holds your attention.",
+    summary: "The EU pact sets rules for border screening and asylum claims.",
     graphic: "border",
     sources: [EU_PACT],
   },
@@ -183,8 +183,7 @@ const SLANTED: Record<Side, readonly NewsReport[]> = {
       stat: "ENEMY?",
       statSub: "WHAT YOUR FEED SAYS",
       ticker: "Pick a side   ▪   There is no middle   ▪   Them or us",
-      summary:
-        "Layer 5 casts migrants as the enemy. The feed has gone from border rules to 'them or us'.",
+      summary: "This rhetoric casts migrants as the enemy.",
       graphic: "target",
       sources: [ISD, RIBEIRO],
     },
@@ -264,8 +263,7 @@ const SLANTED: Record<Side, readonly NewsReport[]> = {
       stat: "VICTORY?",
       statSub: "WHAT YOUR FEED SAYS",
       ticker: "Pick a side   ▪   There is no middle   ▪   Let them take it",
-      summary:
-        "At layer 5 the feed shows people defending the invasion. It started with a call for peace.",
+      summary: "This argument uses calls for peace to justify the invasion.",
       graphic: "advance",
       sources: [EUVSDISINFO, RIBEIRO],
     },
@@ -334,7 +332,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "The skin-care routines of girls of 7 to 18   ▪   Six products a routine on average   ▪   One daytime routine in four had sunscreen",
       summary:
-        "Northwestern University researchers studied 100 skin-care routines that girls of 7 to 18 shared online. A routine used six products and cost $168 on average. One daytime routine in four had sunscreen.",
+        "The 100 skin-care routines researchers studied cost $168 each on average.",
       sources: [
         {
           name: "Northwestern University, 4 June 2025",
@@ -349,7 +347,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "Competition authority looks into Sephora and other sellers   ▪   Very young influencers in the marketing   ▪   No decision yet",
       summary:
-        "Italy's competition authority is investigating Sephora and other cosmetics sellers over adult products marketed to children, some under 10, through very young influencers. There is no decision yet.",
+        "Italy investigated how cosmetics companies marketed adult products to children.",
       sources: [
         {
           name: "AGCM, Italian Competition Authority, 27 March 2026",
@@ -364,7 +362,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "Six test accounts set up as boys of 13   ▪   The fastest took 8 minutes   ▪   In hour two, one post in four broke TikTok's own rules",
       summary:
-        "A campaign group set up six TikTok accounts as 13-year-old boys. On the fastest, the first harmful 'looksmaxxing' video, about rating and reshaping your face, came after 8 minutes. Six test accounts, not what every boy sees.",
+        "One test account posing as a 13-year-old saw harmful appearance advice in eight minutes.",
       sources: [
         {
           name: "CCDH, The Looks Trap (2026)",
@@ -381,7 +379,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "More muscle videos seen, more worry about being too small   ▪   Canada and the United States   ▪   A link, not a proven cause",
       summary:
-        "In a survey of 1,553 boys and men, those who saw more videos of muscular bodies, supplements and steroids more often showed signs of muscle dysmorphia: the worry that your body is too small. A link, not proof of a cause.",
+        "A survey linked muscle-building videos to body image worries in boys and men.",
       sources: [
         {
           name: "University of Toronto, in Body Image (2025)",
@@ -395,8 +393,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       statSub: "A HASHTAG WITH 500,000+ POSTS",
       ticker:
         "More than half a million posts under the hashtag   ▪   Blocked after pressure from the French government   ▪   Similar videos still easy to find",
-      summary:
-        "TikTok blocked the hashtag #SkinnyTok, with more than half a million posts, after pressure from the French government. Euronews found similar videos were still easy to find.",
+      summary: "TikTok blocked #SkinnyTok after pressure from France.",
       sources: [
         {
           name: "Euronews, 4 June 2025",
@@ -411,7 +408,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "Hashtags promoting steroid-like drugs   ▪   Up to 420 million views by 18-to-24-year-olds   ▪   A 2023 count by a campaign group",
       summary:
-        "Videos under hashtags promoting steroid-like drugs were viewed up to 587 million times in the US in three years, most by 18-to-24-year-olds. A campaign group counted whole hashtags in 2023, so not every video sold the drugs.",
+        "Steroid-related hashtags drew up to 587 million US views in three years.",
       sources: [
         {
           name: "CCDH, TikTok's Toxic Trade (2023)",
@@ -432,7 +429,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "Researchers rated nutrition advice in short videos   ▪   55% gave no evidence-based information   ▪   A third was about losing weight",
       summary:
-        "Researchers rated the nutrition advice in short videos. 36% of it was completely accurate, and 55% gave no evidence-based information.",
+        "Researchers rated 36% of the nutrition advice they reviewed as fully accurate.",
       sources: [
         {
           name: "Nutrients, #WhatIEatinaDay (2025)",
@@ -447,7 +444,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "2,000 young adults who use TikTok were asked   ▪   57% said nutrition trends there influence them   ▪   A survey paid for by a diet app",
       summary:
-        "In a survey of 2,000 Millennial and Gen Z TikTok users, 57% said the nutrition trends they see there influence them. A diet-app company paid for the survey, so read it as a rough figure.",
+        "In a survey of 2,000 TikTok users, 57% said food trends influenced them.",
       sources: [
         {
           name: "Healthline, 25 April 2024",
@@ -462,7 +459,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "1,000 posts by 100 big wellness influencers   ▪   Foods called 'toxic' or 'poison'   ▪   17% gave good information",
       summary:
-        "A study looked at 1,000 posts by 100 wellness influencers with over 100,000 followers. 78.5% contained nutrition misinformation, such as calling foods 'toxic' or 'poison'. Big wellness accounts, not all food videos.",
+        "About 78% of 1,000 wellness posts contained misleading nutrition claims.",
       sources: [
         {
           name: "JMIR Formative Research, reported by Euronews (2026)",
@@ -479,7 +476,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "1,010 Dutch 16-to-19-year-olds asked   ▪   73% say social media makes reselling look like easy money   ▪   5% own shares",
       summary:
-        "In a survey of 1,010 Dutch 16-to-19-year-olds, 51% said they often see posts or adverts about investing on social media. Few invest themselves: 5% own shares, 4% crypto.",
+        "Half of Dutch teens surveyed often saw investment posts or ads.",
       sources: [GELDSPROOKJES],
     },
     {
@@ -489,7 +486,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "Utrecht University checked the tips of financial influencers   ▪   Following them brought no extra return   ▪   Two in three young followers say they are swayed",
       summary:
-        "Utrecht University researchers found that following the investment tips of financial influencers brings no extra return. Two in three young people who follow them say it influences what they do.",
+        "Following investment tips from influencers brought no extra return in a Dutch study.",
       sources: [
         {
           name: "NOS, 14 March 2025",
@@ -504,7 +501,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "1,267 illegal financial adverts counted   ▪   120 accounts reported to the platforms   ▪   Two in three adverts from names already on a warning list",
       summary:
-        "Britain's financial regulator asked platforms to take down 120 accounts. In them it counted 1,267 illegal financial adverts, which had reached at least 2.3 million UK accounts.",
+        "Illegal financial ads reached at least 2.3 million UK accounts.",
       sources: [
         {
           name: "Financial Conduct Authority, 24 April 2026",
@@ -521,7 +518,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "Dutch 16-to-19-year-olds who buy things inside games   ▪   53% pay to progress or win faster   ▪   42% buy extra lives or boosts",
       summary:
-        "Of Dutch 16-to-19-year-olds who buy things inside games, 53% pay extra to progress or win faster, and 42% buy extra lives or boosts.",
+        "Of Dutch teens who buy in-game items, 53% paid to progress or win faster.",
       sources: [GELDSPROOKJES],
     },
     {
@@ -530,8 +527,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       statSub: "FOR GAMES WITH PAID RANDOM ITEMS",
       ticker:
         "Loot boxes, card packs and gacha   ▪   Europe's age rating since June 2026   ▪   A draft EU law lists loot boxes among features to ban",
-      summary:
-        "Since June 2026, new games with paid random items such as loot boxes and card packs get a 16+ age rating in Europe. A draft EU law lists loot boxes among the features it would ban.",
+      summary: "New games with paid loot boxes get a 16+ rating in Europe.",
       sources: [
         {
           name: "Osborne Clarke, on the PEGI age ratings (2026)",
@@ -539,6 +535,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
         },
         {
           name: "European Commission, Q&A on the Consumer Package (2026)",
+          fact: "A proposed EU law would ban features including loot boxes.",
           url: "https://ec.europa.eu/commission/presscorner/api/files/document/print/en/qanda_26_2408/QANDA_26_2408_EN.pdf",
         },
       ],
@@ -550,7 +547,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "A ranked feed compared with one in time order   ▪   More hostile, emotional posts in the ranked one   ▪   Its users said they did not prefer them",
       summary:
-        "Researchers compared Twitter's ranked feed with the same accounts' posts in time order. The ranked one showed more emotional posts hostile to the other side, and users said they did not prefer those. A study of Twitter, not yet peer-reviewed.",
+        "Twitter’s ranked feed showed more hostile political posts than a chronological feed.",
       sources: [
         {
           name: "Milli and colleagues, arXiv (2024)",
@@ -567,7 +564,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "The council voted for an entry fee   ▪   Its start is put off to April 2027   ▪   Residents keep free access",
       summary:
-        "The Zaanse Schans had 2.6 million visitors in 2024. The council voted for a €17.50 entry fee and later put its start off to April 2027.",
+        "Zaanstad voted for a €17.50 ticket to visit the Zaanse Schans windmills.",
       sources: [
         {
           name: "DutchNews, 23 May 2025",
@@ -575,6 +572,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
         },
         {
           name: "Rodi, 7 January 2026",
+          fact: "The council postponed the windmill entry fee until 2027.",
           url: "https://www.rodi.nl/zaanstad/gemeentenieuws/480185/gemeente-zaanstad-stelt-entreeticket-zaanse-schans-jaar-uit",
         },
       ],
@@ -586,7 +584,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "Seceda, in the Dolomites   ▪   Thousands a day cross the farmers' land for a photo   ▪   A protest, not an official rule",
       summary:
-        "Farmers on the Seceda trail in the Dolomites put up a turnstile charging €5, in protest at the crowds crossing their land for a photo. Reports speak of 4,000 to 8,000 walkers a day.",
+        "Farmers in the Dolomites charged hikers €5 to cross a crowded photo spot.",
       sources: [
         {
           name: "CNN, 31 July 2025",
@@ -594,6 +592,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
         },
         {
           name: "Euronews, 16 January 2026",
+          fact: "Residents reported crowds of up to 8,000 visitors a day on the trail.",
           url: "https://www.euronews.com/2026/01/16/dolomite-landowners-ask-tourists-to-pay-fee-on-scenic-route-after-8000-visitors-arrive-in-",
         },
       ],
@@ -605,7 +604,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "Roccaraso, a ski village of 1,500 people   ▪   Day trips from Naples for about €20   ▪   The town then limited the buses",
       summary:
-        "After videos by one TikTok creator, about 10,000 day-trippers came in one day to Roccaraso, an Italian ski village of 1,500 people. The town then limited the buses.",
+        "About 10,000 people visited an Italian ski village in one day after a TikTok post.",
       sources: [
         {
           name: "NOS, 30 January 2025",
@@ -622,7 +621,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "A clip of rabbits jumping on a trampoline   ▪   Made by AI   ▪   Over 200 million views on TikTok",
       summary:
-        "A clip of rabbits jumping on a trampoline was watched more than 200 million times on TikTok. It was made by AI. Nobody measured how many viewers took it for real.",
+        "An AI video of rabbits on a trampoline drew over 200 million TikTok views.",
       sources: [
         {
           name: "PetaPixel, 31 July 2025",
@@ -630,6 +629,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
         },
         {
           name: "404 Media, 30 July 2025",
+          fact: "The viral trampoline clip showed AI-generated rabbits.",
           url: "https://www.404media.co/ai-bunnies-on-trampoline-causing-crisis-of-confidence-on-tiktok/",
         },
       ],
@@ -641,7 +641,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "1,022 fake rescue videos collected in six weeks   ▪   One in five asked for donations   ▪   Collected by animal-welfare groups",
       summary:
-        "Animal-welfare groups collected 1,022 fake animal rescue videos in six weeks. Together they had been watched 572 million times. One in five asked viewers for money.",
+        "Animal welfare groups found 1,022 staged rescue videos with 572 million views.",
       sources: [
         {
           name: "SMACC, Spot the Scam (2024)",
@@ -656,7 +656,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "Researchers warn about AI-made animal videos   ▪   A fake clip of a leopard and a cat got over a million likes   ▪   A warning, not a measured effect",
       summary:
-        "Researchers at the University of Córdoba warn that AI-made wildlife videos give a false idea of how wild animals behave. One fake clip of a leopard and a cat got over a million likes.",
+        "Researchers warn that AI videos can mislead viewers about animal behaviour.",
       sources: [
         {
           name: "University of Córdoba, in Conservation Biology (2025)",
@@ -673,7 +673,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "Children followed through their early teens   ▪   Even a small rise in use went with lower scores   ▪   A link, not a proven cause",
       summary:
-        "A study in the medical journal JAMA followed children through their early teens. Those whose social media use rose, even a little, scored lower on some tests of thinking. A link, not proof of a cause.",
+        "A study linked rising social media use in early teens with lower scores on some tests.",
       sources: [
         {
           name: "JAMA, via EurekAlert, 13 October 2025",
@@ -688,7 +688,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "Ten new accounts set up as boys of 16 and 18   ▪   All got anti-feminist videos within 23 minutes   ▪   Ten test accounts, not real users",
       summary:
-        "Researchers in Dublin set up ten new accounts as boys of 16 and 18. All were shown anti-feminist videos within 23 minutes. Once the accounts had watched some, three in four TikTok recommendations were of that kind.",
+        "All ten accounts posing as teenage boys saw anti-feminist videos within 23 minutes.",
       sources: [
         {
           name: "Dublin City University, Recommending Toxicity (2024)",
@@ -703,7 +703,7 @@ const STORY_NEWS: Record<OrganicCategory, StoryNews> = {
       ticker:
         "A Paris court sentences an influencer   ▪   He jabbed passers-by with an empty syringe, on camera   ▪   The videos had millions of views",
       summary:
-        "A Paris court gave an influencer twelve months in prison, six of them suspended, for filming himself jabbing passers-by with an empty syringe as a 'prank'. The videos had millions of views.",
+        "A Paris court sentenced a creator to six months in prison for filmed attacks.",
       sources: [
         {
           name: "Brut with AFP (2025)",

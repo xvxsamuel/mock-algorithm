@@ -122,8 +122,10 @@
     transition: transform 160ms ease-in-out;
   }
 }
-.loading .room-menu-settings {
+.loading-options {
   width: min(330px, 100%);
+}
+.loading .room-menu-settings {
   padding: 26px 26px 30px;
   filter: var(--panel-shadow);
   background: var(--finder);
