@@ -21,6 +21,8 @@ import type { PhoneProjection } from "../hooks/useHutScene";
 const EDGE = 16;
 
 const BOARD_GAP = 44;
+const PROFILE_LEVEL = 0.48;
+const FEEDBACK_LEVEL = 0.72;
 const WAKE_GAP_MS = 180;
 const WAKE_MS = 700;
 /** Keep the markers off the readable areas of the room objects. */
@@ -106,7 +108,17 @@ function outOfSight(
 }
 
 /** Attach to the visible object edge nearest the reading. */
-function rootOf(anchor: Anchor, target: Rect, box: Rect): Point {
+function rootOf(
+  anchor: Anchor,
+  target: Rect,
+  box: Rect,
+  phone: Rect | null,
+): Point {
+  // Keep the diamond on the object when the reading or the glass
+  // would hide a marker just outside its edge.
+  if (overlap(box, target, 32) || (phone && overlap(target, phone, 24))) {
+    return [(target.left + target.right) / 2, (target.top + target.bottom) / 2];
+  }
   const boardX = (box.left + box.right) / 2;
   const boardY = (box.top + box.bottom) / 2;
   const edgeX = clamp(boardX, target.left, target.right);
@@ -121,8 +133,24 @@ function rootOf(anchor: Anchor, target: Rect, box: Rect): Point {
       ];
 }
 
-/** The inspection follows a room object, including while looking away from
-    the phone. Prefer a place beside it and keep the object itself readable. */
+/** Leave the fingertips and a slice of the TV visible when space permits. */
+function hudGap(
+  width: number,
+  panelWidth: number,
+  halfHeight: number,
+  room: number,
+  side: number,
+): number {
+  const minimum = clamp(width * 0.014, 10, 22);
+  const extra = Math.min(
+    halfHeight * (side === -1 ? 0.12 : 0.21),
+    side === -1 ? 60 : 85,
+  );
+  return clamp(room - panelWidth - EDGE, minimum, minimum + extra);
+}
+
+/** Reuse the dimmed profile and feedback positions. Slide along the HUD
+    to clear the object, keeping a short leader on the same side of the glass. */
 function probeSpot(
   target: Rect,
   phone: Rect | null,
@@ -131,37 +159,74 @@ function probeSpot(
   h: number,
   width: number,
   height: number,
+  stacked: boolean,
 ): Spot {
   const centre = (target.left + target.right - w) / 2;
   const level = (target.top + target.bottom - h) / 2;
   const right = width - w - EDGE;
   const bottom = height - h - EDGE;
-  const options = [
-    [target.right + BOARD_GAP, level],
-    [target.left - w - BOARD_GAP, level],
-    [centre, target.bottom + BOARD_GAP],
-    [centre, target.top - h - BOARD_GAP],
-    [right, EDGE],
-    [EDGE, EDGE],
-    [right, bottom],
-    [EDGE, bottom],
-  ];
-  if (menu) {
-    // On small screens a wide reading may need its own row beside the phone.
-    options.push([centre, menu.bottom + EDGE], [centre, menu.top - h - EDGE]);
-  }
-  if (phone) {
-    options.push([centre, phone.top - h - 12], [centre, phone.bottom + 12]);
-  }
-  const places = options.map(([ox, oy]) => {
-    const x = clamp(ox, EDGE, right);
-    const y = clamp(oy, EDGE, bottom);
-    const rect = { left: x, top: y, right: x + w, bottom: y + h };
-    const cost =
-      Math.hypot(x - centre, y - level) +
-      overlap(rect, target, 8) * 2 +
-      (phone ? overlap(rect, phone, 12) : 0);
-    return { x, y, cost, blocksMenu: menu && overlap(rect, menu, 8) > 0 };
+  const middle = (width - w) / 2;
+  // When the hand drops or pans out, keep the reading near screen centre.
+  const viewport = { left: 0, top: 0, right: width, bottom: height };
+  const glass = phone && overlap(phone, viewport, 0) ? phone : null;
+  const cy = glass ? (glass.top + glass.bottom) / 2 : height / 2;
+  const half = glass ? (glass.bottom - glass.top) / 2 : height / 3;
+  const leftEdge = glass?.left ?? width / 2;
+  const rightEdge = glass?.right ?? width / 2;
+  const docks = stacked
+    ? [
+        [Math.min(middle, (menu?.left ?? width) - w - 8), EDGE],
+        [middle, bottom],
+      ]
+    : [
+        [
+          leftEdge - w - hudGap(width, w, half, leftEdge, -1),
+          cy - half * PROFILE_LEVEL,
+        ],
+        [
+          rightEdge + hudGap(width, w, half, width - rightEdge, 1),
+          cy - half * FEEDBACK_LEVEL,
+        ],
+      ];
+  const places = docks.flatMap(([dx, dy]) => {
+    const dockX = clamp(dx, EDGE, right);
+    const dockY = clamp(dy, EDGE, bottom);
+    const options = [
+      [dockX, dockY],
+      [dockX, target.bottom + BOARD_GAP],
+      [dockX, target.top - h - BOARD_GAP],
+      [target.right + BOARD_GAP, dockY],
+      [target.left - w - BOARD_GAP, dockY],
+    ];
+    if (menu) {
+      options.push(
+        [dockX, menu.bottom + 8],
+        [dockX, menu.top - h - 8],
+        [menu.left - w - 8, dockY],
+      );
+    }
+    return options.map(([ox, oy]) => {
+      const x = clamp(ox, EDGE, right);
+      const y = clamp(oy, EDGE, bottom);
+      const rect = { left: x, top: y, right: x + w, bottom: y + h };
+      // The canvas clips the leader over the glass. Avoid sending it
+      // through the phone unless neither side has room for the reading.
+      const crosses =
+        glass &&
+        ((x + w / 2 <= glass.left && target.right >= glass.right) ||
+          (x + w / 2 >= glass.right && target.left <= glass.left) ||
+          (y + h / 2 <= glass.top && target.bottom >= glass.bottom) ||
+          (y + h / 2 >= glass.bottom && target.top <= glass.top));
+      // Score in pixels so grazing an edge costs less than crossing the room.
+      const cost =
+        Math.hypot(x - dockX, y - dockY) +
+        Math.hypot(x - centre, y - level) * 0.5 +
+        (crosses ? Math.max(w, h) : 0) +
+        Math.sqrt(overlap(rect, target, BOARD_GAP)) * 3 +
+        Math.sqrt(overlap(rect, target, 0)) * 5 +
+        (glass ? Math.sqrt(overlap(rect, glass, 0)) * 5 : 0);
+      return { x, y, cost, blocksMenu: menu && overlap(rect, menu, 8) > 0 };
+    });
   });
   // Even a small overlap with the pause button makes it harder to tap.
   return places.reduce((a, b) => {
@@ -181,19 +246,26 @@ function projectPanels(
   height: number,
   still: boolean,
 ) {
-  const inner = pose.halfWidth + clamp(width * 0.025, 12, 40);
   const angle = still ? 0 : Math.PI / 20;
   const transform = (element: HTMLElement, side: number) => {
     if (!element.childElementCount) return;
-    // The profile stays put as notes of different heights arrive. Raise
-    // short readings towards the top of the phone to leave the TV visible.
+    // Keep the profile steady as notes of different heights arrive.
     const available = Math.max(1, height - (side === 1 ? 84 : 40));
     const top = clamp(
-      -pose.halfHeight * (side === 1 ? 0.9 : 0.48),
+      -pose.halfHeight * (side === 1 ? FEEDBACK_LEVEL : PROFILE_LEVEL),
       20 - height / 2,
       20 - height / 2 + available - element.offsetHeight,
     );
     // Keep the near edge in the viewport when the panels turn.
+    const inner =
+      pose.halfWidth +
+      hudGap(
+        width,
+        element.offsetWidth,
+        pose.halfHeight,
+        width / 2 - pose.halfWidth,
+        side,
+      );
     const outer = inner + element.offsetWidth;
     const scale = Math.min(
       pose.depth / (pose.depth * Math.cos(angle) + outer * Math.sin(angle)),
@@ -250,7 +322,8 @@ function ScanLayer({
 
   // Retain the last reading just long enough for it to leave the room.
   const [leaving, setLeaving] = useState(feedback);
-  if (feedback && feedback.key !== leaving?.key) setLeaving(feedback);
+  // A live funnel can fill without changing its key.
+  if (feedback && feedback !== leaving) setLeaving(feedback);
   useEffect(() => {
     if (feedback || !leaving || paused) return;
     const timer = window.setTimeout(() => setLeaving(null), 180);
@@ -320,35 +393,60 @@ function ScanLayer({
       const probing = now.probe !== null;
       const pBox = probeBox.current;
       if (now.probe && pBox) {
-        const target = rectOf(now.probe.anchor);
+        const anchor = rectOf(now.probe.anchor);
+        const target = anchor && {
+          left: clamp(anchor.left, 0, origin.width),
+          right: clamp(anchor.right, 0, origin.width),
+          top: clamp(anchor.top, 0, origin.height),
+          bottom: clamp(anchor.bottom, 0, origin.height),
+        };
         pBox.style.visibility = target ? "visible" : "hidden";
         if (target) {
-          const w = pBox.offsetWidth;
-          const h = pBox.offsetHeight;
-          const menu = layer
+          const toggle = layer
             .closest(".room")
             ?.querySelector(".room-menu-toggle");
+          const menu = toggle
+            ? localRect(toggle.getBoundingClientRect(), origin)
+            : null;
+          // Leave a row for pause when an expanded reading is too wide
+          // to sit beside it on a small screen.
+          const available =
+            menu && pBox.offsetWidth + EDGE + 8 > menu.left
+              ? Math.max(menu.top, origin.height - menu.bottom) - EDGE - 8
+              : origin.height - 2 * EDGE;
+          const scale = Math.min(
+            1,
+            (origin.width - 2 * EDGE) / pBox.offsetWidth,
+            available / pBox.offsetHeight,
+          );
+          const w = pBox.offsetWidth * scale;
+          const h = pBox.offsetHeight * scale;
           const { x, y } = probeSpot(
             target,
             phone,
-            menu ? localRect(menu.getBoundingClientRect(), origin) : null,
+            menu,
             w,
             h,
             origin.width,
             origin.height,
+            compact.matches,
           );
+          pBox.style.transformOrigin = "0 0";
+          pBox.style.transform = scale < 1 ? `scale(${scale})` : "";
           pBox.style.left = `${Math.round(x)}px`;
           pBox.style.top = `${Math.round(y)}px`;
           if (!pBox.hasAttribute("data-out")) pBox.dataset.out = "";
           const box = { left: x, top: y, right: x + w, bottom: y + h };
+          const at = rootOf(now.probe.anchor, target, box, phone);
+          const to = gripOf(box, at);
           if (
-            !outOfSight(target, origin.width, origin.height) &&
-            !overlap(box, target, 8)
+            target.left < target.right &&
+            target.top < target.bottom &&
+            Math.hypot(at[0] - to[0], at[1] - to[1]) >= 12
           ) {
-            const at = rootOf(now.probe.anchor, target, box);
             markers.push({
               at,
-              to: gripOf(box, at),
+              to,
               tone: now.probe.hot ? "red" : "green",
               active: true,
             });

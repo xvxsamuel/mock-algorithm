@@ -1,5 +1,9 @@
 import { forwardRef } from "react";
-import { ROOM_MARK_ANCHORS, type RoomMarkAnchor } from "../hooks/useStory";
+import {
+  ROOM_MARK_ANCHORS,
+  type Inspection,
+  type RoomMarkAnchor,
+} from "../hooks/useStory";
 import { CLOCK, EYE, STOVE, TALLY } from "../scene/layout";
 import "./WallPlaques.css";
 
@@ -60,11 +64,11 @@ const PING_MS = 1600;
 
 type WallPlaquesProps = {
   interactive: boolean;
-  hovered: RoomMarkAnchor | null;
+  inspection: Inspection | null;
   pings: Partial<Record<RoomMarkAnchor, number>>;
   now: number;
   showBodyMark: boolean;
-  onInspect: (anchor: RoomMarkAnchor | null) => void;
+  onInspect: (next: Inspection | null) => void;
 };
 
 /**
@@ -74,7 +78,7 @@ type WallPlaquesProps = {
  */
 const WallPlaques = forwardRef<HTMLDivElement, WallPlaquesProps>(
   function WallPlaques(
-    { interactive, hovered, pings, now, showBodyMark, onInspect },
+    { interactive, inspection, pings, now, showBodyMark, onInspect },
     ref,
   ) {
     return (
@@ -89,7 +93,8 @@ const WallPlaques = forwardRef<HTMLDivElement, WallPlaquesProps>(
           const hiddenBody = anchor === "body" && !showBodyMark;
           const pingAt = pings[anchor];
           const pinging = pingAt !== undefined && now - pingAt < PING_MS;
-          const active = hovered === anchor;
+          const active = inspection?.anchor === anchor;
+          const expanded = active && inspection.expanded;
           const classes = ["room-mark"];
           if (interactive && !hiddenBody) classes.push("is-interactive");
           if (active) classes.push("is-hovered");
@@ -103,17 +108,17 @@ const WallPlaques = forwardRef<HTMLDivElement, WallPlaquesProps>(
               data-mark={anchor}
               data-at={mark.at.join(",")}
               aria-label={mark.label}
-              aria-pressed={active}
+              aria-expanded={expanded}
+              aria-describedby={active ? "room-reading" : undefined}
               tabIndex={interactive && !hiddenBody ? 0 : -1}
               style={{ width: mark.size[0], height: mark.size[1] }}
               onPointerDown={(event) => event.stopPropagation()}
               onPointerEnter={(event) => {
                 if (event.pointerType === "mouse" && interactive && !hiddenBody)
-                  onInspect(anchor);
+                  onInspect({ anchor, input: "mouse", expanded: false });
               }}
               onPointerLeave={(event) => {
-                if (event.pointerType === "mouse" && hovered === anchor)
-                  onInspect(null);
+                if (event.pointerType === "mouse" && active) onInspect(null);
               }}
               onFocus={(event) => {
                 if (
@@ -121,20 +126,36 @@ const WallPlaques = forwardRef<HTMLDivElement, WallPlaquesProps>(
                   interactive &&
                   !hiddenBody
                 )
-                  onInspect(anchor);
+                  onInspect({ anchor, input: "keyboard", expanded: false });
               }}
               onBlur={() => {
-                if (hovered === anchor) onInspect(null);
+                if (active) onInspect(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && active) {
+                  event.preventDefault();
+                  onInspect(null);
+                }
               }}
               onClick={(event) => {
                 event.stopPropagation();
                 if (!interactive || hiddenBody) return;
-                // A mouse click follows hover. A tap opens the board itself.
-                const toggle =
-                  event.detail === 0 ||
-                  ("pointerType" in event.nativeEvent &&
-                    event.nativeEvent.pointerType === "touch");
-                onInspect(active && toggle ? null : anchor);
+                // Touch has no hover. Tap for a reading, again for details,
+                // and once more to close. Mouse and keyboard already have a preview.
+                const input =
+                  event.detail === 0
+                    ? "keyboard"
+                    : "pointerType" in event.nativeEvent &&
+                        event.nativeEvent.pointerType !== "mouse"
+                      ? "touch"
+                      : (inspection?.input ?? "touch");
+                if (input === "touch" && expanded) onInspect(null);
+                else
+                  onInspect({
+                    anchor,
+                    input,
+                    expanded: !expanded && (active || input !== "touch"),
+                  });
               }}
             >
               <span className="room-mark-dot" aria-hidden="true" />
